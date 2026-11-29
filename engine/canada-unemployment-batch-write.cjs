@@ -43,6 +43,16 @@
  * Rehearsal (fetch + validate + read ONLY each target document; writes nothing and leaves no report files):
  *   node engine/canada-unemployment-batch-write.cjs --dry-run --only=CA-YT
  *
+ * Scheduled refresh (GitHub Actions, .github/workflows/unemployment-update.yml): --scheduled
+ *   node engine/canada-unemployment-batch-write.cjs --scheduled --report-dir=<dir> [--dry-run] [--only=CA-XX,...]
+ *   Covers all 13 jurisdictions. For each one it builds and VALIDATES the new series, compares it with the stored
+ *   document and writes only if the data is newer (or revised); unchanged data is skipped and OLDER data is refused.
+ *   It never creates a document, and it writes only the unemployment_* fields plus a data_refresh provenance block, so
+ *   cv_data_id, verification_status, licence_note and other datasets sharing a document (Ontario) are untouched.
+ *   Provincial monthly rates and territorial three-month moving averages are validated as separate shapes. A failure
+ *   in one jurisdiction keeps its last good Firestore data and fails the run; the others still proceed. Reports go to
+ *   --report-dir (a workflow artifact), never to engine/reports. --dry-run checks and reports without writing.
+ *
  * Safeguards (engine/lib/subnational-write-safeguards.cjs, engine/lib/firestore-project-guard.cjs):
  *   - arguments other than --dry-run and --only=<ids> are rejected before anything runs, and so is any
  *     --only id that is not one of the 11 jurisdictions below (no silent typos);
@@ -61,6 +71,7 @@ const { tryGetFirestore, describeCredentialSource } = require('./firebase-admin-
 const { mergeTransparencyDoc, hasEconomicPayload } = require('./lib/subnational-transparency-shared.cjs');
 const { parseStrictArgs, assertTarget, refuseUnrelatedRecord } = require('./lib/subnational-write-safeguards.cjs');
 const { verifyFirestoreProject } = require('./lib/firestore-project-guard.cjs');
+const U = require('./lib/unemployment-update-checks.cjs');
 
 const REPORTS_DIR = path.join(__dirname, 'reports');
 const COLLECTION = 'subnational_economic_social_stats';
@@ -87,23 +98,38 @@ const JURISDICTIONS = [
 ];
 
 /**
+ * Ontario and British Columbia already have unemployment series (written earlier by other scripts; the Ontario document
+ * also carries budget, GDP, crime and other datasets). They are refreshed ONLY by --scheduled mode, which writes just the
+ * unemployment_* fields, so the manual full-document batch above never touches them.
+ */
+const REFRESH_ONLY_JURISDICTIONS = [
+  { id: 'CA-ON', code: 'ON', modPath: './lib/subnational-transparency-ca-on.cjs', datasetId: 'CV-DATA-002', table: '14-10-0287-01' },
+  { id: 'CA-BC', code: 'BC', modPath: './lib/subnational-transparency-ca-bc.cjs', datasetId: 'CV-DATA-BC-001', table: '14-10-0287-01' },
+];
+const SCHEDULED_JURISDICTIONS = [...JURISDICTIONS, ...REFRESH_ONLY_JURISDICTIONS];
+
+/**
  * Strict: only `--dry-run` and `--only=CA-XX[,CA-YY…]` are accepted. Unknown arguments, repeated flags, an
  * empty list and ids that are not in JURISDICTIONS all throw, so nothing runs on a typo.
  * @returns {{ dryRun: boolean, only: Set<string>|null }}
  */
 function parseArgs(argv) {
-  const { flags, values } = parseStrictArgs(argv, { flags: ['--dry-run'], values: ['--only'] });
+  const { flags, values } = parseStrictArgs(argv, { flags: ['--dry-run', '--scheduled'], values: ['--only', '--report-dir'] });
+  const scheduled = flags.has('--scheduled');
+  if (!scheduled && '--report-dir' in values) throw new Error('--report-dir is only supported with --scheduled (manual runs write their reports to engine/reports). Nothing was run.');
+  if (scheduled && !('--report-dir' in values)) throw new Error('--scheduled requires --report-dir=<directory> so reports are never written into engine/reports. Nothing was run.');
   let only = null;
   if ('--only' in values) {
     const ids = values['--only'].split(',').map((s) => s.trim().toUpperCase());
-    const known = new Set(JURISDICTIONS.map((j) => j.id));
+    const known = new Set((scheduled ? SCHEDULED_JURISDICTIONS : JURISDICTIONS).map((j) => j.id));
     const bad = ids.filter((id) => !known.has(id));
     if (bad.length || ids.some((id) => !id)) {
       throw new Error(`--only contains ${bad.length ? `unknown jurisdiction(s) ${bad.map((b) => `"${b}"`).join(', ')}` : 'an empty entry'}. Valid: ${[...known].join(', ')}. Nothing was run.`);
     }
     only = new Set(ids);
   }
-  return { dryRun: flags.has('--dry-run'), only };
+  const base = { dryRun: flags.has('--dry-run'), only };
+  return scheduled ? { ...base, scheduled: true, reportDir: values['--report-dir'] } : base;
 }
 
 /**
@@ -283,6 +309,152 @@ async function runBatch(only, { dryRun = false, getDb = tryGetFirestore, verifyP
   return report;
 }
 
+// ─── Scheduled refresh (opt-in: --scheduled) ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * One jurisdiction: build, validate, compare with the stored document, then (unless dry run) merge-write only the
+ * unemployment fields. Never throws. Statuses: WRITTEN | DRY_RUN (would write) | SKIPPED (unchanged) | FAILED.
+ */
+async function runScheduledOne(db, entry, startedAt, { dryRun = false, loadModule = (m) => require(m), now = new Date(), env = process.env } = {}) {
+  const shape = U.shapeFor(entry);
+  const result = {
+    jurisdiction_id: entry.id,
+    dataset_id: entry.datasetId,
+    kind: shape.kind,
+    measure: shape.kind === 'territorial' ? 'three-month moving average (seasonally adjusted)' : 'monthly rate (seasonally adjusted)',
+    statcan_table: entry.table,
+    firestore_path: `${COLLECTION}/${entry.id}`,
+    write_mode: 'merge (unemployment_* fields and data_refresh only)',
+    status: null,
+    decision: null,
+    error: null,
+    latest_rate: null,
+    latest_period: null,
+    previous_latest_rate: null,
+    previous_latest_period: null,
+    series_points: null,
+    changed_points: null,
+    validation: { errors: [], warnings: [] },
+    warnings: [],
+    fields_written: [],
+  };
+  try {
+    const mod = loadModule(entry.modPath);
+    const built = await mod.buildEconomic();
+    const notes = built?.data_status?.notes || [];
+    if (notes.length) result.warnings.push(...notes);
+    if (!hasEconomicPayload(built)) throw new Error(`No unemployment series returned. Notes: ${notes.join('; ') || 'none'}`);
+
+    const v = U.validateUnemploymentDoc(entry, built, { now });
+    result.validation = { errors: v.errors, warnings: v.warnings };
+    result.latest_rate = built.unemployment_latest_rate ?? null;
+    result.latest_period = built.unemployment_latest_period ?? null;
+    result.series_points = Array.isArray(built[shape.seriesField]) ? built[shape.seriesField].length : null;
+    if (v.errors.length) throw new Error(`validation failed (the stored data is untouched): ${v.errors.slice(0, 6).join('; ')}${v.errors.length > 6 ? ` (+${v.errors.length - 6} more)` : ''}`);
+    assertTarget({ collection: COLLECTION, jurisdictionId: entry.id, doc: built });
+
+    const snap = await db.collection(COLLECTION).doc(entry.id).get();
+    if (!snap.exists) throw new Error('the target document does not exist; the first write for a jurisdiction is a manual, verified write');
+    refuseUnrelatedRecord(entry.id)(snap);
+    const existing = snap.data() || {};
+    const cmp = U.compareWithExisting(existing, built, shape);
+    result.decision = cmp.decision;
+    result.changed_points = cmp.changedPoints ?? null;
+    if (cmp.previous) { result.previous_latest_period = cmp.previous.label; result.previous_latest_rate = cmp.previous.rate; }
+    if (cmp.decision.startsWith('refuse')) throw new Error(cmp.reason);
+    if (cmp.decision === 'skip_unchanged') {
+      result.status = 'SKIPPED';
+      console.log(`[canada-unemployment-batch-write] ${entry.id}: unchanged (${result.latest_rate}%, ${result.latest_period}); nothing written`);
+      return result;
+    }
+
+    const stored = {
+      ...U.unemploymentFieldsOnly(built),
+      data_refresh: U.buildDataRefresh({ decision: cmp.decision, previous: cmp.previous, latestPeriod: built.unemployment_latest_period, shape, refreshedAt: startedAt, env }),
+    };
+    assertTarget({ collection: COLLECTION, jurisdictionId: entry.id, doc: stored });
+    result.fields_written = Object.keys(stored);
+    if (dryRun) {
+      result.status = 'DRY_RUN';
+    } else {
+      const wr = await mergeTransparencyDoc(db, COLLECTION, entry.id, stored, 'economic', { beforeWrite: refuseUnrelatedRecord(entry.id) });
+      if (!wr.written) throw new Error(`mergeTransparencyDoc returned written=false: ${wr.reason}`);
+      result.status = 'WRITTEN';
+    }
+    console.log(`[canada-unemployment-batch-write] ${entry.id}: ${dryRun ? 'would write' : 'WRITTEN'} (${cmp.decision}) ${result.latest_rate}% (${result.latest_period}), previously ${result.previous_latest_period}`);
+  } catch (err) {
+    result.status = 'FAILED';
+    result.error = err.message || String(err);
+    console.log(`[canada-unemployment-batch-write] ${entry.id}: FAILED (${result.error.slice(0, 200)}); the stored document is unchanged`);
+  }
+  return result;
+}
+
+/**
+ * @param {Set<string>|null} only
+ * @param {{ dryRun?: boolean, reportDir: string, getDb?: Function, verifyProject?: Function, loadModule?: Function, now?: Date, env?: object }} opts
+ */
+async function runScheduledUpdate(only, { dryRun = false, reportDir, getDb = tryGetFirestore, verifyProject = verifyFirestoreProject, loadModule, now = new Date(), env = process.env } = {}) {
+  if (!reportDir) throw new Error('a report directory is required for a scheduled run');
+  const startedAt = now.toISOString();
+  const targets = only ? SCHEDULED_JURISDICTIONS.filter((j) => only.has(j.id)) : SCHEDULED_JURISDICTIONS;
+
+  console.log('[canada-unemployment-batch-write] ============================================');
+  console.log(dryRun
+    ? '[canada-unemployment-batch-write] SCHEDULED CHECK: validate and compare only, no Firestore writes'
+    : '[canada-unemployment-batch-write] SCHEDULED UPDATE: newer or revised data will be merge-written');
+  console.log(`[canada-unemployment-batch-write] Jurisdictions in this run: ${targets.map((t) => t.id).join(', ')}`);
+  console.log(`[canada-unemployment-batch-write] Started: ${startedAt}`);
+  console.log('[canada-unemployment-batch-write] ============================================');
+
+  const db = getDb();
+  if (!db) throw new Error(`Firebase credentials not found (a scheduled run always reads the stored documents). Credential source: ${describeCredentialSource()}`);
+  console.log(`[canada-unemployment-batch-write] Firebase connected (${describeCredentialSource()})`);
+  // Refuses (throws) unless the SDK is bound to civic-voice-5ea94; runs before the first read or write.
+  const projectId = await verifyProject();
+  console.log(`[canada-unemployment-batch-write] Firebase project verified: ${projectId}`);
+
+  const results = [];
+  for (const entry of targets) {
+    // Sequential: gentle on the Statistics Canada service; one failure never blocks the others (runScheduledOne never throws).
+    // eslint-disable-next-line no-await-in-loop
+    results.push(await runScheduledOne(db, entry, startedAt, { dryRun, loadModule, now, env }));
+  }
+  if (db) await db.terminate();
+
+  const report = {
+    run_type: dryRun ? 'SCHEDULED_CHECK' : 'SCHEDULED_UPDATE',
+    started_at: startedAt,
+    firebase_project: projectId,
+    scope: 'Unemployment only (subnational_economic_social_stats); provincial monthly rates and territorial three-month moving averages kept separate; merge-only, unemployment_* fields and data_refresh only',
+    workflow_run: env.GITHUB_RUN_ID ? { id: String(env.GITHUB_RUN_ID), attempt: env.GITHUB_RUN_ATTEMPT ? String(env.GITHUB_RUN_ATTEMPT) : null, event: env.GITHUB_EVENT_NAME || null } : null,
+    jurisdictions_attempted: targets.map((t) => t.id),
+    datasets: results,
+    summary: {
+      total_attempted: results.length,
+      written: results.filter((r) => r.status === 'WRITTEN').length,
+      would_write: results.filter((r) => r.status === 'DRY_RUN').length,
+      skipped_unchanged: results.filter((r) => r.status === 'SKIPPED').length,
+      failed: results.filter((r) => r.status === 'FAILED').length,
+      warnings_total: results.reduce((s, r) => s + (r.warnings?.length || 0) + (r.validation?.warnings?.length || 0), 0),
+    },
+  };
+
+  fs.mkdirSync(reportDir, { recursive: true });
+  fs.writeFileSync(path.join(reportDir, 'unemployment-run-report.json'), JSON.stringify(report, null, 2), 'utf8');
+  fs.writeFileSync(path.join(reportDir, 'unemployment-run-summary.md'), U.renderSummaryMarkdown(report), 'utf8');
+
+  console.log('\n[canada-unemployment-batch-write] ============ SCHEDULED RUN SUMMARY ============');
+  for (const r of results) {
+    console.log(`  ${r.status === 'FAILED' ? '✗' : '✓'} ${r.jurisdiction_id.padEnd(6)} ${r.status.padEnd(8)} ${r.decision || ''}${r.latest_rate != null ? `  ${r.latest_rate}% (${r.latest_period})` : ''}${r.error ? `  — ${r.error.slice(0, 120)}` : ''}`);
+  }
+  const s = report.summary;
+  console.log(`\n  written ${s.written} · would write ${s.would_write} · unchanged ${s.skipped_unchanged} · failed ${s.failed}`);
+  console.log(`  Reports: ${path.join(reportDir, 'unemployment-run-report.json')}, unemployment-run-summary.md`);
+  if (s.failed) process.exitCode = 1;
+  return report;
+}
+
 // Only executes when run directly (`node engine/canada-unemployment-batch-write.cjs`).
 // require()-ing this module elsewhere never triggers a Firestore write.
 if (require.main === module) {
@@ -293,10 +465,10 @@ if (require.main === module) {
     console.error(`[canada-unemployment-batch-write] ${err.message}`);
     process.exit(1);
   }
-  runBatch(args.only, { dryRun: args.dryRun }).catch((err) => {
+  (args.scheduled ? runScheduledUpdate(args.only, { dryRun: args.dryRun, reportDir: args.reportDir }) : runBatch(args.only, { dryRun: args.dryRun })).catch((err) => {
     console.error('[canada-unemployment-batch-write] fatal:', err);
     process.exit(1);
   });
 }
 
-module.exports = { runBatch, runOne, parseArgs, JURISDICTIONS, COLLECTION };
+module.exports = { runBatch, runOne, runScheduledUpdate, runScheduledOne, parseArgs, JURISDICTIONS, REFRESH_ONLY_JURISDICTIONS, SCHEDULED_JURISDICTIONS, COLLECTION };
