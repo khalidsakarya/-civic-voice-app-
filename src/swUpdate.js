@@ -12,6 +12,11 @@
  *     "Refresh" (refresh()). There is no skipWaiting on page load, on a timer, or on visibility.
  *   - After the visitor's click the page reloads once, when the controller actually changes. A reload guard
  *     (sessionStorage timestamp + an in-memory flag) makes a reload loop impossible.
+ *   - The click is remembered for INTENT_WINDOW_MS (60 s) in the tab that was clicked, and ONLY in that tab. If the
+ *     browser activates the worker late (after the 8 s APPLY_TIMEOUT_MS notice, still inside that window) this tab still
+ *     reloads once. The timeout is only a notice: it reconciles the real state (still waiting / already active / gone)
+ *     before deciding what to say. When the window ends the visitor gets a plain manual-reload instruction, and a stale
+ *     "update available" state is removed when the worker no longer exists.
  *   - Another tab that sees the controller change it did not ask for does not reload (it could hold unsaved input);
  *     it shows the same prompt and reloads only when its own visitor clicks.
  *   - Update checks happen only when a tab becomes visible, at most once per interval (default 30 minutes), never on
@@ -32,10 +37,14 @@ export const SW_UPDATE_STATUS = Object.freeze({
 export const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 export const MAX_BACKOFF_MS = 4 * 60 * 60 * 1000;
 export const APPLY_TIMEOUT_MS = 8000;
+export const INTENT_WINDOW_MS = 60 * 1000;
 export const RELOAD_GUARD_MS = 15000;
 export const RELOAD_GUARD_KEY = 'cv_sw_reload_at';
 
-const MSG_APPLY_TIMEOUT = 'The update could not be applied. Close other tabs of this app, then try again.';
+// Other open tabs do NOT hold an update back (skipWaiting ignores them), so no message tells the visitor to close tabs.
+const MSG_APPLY_PENDING = 'The update is taking longer than expected. Keep this tab open: the page reloads automatically when it is ready.';
+const MSG_STILL_PENDING = 'The update has not finished installing. Reload this page (Ctrl+R, Cmd+R or the reload button) to try again.';
+const MSG_RELOAD_MANUAL = 'The update is installed. Reload this page (Ctrl+R, Cmd+R or the reload button) to finish.';
 const MSG_NO_WAITING = 'The update is no longer available. Reload the page to check again.';
 const MSG_RELOAD_BLOCKED = 'The update is installed. Please reload this page manually.';
 
@@ -57,6 +66,7 @@ const safeStorage = () => {
  * @param {() => boolean} [deps.isOnline]
  * @param {number} [deps.intervalMs]
  * @param {number} [deps.applyTimeoutMs]
+ * @param {number} [deps.intentMs]
  * @param {number} [deps.guardMs]
  * @param {{ debug: Function }} [deps.logger]
  */
@@ -69,6 +79,7 @@ export function createUpdateController({
   isOnline = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
   intervalMs = CHECK_INTERVAL_MS,
   applyTimeoutMs = APPLY_TIMEOUT_MS,
+  intentMs = INTENT_WINDOW_MS,
   guardMs = RELOAD_GUARD_MS,
   logger = console,
 } = {}) {
@@ -81,6 +92,13 @@ export function createUpdateController({
   let applying = false;
   let reloading = false;
   let applyTimer = null;
+  // The visitor's click in THIS tab (never shared with other tabs): which worker we asked, what controlled the page
+  // then, until when the click still counts, and whether that window already ran out.
+  let applyTarget = null;
+  let controllerAtClick = null;
+  let intentUntil = null;
+  let intentTimer = null;
+  let intentExpired = false;
   let lastAttemptAt = null;
   let failures = 0;
   let destroyed = false;
@@ -165,6 +183,67 @@ export function createUpdateController({
     }
   };
 
+  const clearIntentTimer = () => {
+    if (intentTimer !== null) {
+      clearTimeout(intentTimer);
+      intentTimer = null;
+    }
+  };
+  const endIntent = () => {
+    clearIntentTimer();
+    intentUntil = null;
+  };
+  /** Does the visitor's click in THIS tab still count? (the clock is checked as well as the timer: timers can run late) */
+  const intentOpen = () => intentUntil !== null && now() < intentUntil;
+
+  /**
+   * What became of the worker we asked to take over, judged from the browser's own state, not from a missed event?
+   *   'activated' - it is activating/active (or the page's controller already changed): the new version is installed
+   *   'pending'   - a worker is still waiting
+   *   'gone'      - nothing is waiting any more (the worker was discarded)
+   */
+  const reconcile = () => {
+    const state = applyTarget && applyTarget.state;
+    const controllerNow = serviceWorker ? serviceWorker.controller : null;
+    const controllerMoved = Boolean(controllerNow && controllerAtClick && controllerNow !== controllerAtClick);
+    const isActive = Boolean(registration && applyTarget && registration.active === applyTarget);
+    if (state === 'activating' || state === 'activated' || isActive || controllerMoved) return 'activated';
+    if ((registration && registration.waiting) || state === 'installed') return 'pending';
+    return 'gone';
+  };
+
+  /** The visitor's own click is satisfied: reload THIS tab, once (the reload guard still applies). */
+  const reloadForIntent = () => {
+    applying = false;
+    clearApplyTimer();
+    endIntent();
+    candidate = null;
+    set({ status: SW_UPDATE_STATUS.APPLYING, message: null, dismissed: false });
+    reloadOnce();
+  };
+
+  /** 60 s after the click: no more waiting for an automatic reload. Say what is true, in plain words. */
+  const onIntentExpired = () => {
+    intentTimer = null;
+    intentUntil = null;
+    if (destroyed || reloading) return;
+    intentExpired = true;
+    if (applying) {
+      applying = false;
+      clearApplyTimer();
+    }
+    const verdict = reconcile();
+    if (verdict === 'activated') {
+      candidate = null; // installed, but this tab still shows the old page: one manual reload finishes it
+      set({ status: SW_UPDATE_STATUS.STALE, message: MSG_RELOAD_MANUAL, dismissed: false });
+    } else if (verdict === 'pending') {
+      set({ status: SW_UPDATE_STATUS.ERROR, message: MSG_STILL_PENDING, dismissed: false });
+    } else {
+      candidate = null; // the update no longer exists: remove the stale "update available" state
+      set({ status: SW_UPDATE_STATUS.IDLE, message: null, dismissed: false });
+    }
+  };
+
   /** The visitor clicked "Refresh" while an update is available (or retrying after an error). */
   const applyUpdate = () => {
     if (destroyed || applying) return false;
@@ -174,18 +253,34 @@ export function createUpdateController({
       return false;
     }
     applying = true;
+    applyTarget = waiting;
+    controllerAtClick = serviceWorker ? serviceWorker.controller : null;
+    intentExpired = false;
+    clearIntentTimer();
+    intentUntil = now() + intentMs; // the click stays valid for this long, in this tab only
+    intentTimer = setTimeout(onIntentExpired, intentMs);
     set({ status: SW_UPDATE_STATUS.APPLYING, message: null, dismissed: false });
     clearApplyTimer();
     applyTimer = setTimeout(() => {
       applyTimer = null;
       if (!applying) return;
-      applying = false;
-      set({ status: SW_UPDATE_STATUS.ERROR, message: MSG_APPLY_TIMEOUT, dismissed: false });
+      applying = false; // lets the visitor retry; the click's intent stays open, so a late activation still reloads
+      const verdict = reconcile();
+      if (verdict === 'activated') {
+        reloadForIntent(); // it did activate (an event was late or missed): reload once now
+      } else if (verdict === 'pending') {
+        set({ status: SW_UPDATE_STATUS.ERROR, message: MSG_APPLY_PENDING, dismissed: false });
+      } else {
+        endIntent();
+        candidate = null;
+        set({ status: SW_UPDATE_STATUS.ERROR, message: MSG_NO_WAITING, dismissed: false });
+      }
     }, applyTimeoutMs);
     try {
       waiting.postMessage({ type: 'SKIP_WAITING' });
     } catch (e) {
       clearApplyTimer();
+      endIntent();
       applying = false;
       set({ status: SW_UPDATE_STATUS.ERROR, message: MSG_NO_WAITING, dismissed: false });
       logger.debug('[sw-update] postMessage failed', e && e.message);
@@ -213,20 +308,19 @@ export function createUpdateController({
       hadController = true; // first install claiming the page (clientsClaim): not an update, no prompt, no reload
       return;
     }
-    if (applying) {
-      applying = false;
-      clearApplyTimer();
-      reloadOnce();
+    if (applying || intentOpen()) {
+      reloadForIntent(); // this tab's own click (even if the browser was slow): reload once
       return;
     }
-    // another tab activated the new version; reloading here could drop unsaved input, so ask this tab's visitor
+    // not this tab's click (another tab's, or its window is over): reloading here could drop unsaved input, so never
+    // reload by itself; ask this tab's visitor (with a plain instruction if this tab's own click had already timed out)
     candidate = null;
-    set({ status: SW_UPDATE_STATUS.STALE, message: null, dismissed: false });
+    set({ status: SW_UPDATE_STATUS.STALE, message: intentExpired ? MSG_RELOAD_MANUAL : null, dismissed: false });
   };
 
   /** Update check when the tab becomes visible: throttled, offline-aware, failure-tolerant. Never throws. */
   const checkForUpdate = () => {
-    if (destroyed || !registration || applying) return Promise.resolve(false);
+    if (destroyed || !registration || applying || intentOpen()) return Promise.resolve(false);
     if (state.status === SW_UPDATE_STATUS.STALE) return Promise.resolve(false);
     if (!isOnline()) return Promise.resolve(false);
     const wait = Math.min(intervalMs * 2 ** failures, MAX_BACKOFF_MS);
@@ -259,6 +353,7 @@ export function createUpdateController({
   const destroy = () => {
     destroyed = true;
     clearApplyTimer();
+    endIntent();
     cleanups.splice(0).forEach((fn) => fn());
     listeners.clear();
   };
