@@ -1,6 +1,6 @@
 # Push-notification worker: dedicated service-worker scope (Phase 1)
 
-Status: **draft for review. Not merged, not deployed.** Independent of PR #2 (the "New version available" prompt).
+Scope: Phase 1 of the FCM scope fix (dedicated scope, no migration, no sender). Independent of PR #2 (the "New version available" prompt).
 
 This change fixes one defect: the push worker and the application worker fought over one registration. It does **not**
 migrate existing users, does **not** send notifications and does **not** add any sender, topic-subscription or cleanup
@@ -48,7 +48,7 @@ writes outside the two existing clicks, new permission requests, a sender, topic
 
 ## 3. Verification
 
-### Automated (CI steps run locally on the final code; GitHub CI runs when the PR is opened)
+### Automated (run locally on the final code and by GitHub CI on the pull request)
 
 | Check | Result |
 |---|---|
@@ -135,7 +135,7 @@ account, their workflows, the Firebase CLI's read-only `functions:list` and `ext
 - **Cannot be ruled out from here:** messages sent by hand from the Firebase console, resources outside the repositories
   and the Firebase CLI's view (Cloud Run, Cloud Scheduler, another machine).
 
-So: tokens are **collected**; no automated sending, topic subscription or token cleanup exists. Do not read the
+So: tokens are **collected**; no automated sending, topic subscription or token cleanup exists. Manual sending from the Firebase console is **UNCONFIRMED** (owner to confirm); do not read this document as saying that no notification has ever been sent. Do not read the
 `canada-news` etc. fields as a working subscription.
 
 ## 7. Privacy and compliance records corrected by this PR
@@ -146,14 +146,17 @@ questions). They are drafts, the corrections are marked as pending owner / legal
 determination:
 
 `CV-REG-002` (data map row), `CV-POL-001` (§4.6, §6 purposes, §11), `CV-CHK-002` (PRV-07, CAS-02), `CV-CHK-003` (ID-01
-and the FCM row), `CV-SOP-005` (communication-types table), `CV-SEC-001` (addendum to F-005), `CV-RPT-002`
-(addendum), `CV-REG-003` (new issue **CV-ISS-021**). `CV-POL-003` §13 was reviewed and needs no change (it says no token
+and the FCM row), `CV-SOP-005` (communication-types table), `CV-SEC-001` and `CV-RPT-002` (a dated correction notice in their existing Change History; findings and original text unchanged), `CV-REG-003` (new issue **CV-ISS-022**, provisional number). `CV-POL-003` §13 was reviewed and needs no change (it says no token
 is registered *without* express opt-in, which is accurate).
 
-Open questions recorded in CV-ISS-021, for the owner: no Consent Record is created at opt-in (CV-SOP-005 §11.3); no
+Open questions recorded in CV-ISS-022, for the owner: no Consent Record is created at opt-in (CV-SOP-005 §11.3); no
 in-app way to unsubscribe or delete a token (§11.5); no suppression of tokens whose owner opted out; no deletion or
-expiry of `fcm_tokens` documents; whether anything is ever sent manually; what the App Store review note and privacy
+expiry of `fcm_tokens` documents; whether anything is ever sent manually (**UNCONFIRMED**); what the App Store review note and privacy
 labels should say.
+
+The records now also state that first-party usage events (including search text as typed) are collected automatically,
+and the vote-record schema was corrected to match `firestore.rules`. The public in-app Privacy Policy is corrected in a
+separate pull request and is a draft for owner / legal review.
 
 ## 8. Manual real-device test (optional, to be run by the owner; creates a real token)
 

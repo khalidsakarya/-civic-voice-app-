@@ -146,7 +146,7 @@ checklist, CV-REG-002, and CV-POL-001 before the next App Store update is submit
 
 | Item ID | Apple Privacy Area | Data Type / Practice | Current App Status | Evidence | Label Decision | Linked to User? | Used for Tracking? | Purpose | Related Privacy Data Map Row | Reviewer | Date | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| UD-01 | Usage Data | **Product interaction / analytics events** | No analytics SDK deployed as of this draft | | Pending Decision | No | No | Analytics | CV-REG-002: App usage analytics events row | | | Depends on CV-ISS-006 (analytics SDK decision). If Firebase Analytics or equivalent is integrated in the submitted build, must be declared. |
+| UD-01 | Usage Data | **Product interaction / analytics events** | No third-party analytics SDK deployed; first-party usage events ARE collected automatically (Firestore `user_events`); see CV-ISS-022 | | Pending Decision | No | No | Analytics | CV-REG-002: App usage analytics events row | | | Depends on CV-ISS-006 (analytics SDK decision). If Firebase Analytics or equivalent is integrated in the submitted build, must be declared. |
 | UD-02 | Diagnostics | **Crash data** | No crash reporting SDK deployed as of this draft | | Pending Decision | Potentially | No | App Functionality | CV-REG-002: Crash logs / diagnostic logs row | | | Depends on CV-ISS-007 (crash reporting decision). If Crashlytics or equivalent is integrated, must be declared. |
 | UD-03 | Diagnostics | **Performance data** | Vercel and Firebase may log serverless function performance metrics | | Pending Decision | Potentially | No | App Functionality | CV-REG-002: IP address / server-side request logs row | | | Assess whether Vercel/Firebase function logs constitute performance data disclosure. Review vendor DPA and privacy label guidance. |
 | UD-04 | Other Diagnostic Data | **Server / infrastructure logs (Vercel, Firebase)** | Vercel and Firebase infrastructure automatically generate request logs including IP address | | Declare as Collected | Potentially — IP address is personal information | No | App Functionality | CV-REG-002: IP address / server-side request logs row | | | Apple may require disclosure of IP address processing by hosting infrastructure. Review current App Store guidance on first-party server logs. Disclose under "Other Diagnostic Data" or "Identifiers" as appropriate. |
@@ -167,7 +167,7 @@ checklist, CV-REG-002, and CV-POL-001 before the next App Store update is submit
 | Item ID | Apple Privacy Area | Data Type / Practice | Current App Status | Evidence | Label Decision | Linked to User? | Used for Tracking? | Purpose | Related Privacy Data Map Row | Reviewer | Date | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | USC-01 | User Content | **User feedback / correction request text** | No feedback form or correction request form deployed in current build | | Not Collected — Feature Not Enabled | No | No | — | CV-REG-002: User feedback / correction request text row | | | Re-assess if an in-app feedback or correction request form is deployed before submission. |
-| USC-02 | User Content | **Citizen-opinion votes (Support / Concern / Oppose)** | Anonymous vote records written to Firestore: `{ province, voteType, timestamp }` — no user identifier | | Declare as Collected | No — no UID, IP, or device ID in schema | No | App Functionality | CV-REG-002: Anonymous citizen-opinion vote record row | | | Not linked to user identity. Declare under User Content or Other User Content. Purpose: App Functionality (aggregating public civic opinion counts). |
+| USC-02 | User Content | **Citizen-opinion votes (Support / Concern / Oppose)** | Anonymous vote records written to Firestore: `{ politicianId (the item voted on), voteType, userRegion, country, timestamp }` — no user identifier | | Declare as Collected | No — no UID, IP, or device ID in schema | No | App Functionality | CV-REG-002: Anonymous citizen-opinion vote record row | | | Not linked to user identity. Declare under User Content or Other User Content. Purpose: App Functionality (aggregating public civic opinion counts). |
 | USC-03 | User Content | **Followed officials / followed topics (Follow feature)** | Follow state stored in localStorage only — not transmitted to any server | | Declare as Not Collected | No | No | — | CV-REG-002: Local saved preferences row | | | Follow state never leaves the device. Confirm by code review that follow state is not synced to Firestore or any server. |
 
 ---
@@ -176,7 +176,7 @@ checklist, CV-REG-002, and CV-POL-001 before the next App Store update is submit
 
 | Item ID | Apple Privacy Area | Data Type / Practice | Current App Status | Evidence | Label Decision | Linked to User? | Used for Tracking? | Purpose | Related Privacy Data Map Row | Reviewer | Date | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| ID-01 | Identifiers | **Push notification token (FCM / APNs)** | Token registration IS implemented in the current build (opt-in, user-initiated). No automated sender is deployed. See CV-ISS-021. | | Pending Decision: token is collected after opt-in unless the feature is disabled in the submitted build | No | No | — | CV-REG-002: Push notification token row | | | **2026-11-25 correction:** the earlier "not collected" decision was based on an incorrect statement. Confirm the Linked-to-user and Tracking answers for a device-linked token. Depends on CV-ISS-008, CV-ISS-021 and CV-SOP-005 §11. |
+| ID-01 | Identifiers | **Push notification token (FCM / APNs)** | Token registration IS implemented in the current build (opt-in, user-initiated). No automated sender is deployed. See CV-ISS-022. | | Pending Decision: token is collected after opt-in unless the feature is disabled in the submitted build | No | No | — | CV-REG-002: Push notification token row | | | **2026-11-25 correction:** the earlier "not collected" decision was based on an incorrect statement. Confirm the Linked-to-user and Tracking answers for a device-linked token. Depends on CV-ISS-008, CV-ISS-022 and CV-SOP-005 §11. |
 | ID-02 | Other Data | **Saved app preferences (dark mode, home province, display settings)** | Stored in localStorage on device only — not transmitted to any server | | Declare as Not Collected | No | No | — | CV-REG-002: Local saved preferences row | | | Preferences never leave the device. Confirm by code review. |
 | ID-03 | Search and Browsing History | **Search history / in-app search queries** | No search history stored or transmitted | | Declare as Not Collected | No | No | — | Not in CV-REG-002 | | | Confirm no search query logging exists in submitted build. |
 
@@ -219,7 +219,7 @@ service integrated into the submitted build.
 
 | SDK / Service | Integrated in Submitted Build? | Data Collected by SDK | Label Impact | Evidence / Vendor Privacy Docs | Reviewer | Date | Notes |
 |---|---|---|---|---|---|---|---|
-| **Firebase Firestore** | Yes | Writes anonymous vote records `{ province, voteType, timestamp }` to database; server-side processes requests | Declare as Collected — anonymous vote data; server logs (IP) | [firebase.google.com/support/privacy](https://firebase.google.com/support/privacy) | | | |
+| **Firebase Firestore** | Yes | Writes anonymous vote records `{ politicianId (the item voted on), voteType, userRegion, country, timestamp }` to database; server-side processes requests | Declare as Collected — anonymous vote data; server logs (IP) | [firebase.google.com/support/privacy](https://firebase.google.com/support/privacy) | | | |
 | **Vercel (hosting / serverless)** | Yes | Server-side request logs including IP address and request metadata | Declare as Collected — server/infrastructure logs | [vercel.com/legal/privacy-policy](https://vercel.com/legal/privacy-policy) | | | |
 | **Firebase Analytics** | Confirm | If integrated: device ID, usage events, demographics | Declare as Collected if integrated | TBD | | | Depends on CV-ISS-006. If not integrated in submitted build: Not Collected — Feature Not Enabled. |
 | **Firebase Crashlytics** | Confirm | If integrated: crash reports, device info, OS version, stack traces | Declare as Collected if integrated | TBD | | | Depends on CV-ISS-007. If not integrated in submitted build: Not Collected — Feature Not Enabled. |
@@ -241,7 +241,7 @@ Complete this section before finalising LOC-01 and LOC-02 label decisions.
 | LOC-R-04 | Code review confirms GPS coordinates are discarded after province/territory resolution | | | | |
 | LOC-R-05 | Province/territory label is the only location-derived value persisted (localStorage and Firestore `citizen_votes`) | | | | |
 | LOC-R-06 | Apple's current guidance on "transient" location data reviewed and label decision updated accordingly | | | | |
-| LOC-R-07 | Firestore `citizen_votes` schema confirmed as `{ province, voteType, timestamp }` — no coordinate fields | | | | |
+| LOC-R-07 | Firestore `citizen_votes` schema confirmed as `{ politicianId (the item voted on), voteType, userRegion, country, timestamp }` — no coordinate fields | | | | |
 
 ---
 
@@ -355,4 +355,4 @@ Privacy Lead and Founder have signed off.
 | Version | Date | Author | Change |
 |---|---|---|---|
 | 0.1 | 2026-08-02 | Founder / Privacy Lead | Initial draft — Canadian launch scope |
-| 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | ID-01 and the FCM SDK row corrected: token registration is implemented. See CV-ISS-021. |
+| 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | ID-01 and the FCM SDK row corrected: token registration is implemented. See CV-ISS-022. |
