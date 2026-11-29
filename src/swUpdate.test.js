@@ -3,6 +3,7 @@ import path from 'path';
 import {
   APPLY_TIMEOUT_MS,
   CHECK_INTERVAL_MS,
+  INTENT_WINDOW_MS,
   RELOAD_GUARD_KEY,
   RELOAD_GUARD_MS,
   SW_UPDATE_STATUS as S,
@@ -264,12 +265,13 @@ describe('reload-loop prevention', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  test('if the controller never changes the apply times out with a clear message, nothing reloads, and the visitor can retry', () => {
+  test('if the controller never changes the apply times out with an accurate "taking longer" notice, nothing reloads, and the visitor can retry', () => {
     const { controller, container, waiting, reload } = waitingSetup();
     controller.refresh();
     jest.advanceTimersByTime(APPLY_TIMEOUT_MS + 1);
     expect(controller.getState().status).toBe(S.ERROR);
-    expect(controller.getState().message).toMatch(/close other tabs/i);
+    expect(controller.getState().message).toMatch(/taking longer than expected/i);
+    expect(controller.getState().message).not.toMatch(/close other tabs/i);
     expect(reload).not.toHaveBeenCalled();
     controller.refresh(); // retry
     expect(waiting.postMessage).toHaveBeenCalledTimes(2);
@@ -308,6 +310,229 @@ describe('multiple tabs', () => {
     B.controller.refresh();
     expect(B.reload).toHaveBeenCalledTimes(1);
     expect(B.waiting.postMessage).not.toHaveBeenCalled(); // B never needed to message the worker
+  });
+});
+
+// ---- the click is remembered for 60 s, in the clicked tab only (regression for the real-Chrome failure where the browser
+// activated the worker after the 8 s notice: the page stayed on the old build with the prompt still showing) ----------
+describe('Refresh intent window (late activation)', () => {
+  const SEC = 1000;
+  // move the injected clock AND the fake timers together (the controller consults both)
+  const advance = (ctx, ms) => { ctx.clock.t += ms; jest.advanceTimersByTime(ms); };
+  // what the browser does when the waiting worker takes over: it leaves "waiting", becomes active, the page's controller changes
+  const activate = ({ registration, waiting, container }) => {
+    registration.waiting = null;
+    registration.active = waiting;
+    waiting.setState('activating');
+    container.changeController();
+  };
+  // the same takeover, but the page never receives the controllerchange event (a missed event)
+  const activateSilently = ({ registration, waiting, container }) => {
+    registration.waiting = null;
+    registration.active = waiting;
+    waiting.setState('activated');
+    container.controller = {};
+  };
+
+  test('activation at 11 s (after the 8 s notice, inside the 60 s window): the clicked tab reloads exactly once', () => {
+    const ctx = waitingSetup();
+    const { controller, reload } = ctx;
+    controller.refresh();
+    advance(ctx, APPLY_TIMEOUT_MS + 1);
+    expect(controller.getState().status).toBe(S.ERROR);
+    expect(controller.getState().message).toMatch(/taking longer than expected/i);
+    expect(controller.getState().message).not.toMatch(/close other tabs/i);
+    expect(reload).not.toHaveBeenCalled();
+    advance(ctx, 11 * SEC - (APPLY_TIMEOUT_MS + 1)); // t = 11 s
+    activate(ctx);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(controller.getState().status).toBe(S.APPLYING); // reload requested: no stale error left behind
+    expect(controller.getState().message).toBeNull();
+    expect(jest.getTimerCount()).toBe(0); // the click is satisfied: the window timer is cancelled at once, not left to expire
+    advance(ctx, 5 * INTENT_WINDOW_MS);
+    ctx.container.changeController(); // a second event must not reload again
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('the worker activated but its event was missed: at the 8 s notice the real state is reconciled and the tab reloads once', () => {
+    const ctx = waitingSetup();
+    ctx.controller.refresh();
+    activateSilently(ctx); // no controllerchange delivered
+    advance(ctx, APPLY_TIMEOUT_MS + 1);
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+    ctx.container.changeController(); // the event finally arrives: still one reload
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('no activation at all: "taking longer" at 8 s, a plain manual-reload instruction when the 60 s window ends, never an automatic reload, no network', () => {
+    const ctx = waitingSetup();
+    ctx.controller.refresh();
+    advance(ctx, APPLY_TIMEOUT_MS + 1);
+    expect(ctx.controller.getState().message).toMatch(/taking longer than expected/i);
+    advance(ctx, INTENT_WINDOW_MS - APPLY_TIMEOUT_MS); // t = 60 s + 1 ms
+    expect(ctx.controller.getState().status).toBe(S.ERROR);
+    expect(ctx.controller.getState().message).toMatch(/reload this page/i);
+    expect(ctx.controller.getState().message).not.toMatch(/close other tabs/i);
+    expect(ctx.reload).not.toHaveBeenCalled();
+    expect(ctx.registration.update).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+    ctx.controller.refresh(); // the visitor may still retry: a fresh click, a fresh window
+    expect(ctx.waiting.postMessage).toHaveBeenCalledTimes(2);
+    advance(ctx, 10 * SEC);
+    activate(ctx);
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('activation AFTER the window expired: no automatic reload; the visitor gets the manual-reload instruction and one click reloads once', () => {
+    const ctx = waitingSetup();
+    ctx.controller.refresh();
+    advance(ctx, INTENT_WINDOW_MS + 1);
+    activate(ctx);
+    expect(ctx.reload).not.toHaveBeenCalled();
+    expect(ctx.controller.getState().status).toBe(S.STALE);
+    expect(ctx.controller.getState().message).toMatch(/reload this page/i);
+    ctx.controller.refresh();
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+    ctx.controller.refresh();
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('activated without any event and the window ends: stale "update available" becomes the manual-reload instruction, Refresh reloads once', () => {
+    const ctx = waitingSetup();
+    ctx.controller.refresh();
+    advance(ctx, APPLY_TIMEOUT_MS + 1); // still waiting at this moment
+    activateSilently(ctx);
+    expect(ctx.reload).not.toHaveBeenCalled();
+    advance(ctx, INTENT_WINDOW_MS);
+    expect(ctx.controller.getState().status).toBe(S.STALE);
+    expect(ctx.controller.getState().message).toMatch(/installed.*reload this page/i);
+    ctx.controller.refresh();
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('the worker disappears: "no longer available" at the notice; when the window ends the stale update state is removed', () => {
+    const a = waitingSetup();
+    a.controller.refresh();
+    a.registration.waiting = null;
+    a.waiting.setState('redundant');
+    advance(a, APPLY_TIMEOUT_MS + 1);
+    expect(a.controller.getState().status).toBe(S.ERROR);
+    expect(a.controller.getState().message).toMatch(/no longer available/i);
+    expect(a.reload).not.toHaveBeenCalled();
+
+    const b = waitingSetup();
+    b.controller.refresh();
+    advance(b, APPLY_TIMEOUT_MS + 1); // pending at the notice
+    b.registration.waiting = null;
+    b.waiting.setState('redundant'); // then discarded
+    advance(b, INTENT_WINDOW_MS);
+    expect(b.controller.getState().status).toBe(S.IDLE); // no stale prompt left on screen
+    expect(b.controller.getState().message).toBeNull();
+    expect(b.reload).not.toHaveBeenCalled();
+  });
+
+  test('multi-tab isolation: only the tab that was clicked reloads, even when the browser is slow; other tabs never reload by themselves', () => {
+    const container = makeContainer();
+    const mk = () => {
+      const ctx = setup({ container });
+      const waiting = makeWorker('installed');
+      const registration = makeRegistration({ waiting });
+      ctx.controller.attach(registration);
+      return { ...ctx, waiting, registration, container };
+    };
+    const A = mk();
+    const B = mk();
+    A.controller.refresh();
+    advance(A, APPLY_TIMEOUT_MS + 1); // A's notice; B has no click and no timers of its own
+    B.clock.t = A.clock.t;
+    expect(B.controller.getState().status).toBe(S.AVAILABLE);
+    expect(B.controller.getState().message).toBeNull();
+    activate(A); // the shared worker takes over at ~8 s: every tab gets the event
+    expect(A.reload).toHaveBeenCalledTimes(1);
+    expect(B.reload).not.toHaveBeenCalled();
+    expect(B.controller.getState().status).toBe(S.STALE);
+    expect(B.controller.getState().message).toBeNull(); // B's visitor never clicked: the ordinary "New version available" prompt
+    advance(B, 5 * INTENT_WINDOW_MS);
+    expect(B.reload).not.toHaveBeenCalled();
+    expect(B.waiting.postMessage).not.toHaveBeenCalled(); // B never messaged the worker
+    B.controller.refresh();
+    expect(B.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('a tab whose own click window already ended does not reload by itself either, and a tab never inherits another tab\'s click', () => {
+    const container = makeContainer();
+    const mk = () => {
+      const ctx = setup({ container });
+      const waiting = makeWorker('installed');
+      ctx.controller.attach(makeRegistration({ waiting }));
+      return { ...ctx, waiting };
+    };
+    const A = mk();
+    const B = mk();
+    A.controller.refresh();
+    advance(A, INTENT_WINDOW_MS + 1); // A's window is over
+    B.clock.t = A.clock.t;
+    container.changeController();
+    expect(A.reload).not.toHaveBeenCalled();
+    expect(B.reload).not.toHaveBeenCalled();
+    expect(A.controller.getState().status).toBe(S.STALE);
+    expect(B.controller.getState().status).toBe(S.STALE);
+  });
+
+  test('reload-loop protection still applies to a late reload (a recent guard timestamp blocks it), and a late reload is never repeated', () => {
+    const guarded = waitingSetup({ storage: makeStorage({ [RELOAD_GUARD_KEY]: String(1_000_000_000 - 1000) }) });
+    guarded.controller.refresh();
+    advance(guarded, APPLY_TIMEOUT_MS + 1);
+    activate(guarded);
+    expect(guarded.reload).not.toHaveBeenCalled();
+    expect(guarded.controller.getState().status).toBe(S.ERROR);
+    expect(guarded.controller.getState().message).toMatch(/reload this page manually/i);
+
+    const open = waitingSetup();
+    open.controller.refresh();
+    advance(open, 20 * SEC);
+    activate(open);
+    open.container.changeController();
+    open.container.changeController();
+    expect(open.reload).toHaveBeenCalledTimes(1);
+    expect(open.storage.getItem(RELOAD_GUARD_KEY)).not.toBeNull();
+  });
+
+  test('dismissing the notice does not cancel the click: a late activation still reloads once, and the later notice is shown again', () => {
+    const ctx = waitingSetup();
+    ctx.controller.refresh();
+    ctx.controller.dismiss();
+    expect(ctx.controller.getState().dismissed).toBe(true);
+    advance(ctx, APPLY_TIMEOUT_MS + 1);
+    expect(ctx.controller.getState().dismissed).toBe(false); // a problem notice must be visible
+    advance(ctx, 5 * SEC);
+    activate(ctx);
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('no timer exists before the click; exactly the notice and the window while pending; none after a reload or destroy()', () => {
+    const ctx = waitingSetup();
+    expect(jest.getTimerCount()).toBe(0);
+    ctx.controller.refresh();
+    expect(jest.getTimerCount()).toBe(2);
+    ctx.controller.destroy();
+    expect(jest.getTimerCount()).toBe(0);
+    advance(ctx, 5 * INTENT_WINDOW_MS);
+    expect(ctx.reload).not.toHaveBeenCalled();
+    expect(ctx.controller.getState().status).toBe(S.APPLYING); // nothing moved after destroy
+  });
+
+  test('offline/visibility checks stay quiet while a click is pending, and resume once the window has ended', async () => {
+    const ctx = waitingSetup({ opts: { intervalMs: 3 * SEC } }); // a check is "due" after 3 s
+    ctx.controller.refresh();
+    advance(ctx, 9 * SEC); // past the 8 s notice (so no "applying" flag), still inside the 60 s window
+    ctx.doc.show();
+    expect(ctx.registration.update).not.toHaveBeenCalled(); // the click is still pending: no check
+    advance(ctx, INTENT_WINDOW_MS); // window over
+    ctx.doc.hide(); ctx.doc.show();
+    expect(ctx.registration.update).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
   });
 });
 

@@ -67,7 +67,8 @@ test('an update that could not be applied explains itself in an alert and offers
     act(() => controller.attach(registration));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     act(() => { jest.advanceTimersByTime(9000); });
-    expect(screen.getByRole('alert')).toHaveTextContent(/close other tabs/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/taking longer than expected/i);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/close other tabs/i);
     const retry = screen.getByRole('button', { name: 'Refresh' });
     expect(retry).toBeEnabled();
     fireEvent.click(retry);

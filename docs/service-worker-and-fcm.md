@@ -20,7 +20,8 @@ The app is precached by Workbox. A new worker installs but stays **waiting** unt
 | Reload-loop protection | `sessionStorage` timestamp (15 s window) **and** an in-memory once-flag. If a reload just happened, the prompt shows "reload this page manually" instead of reloading again. Works with storage blocked. |
 | Another tab applied the update | This tab does **not** reload by itself (it may hold unsaved input). It shows the same prompt and reloads only when its visitor clicks. |
 | Tab becomes visible | At most one `registration.update()` per 30 minutes; skipped while offline or while applying; a failure is swallowed (debug log only) and doubles the wait (cap 4 h). |
-| Apply does not complete (e.g. an old tab blocks activation) | After 8 s: a clear message ("Close other tabs of this app, then try again") and the button works again. Nothing reloads. |
+| Activation is slow (the browser activates the worker after the 8 s notice) | The click is remembered for **60 s, in the clicked tab only**. At 8 s the controller reconciles the real state instead of assuming failure: still waiting -> "The update is taking longer than expected. Keep this tab open: the page reloads automatically when it is ready." (the button still works as a retry); already active (its event was late or missed) -> the tab reloads once; worker discarded -> "no longer available". If the worker activates inside the 60 s window the clicked tab **reloads exactly once** (the reload guard still applies). Other tabs never reload by themselves. Found in a real-Chrome run on a Vercel preview: activation completed after the 8 s notice, the old page stayed on screen under the new worker and the prompt never left. |
+| The 60 s window ends without a reload | A plain instruction replaces the notice: "The update is installed. Reload this page (Ctrl+R, Cmd+R or the reload button) to finish." (Refresh then reloads once), or, if nothing finished installing, "The update has not finished installing. Reload this page ... to try again." If the worker no longer exists the stale update prompt is removed. The old advice to close other tabs was removed: skipWaiting does not wait for other tabs (verified: with a second old tab open the update still applied in about a second). |
 | Offline | Unchanged: Workbox precache and routing are untouched; update checks are simply skipped. |
 
 ### Files
@@ -28,10 +29,10 @@ The app is precached by Workbox. A new worker installs but stays **waiting** unt
 - `src/UpdatePrompt.js` — the prompt and `mountUpdatePrompt()` (its own React root; `App.js` is untouched).
 - `src/serviceWorkerRegistration.js` — +1 line: passes the registration to `config.onRegistration`.
 - `src/index.js` — creates the controller, mounts the prompt, registers with `onRegistration`.
-- `src/swUpdate.test.js`, `src/UpdatePrompt.test.js` — 41 tests.
+- `src/swUpdate.test.js`, `src/UpdatePrompt.test.js` — 53 tests (41 original + 12 for the refresh-intent window).
 - `src/service-worker.js` and `public/firebase-messaging-sw.js` — **unchanged**. (The existing `SKIP_WAITING` message handler in `service-worker.js` is what the click uses.)
 
-### Tests (all pass; 15 deliberate breakages of the controller were each caught)
+### Tests (all pass; 15 deliberate breakages of the controller were each caught, and 10 more for the refresh-intent window)
 Waiting-worker detection (present at load, `updatefound`, first install, redundant, none) · user-triggered activation (nothing sent until the click; once only; current waiting worker) · controller changes (reload once after the click; other-tab change does not reload) · reload-loop prevention (guard window, blocked/missing storage, apply timeout and retry) · multiple tabs · update checks (visibility only, throttled, no timers, offline, failure and back-off, sync throw, while applying, `destroy`) · static checks (`SKIP_WAITING` posted from exactly one place; the worker skips waiting only on that message; Workbox precache/routing untouched; no Firebase/FCM code referenced) · the prompt (hidden when idle, accessible status, click activates, "Updating…", error alert, dismiss, keyboard order, separate root).
 
 ### Real-browser verification (2026-11-03, final code `ec2a991`)
