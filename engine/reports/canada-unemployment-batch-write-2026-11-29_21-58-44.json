@@ -1,0 +1,211 @@
+{
+  "run_type": "FIRESTORE_WRITE_BATCH",
+  "write_at": "2026-11-29T21:58:44.768Z",
+  "scope": "Unemployment only (subnational_economic_social_stats), merge-only, all provinces/territories confirmed working via the StatCan WDS reliability helper",
+  "jurisdictions_attempted": [
+    "CA-YT",
+    "CA-NT",
+    "CA-NU"
+  ],
+  "datasets": [
+    {
+      "dry_run": false,
+      "dataset_id": "CV-DATA-YT-001",
+      "jurisdiction_id": "CA-YT",
+      "dataset_name": "Statistics Canada — CA-YT Unemployment (Table 14-10-0292-01)",
+      "verification_id": "CV-REC-001-2026-11-29-CV-DATA-YT-001",
+      "firestore_path": "subnational_economic_social_stats/CA-YT",
+      "write_mode": "merge",
+      "write_at": "2026-11-29T21:58:44.768Z",
+      "statcan_table": "14-10-0292-01",
+      "coordinate": "1.8.1.1.1.1.0.0.0.0",
+      "source_url": "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410029201",
+      "status": "WRITTEN",
+      "error": null,
+      "reporting_period": "Seasonally adjusted three-month moving average of the territorial unemployment rate, published monthly",
+      "records_written": 24,
+      "latest_rate": 5.3,
+      "latest_period": "Oct 2026",
+      "fields_written": [
+        "jurisdiction_id",
+        "reporting_period",
+        "unemployment_latest_rate",
+        "unemployment_latest_period",
+        "unemployment_frequency",
+        "unemployment_series_rolling_3_month",
+        "unemployment_source_url",
+        "unemployment_source",
+        "unemployment_url",
+        "unemployment_reporting_period",
+        "unemployment_rate",
+        "data_status",
+        "verification_status",
+        "licence_note",
+        "cv_data_id"
+      ],
+      "sample_written": [
+        {
+          "period": "2026-08",
+          "period_label": "Aug 2026",
+          "jurisdiction": 5.3,
+          "national_average": 6.4,
+          "Yukon": 5.3,
+          "CA Average": 6.4
+        },
+        {
+          "period": "2026-09",
+          "period_label": "Sep 2026",
+          "jurisdiction": 4.6,
+          "national_average": 6.5,
+          "Yukon": 4.6,
+          "CA Average": 6.5
+        },
+        {
+          "period": "2026-10",
+          "period_label": "Oct 2026",
+          "jurisdiction": 5.3,
+          "national_average": 6.7,
+          "Yukon": 5.3,
+          "CA Average": 6.7
+        }
+      ],
+      "warnings": [],
+      "ui_renderable": true
+    },
+    {
+      "dry_run": false,
+      "dataset_id": "CV-DATA-NT-001",
+      "jurisdiction_id": "CA-NT",
+      "dataset_name": "Statistics Canada — CA-NT Unemployment (Table 14-10-0292-01)",
+      "verification_id": "CV-REC-001-2026-11-29-CV-DATA-NT-001",
+      "firestore_path": "subnational_economic_social_stats/CA-NT",
+      "write_mode": "merge",
+      "write_at": "2026-11-29T21:58:44.768Z",
+      "statcan_table": "14-10-0292-01",
+      "coordinate": "2.8.1.1.1.1.0.0.0.0",
+      "source_url": "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410029201",
+      "status": "WRITTEN",
+      "error": null,
+      "reporting_period": "Seasonally adjusted three-month moving average of the territorial unemployment rate, published monthly",
+      "records_written": 24,
+      "latest_rate": 5.1,
+      "latest_period": "Oct 2026",
+      "fields_written": [
+        "jurisdiction_id",
+        "reporting_period",
+        "unemployment_latest_rate",
+        "unemployment_latest_period",
+        "unemployment_frequency",
+        "unemployment_series_rolling_3_month",
+        "unemployment_source_url",
+        "unemployment_source",
+        "unemployment_url",
+        "unemployment_reporting_period",
+        "unemployment_rate",
+        "data_status",
+        "verification_status",
+        "licence_note",
+        "cv_data_id"
+      ],
+      "sample_written": [
+        {
+          "period": "2026-08",
+          "period_label": "Aug 2026",
+          "jurisdiction": 7.6,
+          "national_average": 6.4,
+          "Northwest Territories": 7.6,
+          "CA Average": 6.4
+        },
+        {
+          "period": "2026-09",
+          "period_label": "Sep 2026",
+          "jurisdiction": 5.8,
+          "national_average": 6.5,
+          "Northwest Territories": 5.8,
+          "CA Average": 6.5
+        },
+        {
+          "period": "2026-10",
+          "period_label": "Oct 2026",
+          "jurisdiction": 5.1,
+          "national_average": 6.7,
+          "Northwest Territories": 5.1,
+          "CA Average": 6.7
+        }
+      ],
+      "warnings": [],
+      "ui_renderable": true
+    },
+    {
+      "dry_run": false,
+      "dataset_id": "CV-DATA-NU-001",
+      "jurisdiction_id": "CA-NU",
+      "dataset_name": "Statistics Canada — CA-NU Unemployment (Table 14-10-0292-01)",
+      "verification_id": "CV-REC-001-2026-11-29-CV-DATA-NU-001",
+      "firestore_path": "subnational_economic_social_stats/CA-NU",
+      "write_mode": "merge",
+      "write_at": "2026-11-29T21:58:44.768Z",
+      "statcan_table": "14-10-0292-01",
+      "coordinate": "3.8.1.1.1.1.0.0.0.0",
+      "source_url": "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410029201",
+      "status": "WRITTEN",
+      "error": null,
+      "reporting_period": "Seasonally adjusted three-month moving average of the territorial unemployment rate, published monthly",
+      "records_written": 24,
+      "latest_rate": 12.2,
+      "latest_period": "Oct 2026",
+      "fields_written": [
+        "jurisdiction_id",
+        "reporting_period",
+        "unemployment_latest_rate",
+        "unemployment_latest_period",
+        "unemployment_frequency",
+        "unemployment_series_rolling_3_month",
+        "unemployment_source_url",
+        "unemployment_source",
+        "unemployment_url",
+        "unemployment_reporting_period",
+        "unemployment_rate",
+        "data_status",
+        "verification_status",
+        "licence_note",
+        "cv_data_id"
+      ],
+      "sample_written": [
+        {
+          "period": "2026-08",
+          "period_label": "Aug 2026",
+          "jurisdiction": 11.3,
+          "national_average": 6.4,
+          "Nunavut": 11.3,
+          "CA Average": 6.4
+        },
+        {
+          "period": "2026-09",
+          "period_label": "Sep 2026",
+          "jurisdiction": 11,
+          "national_average": 6.5,
+          "Nunavut": 11,
+          "CA Average": 6.5
+        },
+        {
+          "period": "2026-10",
+          "period_label": "Oct 2026",
+          "jurisdiction": 12.2,
+          "national_average": 6.7,
+          "Nunavut": 12.2,
+          "CA Average": 6.7
+        }
+      ],
+      "warnings": [],
+      "ui_renderable": true
+    }
+  ],
+  "summary": {
+    "total_attempted": 3,
+    "written": 3,
+    "dry_run_ok": 0,
+    "failed": 0,
+    "warnings_total": 0
+  }
+}

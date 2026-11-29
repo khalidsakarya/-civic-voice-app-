@@ -88,6 +88,21 @@
 
 ## 6. UI comparison flagged for a small correction (applies to CA-YT, CA-NT and CA-NU)
 
+> **Status (2026-11-29): resolved.** The chart no longer plots the Canada series for rolling 3-month territorial data (PR #7), and the reporting-period wording was corrected in Firestore (section 7). The original flag below is kept as written.
+
 - The unemployment chart (`src/components/EconomicModalMetricChart.jsx`) draws two bars per period for these territories: the territory's three-month moving average and the "CA Average" (monthly Canada rate). Its description reads "Rolling 3-month unemployment rate (%) — official regional series" and does not say that the second bar is a different measure.
 - Suggested small correction (not made here): for `rolling_3_month` series, either drop the Canada bar or add a note such as "Canada figure is the monthly rate and is not directly comparable". The stored `reporting_period` text also begins "Monthly territorial unemployment rate (3-month moving average …)": the word "Monthly" should be dropped.
 - CA-YT was written earlier from the same table with the same fields and is affected in the same way; its latest point is Sep 2026 (4.6%), not Oct 2026.
+
+---
+
+## 7. Update 2026-11-29 — reporting-period wording corrected (same-day change)
+
+| Field | Value |
+|---|---|
+| **Change** | The two stored texts that began "Monthly territorial …" were reworded; no rate, period or series value changed |
+| **`unemployment_reporting_period`** | was: "Monthly territorial unemployment rate (3-month moving average, seasonally adjusted)" → now: "Seasonally adjusted three-month moving average of the territorial unemployment rate, published monthly" |
+| **`reporting_period`** | was: "Monthly territorial unemployment (Statistics Canada LFS, 3-month moving average)" → now: "Territorial unemployment: seasonally adjusted three-month moving average (Statistics Canada Labour Force Survey)" |
+| **How** | One restricted batch write, `--only=CA-YT,CA-NT,CA-NU`, merge-only; run report `engine/reports/canada-unemployment-batch-write-2026-11-29_21-58-44.json` |
+| **Read-back** | NT: latest 5.1% for Oct 2026, 24 points (first 2024-11, last 2026-10); first point and last three periods identical to the 21:25 write; `unemployment_frequency` `rolling_3_month`; `verification_status` unchanged (this record); `fetched_at` refreshed to 2026-11-29T21:58:47.147Z |
+| **Related** | CV-REC-001-2026-11-29-CV-DATA-YT-001 (Yukon refreshed to Oct 2026 in the same run) |

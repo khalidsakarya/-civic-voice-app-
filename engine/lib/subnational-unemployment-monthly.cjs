@@ -474,7 +474,7 @@ async function statcanTerritorialUnemployment(
     source: 'Statistics Canada — Labour Force Survey (Table 14-10-0292-01, three-month moving average, seasonally adjusted)',
     sourceUrl:
       'https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410029201',
-    reportingPeriod: 'Monthly territorial unemployment rate (3-month moving average, seasonally adjusted)',
+    reportingPeriod: 'Seasonally adjusted three-month moving average of the territorial unemployment rate, published monthly',
   });
 }
 
