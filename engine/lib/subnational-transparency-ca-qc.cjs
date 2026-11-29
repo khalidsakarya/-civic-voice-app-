@@ -310,6 +310,7 @@ async function buildGrants() {
     fiscal_year: discovered.fiscalYear,
     modal_label: 'Government Transfer Spending by Program',
     ui_modal_title: 'Government Transfer Spending by Program',
+    ui_tile_label: 'Transfer Spending',
     ui_recipient_column: 'Program',
     ui_data_level: 'program_category',
     ui_scope_note: 'Program-level spending from the Québec Public Accounts (Volume 2). It shows programs and categories of beneficiaries, not named recipients.',
@@ -323,7 +324,7 @@ async function buildGrants() {
     licence: discovered.licence,
     licence_url: discovered.licenceUrl,
     licence_note: `Licence ${discovered.licence}. Source: Ministère des Finances du Québec, Comptes publics du gouvernement – Volume 2.`,
-    note: `Top ${records.length} of ${positive.length} Québec transfer-spending programs for fiscal year ${discovered.fiscalYear}, ` +
+    note: `${records.length === positive.length ? `All ${records.length}` : `Top ${records.length} of ${positive.length}`} Québec transfer-spending programs for fiscal year ${discovered.fiscalYear}, ` +
       'by actual amount. Program and beneficiary-category level; no individual recipients are named.',
     total_rows_in_source: rows.length,
     actual_result_rows: actualRows.length,

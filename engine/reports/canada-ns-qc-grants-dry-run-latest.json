@@ -1,6 +1,6 @@
 {
   "run_type": "DRY_RUN",
-  "run_at": "2026-11-29T22:22:50.514Z",
+  "run_at": "2026-11-29T22:32:03.874Z",
   "results": [
     {
       "jurisdiction_id": "CA-NS",
@@ -24,6 +24,11 @@
           "check": "approved label",
           "result": "pass",
           "detail": "Agriculture Funding"
+        },
+        {
+          "check": "tile label",
+          "result": "pass",
+          "detail": "(modal title)"
         },
         {
           "check": "data level flag",
@@ -250,6 +255,11 @@
           "detail": "Government Transfer Spending by Program"
         },
         {
+          "check": "tile label",
+          "result": "pass",
+          "detail": "Transfer Spending"
+        },
+        {
           "check": "data level flag",
           "result": "pass",
           "detail": "program_category"
@@ -326,6 +336,7 @@
         "fiscal_year",
         "modal_label",
         "ui_modal_title",
+        "ui_tile_label",
         "ui_recipient_column",
         "ui_data_level",
         "ui_scope_note",

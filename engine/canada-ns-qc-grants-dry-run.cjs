@@ -25,7 +25,7 @@ const RUN_AT = new Date().toISOString();
 
 const TARGETS = {
   'CA-NS': { lib: './lib/subnational-transparency-ca-ns.cjs', datasetId: 'CV-DATA-NS-003', level: 'named_recipients', label: 'Agriculture Funding', recipientColumn: 'Recipient' },
-  'CA-QC': { lib: './lib/subnational-transparency-ca-qc.cjs', datasetId: 'CV-DATA-QC-003', level: 'program_category', label: 'Government Transfer Spending by Program', recipientColumn: 'Program' },
+  'CA-QC': { lib: './lib/subnational-transparency-ca-qc.cjs', datasetId: 'CV-DATA-QC-003', level: 'program_category', label: 'Government Transfer Spending by Program', recipientColumn: 'Program', tile: 'Transfer Spending' },
 };
 
 const args = process.argv.slice(2);
@@ -47,6 +47,7 @@ async function runOne(db, id) {
     check(c, hasGrantsPayload(doc), 'has records', `${recs.length} records`);
     check(c, doc.jurisdiction_id === id, 'document declares its own jurisdiction', doc.jurisdiction_id);
     check(c, doc.modal_label === t.label && doc.ui_modal_title === t.label, 'approved label', `${doc.modal_label}`);
+    check(c, (doc.ui_tile_label || null) === (t.tile || null), 'tile label', `${doc.ui_tile_label || '(modal title)'}`);
     check(c, doc.ui_data_level === t.level, 'data level flag', doc.ui_data_level);
     check(c, doc.ui_recipient_column === t.recipientColumn, 'recipient column label', doc.ui_recipient_column);
     check(c, /^\d{4}-\d{4}$/.test(String(doc.fiscal_year)), 'fiscal year', doc.fiscal_year);

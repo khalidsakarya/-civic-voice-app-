@@ -26,6 +26,7 @@ describe('CA-NS Agriculture Funding', () => {
   test('presentation fields reach the modal', () => {
     expect(meta.uiModalTitle).toBe('Agriculture Funding');
     expect(meta.uiDataLevel).toBe('named_recipients');
+    expect(meta.uiTileLabel).toBeNull(); // the tile uses the modal title
     expect(meta.uiRecipientColumn).toBe('Recipient');
     expect(meta.uiScopeNote).toMatch(/Department of Agriculture funding programs only/);
     expect(meta.uiScopeNote).toMatch(/not a list of all provincial grants/);
@@ -55,6 +56,7 @@ describe('CA-QC Government Transfer Spending by Program', () => {
   test('presentation fields reach the modal', () => {
     expect(meta.uiModalTitle).toBe('Government Transfer Spending by Program');
     expect(meta.uiDataLevel).toBe('program_category');
+    expect(meta.uiTileLabel).toBe('Transfer Spending'); // tile label differs from the modal heading
     expect(meta.uiRecipientColumn).toBe('Program');
     expect(meta.uiScopeNote).toMatch(/not named recipients/);
   });
@@ -95,6 +97,7 @@ describe('jurisdictions without the optional presentation fields are unchanged (
   const headlines = buildGrantsTransparencyHeadlines({ grants: fields.subnationalGrantsGiven }, fields.subnationalGrantsHeadlineMeta);
   test('no presentation overrides', () => {
     expect(fields.subnationalGrantsHeadlineMeta.uiModalTitle).toBeNull();
+    expect(fields.subnationalGrantsHeadlineMeta.uiTileLabel).toBeNull();
     expect(fields.subnationalGrantsHeadlineMeta.uiRecipientColumn).toBeNull();
     expect(fields.subnationalGrantsHeadlineMeta.uiDataLevel).toBeNull();
   });
@@ -109,7 +112,7 @@ describe('App.js wiring (static)', () => {
   const app = read('App.js');
   test('title, tile, subtitle, search placeholder and column header use the optional fields with the old text as fallback', () => {
     expect(app).toMatch(/\{jurisdictionLabel\} — \{item\.subnationalGrantsHeadlineMeta\?\.uiModalTitle \|\| 'Transfer Payments'\}/);
-    expect(app).toMatch(/<Award className="w-5 h-5" \/>\n\s+\{item\.subnationalGrantsHeadlineMeta\?\.uiModalTitle \|\| 'Transfer Payments'\}/);
+    expect(app).toMatch(/<Award className="w-5 h-5" \/>\n\s+\{item\.subnationalGrantsHeadlineMeta\?\.uiTileLabel \|\| item\.subnationalGrantsHeadlineMeta\?\.uiModalTitle \|\| 'Transfer Payments'\}/);
     expect(app).toMatch(/item\.subnationalGrantsHeadlineMeta\?\.uiScopeNote \|\| 'Official transfer payment records'/);
     expect(app).toMatch(/uiDataLevel === 'program_category' \? 'Search by program, ministry, or beneficiary category…' : 'Search by recipient, program, ministry, or type…'/);
     expect(app).toMatch(/\{item\.subnationalGrantsHeadlineMeta\?\.uiRecipientColumn \|\| 'Recipient'\}/);

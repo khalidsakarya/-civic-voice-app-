@@ -1167,6 +1167,7 @@ export function buildTransparencyFieldsFromModalDocs(docs, jurisdictionName, isU
         // Optional presentation fields (only some jurisdictions set them, e.g. CA-NS "Agriculture Funding" and
         // CA-QC "Government Transfer Spending by Program"). When absent the standard Transfer Payments wording is used.
         uiModalTitle: trimStr(grantsDoc.ui_modal_title) || null,
+        uiTileLabel: trimStr(grantsDoc.ui_tile_label) || null,
         uiRecipientColumn: trimStr(grantsDoc.ui_recipient_column) || null,
         uiDataLevel: trimStr(grantsDoc.ui_data_level) || null,
         uiScopeNote: trimStr(grantsDoc.ui_scope_note) || null,
