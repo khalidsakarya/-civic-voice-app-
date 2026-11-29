@@ -743,6 +743,12 @@ test('scheduled unemployment (static): the workflow keeps credentials in secrets
   assert.match(code, /actions\/upload-artifact@[0-9a-f]{40}/);
   assert.match(code, /if: always\(\)/);
   assert.match(code, /--report-dir=/);
+  // GitHub rejects the whole workflow file ("Invalid workflow file") if a job-level expression uses a context that is only
+  // available to steps. The runner, steps and env contexts are NOT available before `steps:` (found in PR #12 review).
+  const beforeSteps = code.slice(0, code.indexOf('    steps:'));
+  assert.ok(beforeSteps.length > 200, 'the job header was found');
+  assert.ok(!/\$\{\{[^}]*\b(runner|steps|env)\./.test(beforeSteps), 'job-level expressions must not use the runner, steps or env contexts');
+  assert.ok(/echo "REPORT_DIR=\$RUNNER_TEMP\/unemployment-run" >> "\$GITHUB_ENV"/.test(code), 'the report directory is set in a step');
   assert.match(code, /permissions:\s*\n\s*contents: read/);
   assert.ok(!/git (commit|push)|contents: write/.test(code), 'scheduled runs never commit reports');
   for (const m of code.matchAll(/uses: ([^\s]+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, `action pinned to a full SHA: ${m[1]}`);

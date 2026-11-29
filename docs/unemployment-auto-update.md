@@ -24,6 +24,17 @@ A GitHub Actions workflow (`.github/workflows/unemployment-update.yml`) refreshe
 
 Each refreshed document gets `fetched_at` (write time) and a `data_refresh` block: `mode` (`scheduled` or `manual_dispatch`), `refreshed_at`, `decision` (`write_newer` / `write_revised`), `source_table`, `measure`, `latest_period`, `previous_latest_period`, and the workflow run id and URL. No credentials or user names. **No new verification record is created per run:** `verification_status` keeps pointing at the original verified write, and `data_refresh` is the provenance of each refresh.
 
+How to read the date-like fields after a scheduled refresh (checked on 2026-11-29 by simulating the Ontario write with live data, nothing written):
+
+| Field | Meaning |
+|---|---|
+| `unemployment_latest_period` / `unemployment_latest_rate` | The Statistics Canada reference period and value now stored. **This is the data's date**, and the only date the app displays ("Latest monthly: Oct 2026"). |
+| `data_refresh.refreshed_at` | When the automated run **started** (UTC). `data_refresh.latest_period` / `previous_latest_period` say which period it brought in and which it replaced. |
+| `fetched_at` | Time of the **last write to the document by any script**. A scheduled write sets it to that document's write time (seconds to minutes after `refreshed_at`). Ontario's document also holds budget, crime and GDP data that a scheduled run does not refresh, so for Ontario `fetched_at` is **not** the freshness of those datasets (they carry their own date fields). |
+| `verification_status`, `cv_data_id`, `licence_note`, `reporting_period`, `data_status` | **Unchanged legacy metadata** describing the original verified write. `verification_status` contains the date of that verification in its id (for example `CV-REC-001-2026-08-03-...`) and does not claim the current data was verified on that date; Ontario's `cv_data_id` (`CV-DATA-013`) is its budget dataset. None of these is a refresh date. |
+
+`data_refresh` records the last automated **write**. A run that finds nothing new skips the document and does not touch it, so the block shows when the data last changed, not when it was last checked (the run reports and job summaries show every check).
+
 ## Reports
 
 Every run (including check-only runs and failed runs) uploads an artifact `unemployment-run-<run id>-<attempt>` (kept 90 days) with `unemployment-run-report.json` and `unemployment-run-summary.md`, and shows the same summary on the run page. **Reports are not committed.**
