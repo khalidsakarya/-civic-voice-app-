@@ -1,7 +1,7 @@
 # Service worker updates and push-notification (FCM) worker — implementation, findings, proposal
 
-Status: **for review. Nothing in this document or PR is merged or deployed.**
-This PR implements only the **application-update** part. The notification-worker change is a **proposal** (sections 3–6); no service-worker, Firebase Cloud Messaging, Firestore, or rules code is modified.
+Scope: this document describes the **application-update** change (section 1, authoritative) and keeps the earlier push-notification (FCM) analysis for reference.
+**Sections 2–6 (FCM) are historical analysis and are partly superseded:** the dedicated notification-worker scope was implemented separately, **without** the token migration proposed in section 3. See `docs/fcm-notification-scope.md` for what was implemented, its limitations and the verified backend facts. Manual sending from the Firebase console is **UNCONFIRMED** (owner to confirm).
 
 ---
 
@@ -97,8 +97,8 @@ To avoid waiting 30 minutes, visibility checks were triggered by offsetting `Dat
 
 **Limitation:** the sender and the topic-subscription logic live somewhere outside the code I can see (probably a Cloud Function in the Firebase console or a different repository). Nothing below invents or replaces them. Several migration points depend on how they behave and must be confirmed by whoever owns them (section 4).
 
-### Verified: two workers contend for one registration (the consequences below are inferred)
-Both `/service-worker.js` (Workbox) and `/firebase-messaging-sw.js` are registered with the default scope `/`. A scope has **one registration** with **one active worker**. Verified on the production origin with the real scripts (no permission prompt, no token, no Firestore writes): after the app's own registration there was one registration (`active: /service-worker.js`); registering `/firebase-messaging-sw.js` left **one** registration (`active: /service-worker.js`, `waiting: /firebase-messaging-sw.js`). The two scripts should therefore take turns as tabs open and close (inferred from how scopes work, not observed over time), so push handling and offline caching cannot reliably coexist, and a push delivered while the Workbox worker is active would not reach Firebase's handler.
+### Verified: two workers contended for one registration (observed in real Chrome; fixed for new registrations by the dedicated scope)
+Both `/service-worker.js` (Workbox) and `/firebase-messaging-sw.js` are registered with the default scope `/`. A scope has **one registration** with **one active worker**. Verified on the production origin with the real scripts (no permission prompt, no token, no Firestore writes): after the app's own registration there was one registration (`active: /service-worker.js`); registering `/firebase-messaging-sw.js` left **one** registration (`active: /service-worker.js`, `waiting: /firebase-messaging-sw.js`). The two scripts therefore take turns as tabs open and close, so push handling and offline caching cannot reliably coexist, and a push delivered while the Workbox worker is active would not reach Firebase's handler. **Observed later in real Chrome (2026-11-25):** with the push worker at `/`, it sat *waiting* beside Workbox (a false "update available" once this prompt exists), or became the *active* worker at `/` after every tab was closed, removing Workbox's precache and offline handling until a Refresh. The dedicated scope (`/firebase-cloud-messaging-push-scope`) removes this for new registrations; legacy root-scope registrations heal by closing all tabs and reopening, or by this prompt's Refresh.
 
 ### Other risks found
 1. **Possible duplicate notifications:** the Firebase SDK displays `notification`-payload messages itself *and* the handler calls `showNotification`. Needs testing with the real sender payload (section 6).
@@ -108,7 +108,7 @@ Both `/service-worker.js` (Workbox) and `/firebase-messaging-sw.js` are register
 
 ---
 
-## 3. Proposed notification-worker design (not implemented)
+## 3. Proposed notification-worker design (historical: the dedicated scope was implemented in a separate change; the token migration below was NOT implemented)
 
 | Aspect | Proposal |
 |---|---|
@@ -128,13 +128,13 @@ Both `/service-worker.js` (Workbox) and `/firebase-messaging-sw.js` are register
 
 ---
 
-## 4. Constraints for any production use of this plan
+## 4. Constraints for any production use of this plan (they still apply to any future migration)
 - **Do not delete existing token documents. Do not send production notifications. Do not subscribe production users to topics.** The migration code must not run for users who have not granted permission.
 - The sender/subscription code must be located and reviewed before the migration is merged.
 
 ---
 
-## 5. Manual test plan (throwaway profile, test token only)
+## 5. Manual test plan (throwaway profile, test token only). Scenarios 3, 4 and 11 test the migration, which was NOT implemented
 
 **Setup.** A fresh browser profile (e.g. `chrome --user-data-dir=%TEMP%\cv-fcm-test`), normal (non-incognito) window so notifications can be granted, served from a **PR preview or a local production build on `http://localhost`** (a secure context). Use a **separate Firebase project if one exists**. If not, the test will write a token document to the production `fcm_tokens` collection: use a throwaway device, avoid the news-banner flow (it adds a topic field that the unknown backend may subscribe to the real `canada-news` topic), or write a document with **no topic field**; remove the test document in the Firebase console afterwards (clients cannot delete). **Send test messages only from the Firebase console "Send test message" to the specific FCM registration token of the throwaway profile. Never target a topic or a condition.**
 
@@ -158,13 +158,13 @@ Both `/service-worker.js` (Workbox) and `/firebase-messaging-sw.js` are register
 
 ## 6. Rollback plan (this PR)
 - **Application-update part:** revert the PR. Behaviour returns to today's (no prompt). No data, Firestore, rules or worker changes are involved.
-- **Notification part:** not implemented, nothing to roll back.
+- **Notification part:** not part of this PR. The dedicated-scope change has its own rollback in `docs/fcm-notification-scope.md`.
 
 ---
 
 ## 7. Testing the real Vercel preview (authorized reviewer)
 
-**Status: outstanding.** The four scenarios in section 1 passed on local production builds in real Chrome. They have **not** been run on an actual Vercel preview, because the previews are protected and the person running the local tests had no authorized Vercel session. This section says how an authorized reviewer can do it **without changing any security setting and without any public link**.
+**Status: done.** The four scenarios in section 1 passed on local production builds in real Chrome, and the update flow was then verified on protected Vercel previews by an authorized reviewer (integration builds A to D, including a genuine update with automatic reload; results reported by the owner). A real-Chrome run on a preview also found that the browser can activate the new worker later than the 8 s notice; the controller now keeps the visitor's click valid for 60 s (section 1). This section says how an authorized reviewer can repeat the test **without changing any security setting and without any public link**.
 
 ### 7.1 Access: authorized Vercel team access only
 **What was observed (settings themselves were not visible):** per-deployment preview URLs answer HTTP 302 to `vercel.com/sso-api` (Vercel Authentication), while the production aliases answer HTTP 200. That matches Vercel's **Standard Protection** scope ("protects all deployments except production domains") with the **Vercel Authentication** method. Preview access therefore never touches the production domains' settings.
@@ -183,7 +183,7 @@ A service worker belongs to **one origin**, so "build A, then build B, same orig
 
 **A documentation-only commit is NOT a valid build B.** The browser starts an update only when the bytes of `/service-worker.js` change. Workbox generates that file from a precache manifest that lists every build asset with its content hash (for example `/static/js/main.<hash>.js`) and `index.html`'s revision. A commit that does not change what is built (documentation, README, comments that the minifier removes, anything outside `src/` and `public/`) produces a **byte-identical** build, so no update exists to detect and the test would silently prove nothing.
 
-**A valid build change** must alter a bundled JavaScript module so that the `main.<hash>.js` file name changes, and must have no side effects. Use this marker, added as the **first line of `src/index.js`** on the test branch only:
+**A valid build change** must alter a bundled JavaScript module so that the `main.<hash>.js` file name changes, and must have no side effects. Use this marker, added **immediately after the last `import` of `src/index.js`** on the test branch only (a statement placed before the imports fails ESLint `import/first`, and with it the CI build):
 
 ```js
 window.__CV_PREVIEW_TEST_BUILD__ = 'A';
@@ -198,7 +198,7 @@ It is a plain string assignment on `window`: no Firebase, no network, no notific
 git fetch origin
 git switch -c preview-test/sw-update origin/feature/sw-update-prompt-and-fcm-plan   # starts at the PR tip
 ```
-Add the marker line with `'A'` as the first line of `src/index.js`, then:
+Add the marker line with `'A'` immediately after the last `import` of `src/index.js`, then:
 ```bash
 git commit -am "TEST ONLY: marker build A" && git push -u origin preview-test/sw-update
 ```

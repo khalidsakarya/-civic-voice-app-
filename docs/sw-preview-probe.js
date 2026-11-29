@@ -18,10 +18,9 @@
     origin: location.origin,
     browser: navigator.userAgent,
     mainBundle: mains[0] || null, // identifies the BUILD: it changes on every deploy that changes the app code
-    registrations: regs.length,
-    registration: regs[0]
-      ? { scope: new URL(regs[0].scope).pathname, active: w(regs[0].active), waiting: w(regs[0].waiting), installing: w(regs[0].installing) }
-      : null,
+    registrationCount: regs.length,
+    // ALL registrations: the app has one at "/" (Workbox) and, after a visitor opts in to notifications, a second one for the push worker
+    registrationList: regs.map((r) => ({ scope: new URL(r.scope).pathname, active: w(r.active), waiting: w(r.waiting), installing: w(r.installing) })),
     pageIsControlled: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
     updatePrompt: prompt
       ? { text: prompt.textContent.replace(/\s+/g, ' ').trim(), role: prompt.getAttribute('role'), buttons: [...prompt.querySelectorAll('button')].map((b) => b.textContent.trim()) }
