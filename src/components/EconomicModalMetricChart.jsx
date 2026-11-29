@@ -146,6 +146,8 @@ export default function EconomicModalMetricChart({
   if (chartKey === 'unemployment' && unempData.length > 0 && unempKeys.length >= 1) {
     const periodKey = unempChartUsesPeriod ? 'period' : 'year';
     const yWidth = unempChartUsesPeriod ? 72 : 45;
+    // The territories' rolling 3-month rate is not comparable with the monthly Canada rate, so that series is not plotted for them.
+    const unempBarKeys = unempChartUsesPeriod && unempFrequency === 'rolling_3_month' ? unempKeys.slice(0, 1) : unempKeys;
     const unempDesc = unempChartUsesPeriod
       ? unempFrequency === 'rolling_3_month'
         ? 'Rolling 3-month unemployment rate (%) — official regional series'
@@ -159,12 +161,12 @@ export default function EconomicModalMetricChart({
             <YAxis dataKey={periodKey} type="category" width={yWidth} tick={TICK} />
             <XAxis type="number" tick={TICK} tickFormatter={(v) => `${v}%`} domain={[0, 'dataMax + 1']} />
             <Tooltip formatter={(v) => [`${v}%`, '']} contentStyle={TT} />
-            {unempKeys.length > 1 ? (
+            {unempBarKeys.length > 1 ? (
               <Legend verticalAlign="bottom" wrapperStyle={LEG} />
             ) : null}
-            <Bar dataKey={unempKeys[0]} fill="#6366f1" radius={[0, 3, 3, 0]} maxBarSize={18} />
-            {unempKeys[1] ? (
-              <Bar dataKey={unempKeys[1]} fill="#9ca3af" radius={[0, 3, 3, 0]} maxBarSize={18} />
+            <Bar dataKey={unempBarKeys[0]} fill="#6366f1" radius={[0, 3, 3, 0]} maxBarSize={18} />
+            {unempBarKeys[1] ? (
+              <Bar dataKey={unempBarKeys[1]} fill="#9ca3af" radius={[0, 3, 3, 0]} maxBarSize={18} />
             ) : null}
           </BarChart>
         </ResponsiveContainer>
