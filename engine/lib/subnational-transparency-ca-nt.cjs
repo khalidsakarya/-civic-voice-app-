@@ -51,7 +51,7 @@ const SOURCES = {
 async function buildEconomic() {
   const out = {
     jurisdiction_id: JURISDICTION_ID,
-    reporting_period: 'Monthly territorial unemployment (Statistics Canada LFS, 3-month moving average)',
+    reporting_period: 'Territorial unemployment: seasonally adjusted three-month moving average (Statistics Canada Labour Force Survey)',
   };
   const notes = [];
 
