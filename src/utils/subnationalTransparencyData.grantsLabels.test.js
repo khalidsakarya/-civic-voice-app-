@@ -112,7 +112,10 @@ describe('App.js wiring (static)', () => {
   const app = read('App.js');
   test('title, tile, subtitle, search placeholder and column header use the optional fields with the old text as fallback', () => {
     expect(app).toMatch(/\{jurisdictionLabel\} — \{item\.subnationalGrantsHeadlineMeta\?\.uiModalTitle \|\| 'Transfer Payments'\}/);
-    expect(app).toMatch(/<Award className="w-5 h-5" \/>\n\s+\{item\.subnationalGrantsHeadlineMeta\?\.uiTileLabel \|\| item\.subnationalGrantsHeadlineMeta\?\.uiModalTitle \|\| 'Transfer Payments'\}/);
+    // The province page itself holds the raw explorer row; the loaded transparency fields live in provinceTransparencyFields
+    // (the modals merge them into `item`), so the TILE must read them from there.
+    expect(app).toMatch(/<Award className="w-5 h-5" \/>\n\s+\{provinceTransparencyFields\?\.subnationalGrantsHeadlineMeta\?\.uiTileLabel \|\| provinceTransparencyFields\?\.subnationalGrantsHeadlineMeta\?\.uiModalTitle \|\| 'Transfer Payments'\}/);
+    expect(app).not.toMatch(/<Award className="w-5 h-5" \/>\n\s+\{item\.subnationalGrantsHeadlineMeta/);
     expect(app).toMatch(/item\.subnationalGrantsHeadlineMeta\?\.uiScopeNote \|\| 'Official transfer payment records'/);
     expect(app).toMatch(/uiDataLevel === 'program_category' \? 'Search by program, ministry, or beneficiary category…' : 'Search by recipient, program, ministry, or type…'/);
     expect(app).toMatch(/\{item\.subnationalGrantsHeadlineMeta\?\.uiRecipientColumn \|\| 'Recipient'\}/);
