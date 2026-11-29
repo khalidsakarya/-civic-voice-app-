@@ -14871,7 +14871,7 @@ function App() {
               style={{ background: 'linear-gradient(135deg, #059669, #10b981)' }}
             >
               <Award className="w-5 h-5" />
-              {item.subnationalGrantsHeadlineMeta?.uiTileLabel || item.subnationalGrantsHeadlineMeta?.uiModalTitle || 'Transfer Payments'}
+              {provinceTransparencyFields?.subnationalGrantsHeadlineMeta?.uiTileLabel || provinceTransparencyFields?.subnationalGrantsHeadlineMeta?.uiModalTitle || 'Transfer Payments'}
             </button>
           </div>
 
