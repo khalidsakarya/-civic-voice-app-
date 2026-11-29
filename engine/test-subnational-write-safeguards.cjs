@@ -489,6 +489,265 @@ test('grants writers (static): no direct writes, only run when executed directly
   assert.ok(/ui_data_level: 'program_category'/.test(qc) && /ui_tile_label: 'Transfer Spending'/.test(qc));
 });
 
+// ─── Scheduled unemployment refresh (engine/canada-unemployment-batch-write.cjs --scheduled, engine/lib/unemployment-update-checks.cjs)
+
+const UC = require('./lib/unemployment-update-checks.cjs');
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const NOW_SCHED = new Date('2026-12-05T15:00:00.000Z');
+const SCHED_ENV = { GITHUB_EVENT_NAME: 'schedule', GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SERVER_URL: 'https://github.com' };
+const ECON = 'subnational_economic_social_stats';
+
+/** A valid builder document ending at endYM ("2026-10"). rate(i) gives the jurisdiction rate of point i. */
+function mkUnempDoc(entry, endYM, rate = (i) => 5 + (i % 5) / 10) {
+  const shape = UC.shapeFor(entry);
+  const name = UC.NAMES[entry.id];
+  const [ey, em] = endYM.split('-').map(Number);
+  const pts = [];
+  for (let i = 0; i < 24; i += 1) {
+    const idx = ey * 12 + (em - 1) - (23 - i);
+    const y = Math.floor(idx / 12); const m = (idx % 12) + 1;
+    const j = rate(i);
+    pts.push({ period: `${y}-${String(m).padStart(2, '0')}`, period_label: `${MON[m - 1]} ${y}`, jurisdiction: j, national_average: 6.5, [name]: j, 'CA Average': 6.5 });
+  }
+  const terr = shape.kind === 'territorial';
+  const src = `https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=${shape.pid}`;
+  const last = pts[pts.length - 1];
+  return {
+    jurisdiction_id: entry.id,
+    reporting_period: 'built reporting period',
+    unemployment_latest_rate: last.jurisdiction,
+    unemployment_latest_period: last.period_label,
+    unemployment_frequency: shape.frequency,
+    [shape.seriesField]: pts,
+    unemployment_source_url: src,
+    unemployment_source: `Statistics Canada — Labour Force Survey (Table ${shape.table}, ${terr ? 'three-month moving average, ' : ''}seasonally adjusted)`,
+    unemployment_url: src,
+    unemployment_reporting_period: terr ? 'Seasonally adjusted three-month moving average of the territorial unemployment rate, published monthly' : 'Monthly provincial unemployment rate (seasonally adjusted)',
+    unemployment_rate: [{ year: '2026', [name]: 5.1, 'CA Average': 6.6 }],
+    data_status: { notes: [] },
+    verification_status: 'BUILT-SHOULD-NOT-BE-WRITTEN',
+    cv_data_id: 'BUILT-SHOULD-NOT-BE-WRITTEN',
+    licence_note: 'built licence note',
+  };
+}
+const ALL13 = BATCH.SCHEDULED_JURISDICTIONS;
+const entryOf = (id) => ALL13.find((j) => j.id === id);
+/** Stored baseline documents (all 13) ending Oct 2026, with the verification metadata of the ORIGINAL verified write. */
+function baselineStore(extra = {}) {
+  const store = {};
+  for (const e of ALL13) {
+    store[`${ECON}/${e.id}`] = { ...mkUnempDoc(e, '2026-10'), verification_status: 'CV-REC-ORIGINAL', cv_data_id: `ORIG-${e.code}`, licence_note: 'ORIGINAL LICENCE', reporting_period: 'ORIGINAL RP' };
+  }
+  store[`${ECON}/CA-ON`] = { ...store[`${ECON}/CA-ON`], budget_distribution: [{ a: 1 }], crime_rate: 4.2, cv_data_id: 'CV-DATA-013' };
+  return { ...store, ...extra };
+}
+function fakeLoader(map) { // modPath -> doc or Error or function
+  return (modPath) => ({ buildEconomic: async () => { const v = map[modPath]; if (v instanceof Error) throw v; return typeof v === 'function' ? v() : v; } });
+}
+const docsFor = (endYM, over = {}) => Object.fromEntries(ALL13.map((e) => [e.modPath, over[e.id] !== undefined ? over[e.id] : mkUnempDoc(e, endYM)]));
+const schedDb = (store) => { const db = recordingDb(store); db.terminate = async () => {}; return db; };
+async function schedRun(db, loadMap, { dryRun = false, only = null } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-unemp-run-'));
+  const report = await quiet(BATCH.runScheduledUpdate)(only, { dryRun, reportDir: dir, getDb: () => db, verifyProject: async () => 'civic-voice-5ea94', loadModule: fakeLoader(loadMap), now: NOW_SCHED, env: SCHED_ENV });
+  process.exitCode = 0;
+  return { report, dir };
+}
+
+test('scheduled unemployment: 13 jurisdictions, provincial (monthly) and territorial (three-month) kept as separate shapes', () => {
+  assert.strictEqual(ALL13.length, 13);
+  assert.strictEqual(BATCH.JURISDICTIONS.length, 11, 'the manual full-document batch is unchanged');
+  assert.deepStrictEqual(BATCH.REFRESH_ONLY_JURISDICTIONS.map((j) => j.id), ['CA-ON', 'CA-BC']);
+  ALL13.forEach((j) => assert.match(j.id, SG.JURISDICTION_ID_RE));
+  const kinds = Object.fromEntries(ALL13.map((j) => [j.id, UC.shapeFor(j).kind]));
+  assert.deepStrictEqual(Object.keys(kinds).filter((k) => kinds[k] === 'territorial').sort(), ['CA-NT', 'CA-NU', 'CA-YT']);
+  assert.strictEqual(UC.SHAPES.provincial.frequency, 'monthly');
+  assert.strictEqual(UC.SHAPES.territorial.frequency, 'rolling_3_month');
+  assert.notStrictEqual(UC.SHAPES.provincial.seriesField, UC.SHAPES.territorial.seriesField);
+  assert.throws(() => UC.shapeFor({ id: 'CA-AB', table: '99-99-9999-01' }), /unsupported/);
+});
+
+test('scheduled unemployment: arguments (--scheduled needs --report-dir; --report-dir only with --scheduled; ON and BC only when scheduled)', () => {
+  const a = BATCH.parseArgs(['--scheduled', '--report-dir=out', '--dry-run', '--only=ca-on,CA-BC']);
+  assert.deepStrictEqual([a.scheduled, a.reportDir, a.dryRun, [...a.only]], [true, 'out', true, ['CA-ON', 'CA-BC']]);
+  assert.throws(() => BATCH.parseArgs(['--scheduled']), /requires --report-dir/);
+  assert.throws(() => BATCH.parseArgs(['--report-dir=out']), /only supported with --scheduled/);
+  assert.throws(() => BATCH.parseArgs(['--only=CA-ON']), /unknown jurisdiction/);
+  assert.throws(() => BATCH.parseArgs(['--scheduled', '--report-dir=out', '--force']), /Nothing was run/);
+  assert.deepStrictEqual(BATCH.parseArgs([]), { dryRun: false, only: null });
+});
+
+test('scheduled unemployment: a good provincial and a good territorial document validate; mixing the shapes is an error', () => {
+  const ab = entryOf('CA-AB'); const nt = entryOf('CA-NT');
+  assert.deepStrictEqual(UC.validateUnemploymentDoc(ab, mkUnempDoc(ab, '2026-10'), { now: NOW_SCHED }).errors, []);
+  assert.deepStrictEqual(UC.validateUnemploymentDoc(nt, mkUnempDoc(nt, '2026-10'), { now: NOW_SCHED }).errors, []);
+  const mixed = mkUnempDoc(nt, '2026-10');
+  mixed.unemployment_series_monthly = mixed.unemployment_series_rolling_3_month;
+  assert.ok(UC.validateUnemploymentDoc(nt, mixed, { now: NOW_SCHED }).errors.some((e) => /must not carry unemployment_series_monthly/.test(e)));
+  const wrongFreq = mkUnempDoc(nt, '2026-10'); wrongFreq.unemployment_frequency = 'monthly';
+  assert.ok(UC.validateUnemploymentDoc(nt, wrongFreq, { now: NOW_SCHED }).errors.some((e) => /unemployment_frequency/.test(e)));
+  const terrWording = mkUnempDoc(nt, '2026-10'); terrWording.unemployment_reporting_period = 'Monthly territorial unemployment rate';
+  assert.ok(UC.validateUnemploymentDoc(nt, terrWording, { now: NOW_SCHED }).errors.some((e) => /three-month moving average/.test(e)));
+  const provWording = mkUnempDoc(ab, '2026-10'); provWording.unemployment_reporting_period = 'Seasonally adjusted three-month moving average';
+  assert.ok(UC.validateUnemploymentDoc(ab, provWording, { now: NOW_SCHED }).errors.some((e) => /must not describe a moving average/.test(e)));
+  const wrongTable = mkUnempDoc(ab, '2026-10'); wrongTable.unemployment_source_url = 'https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410029201';
+  assert.ok(UC.validateUnemploymentDoc(ab, wrongTable, { now: NOW_SCHED }).errors.some((e) => /table 1410028701/.test(e)));
+});
+
+test('scheduled unemployment: validation rejects a short series, a gap, a bad rate, a wrong latest value, a future period and a foreign jurisdiction', () => {
+  const ab = entryOf('CA-AB');
+  const errs = (mut) => { const d = mkUnempDoc(ab, '2026-10'); mut(d); return UC.validateUnemploymentDoc(ab, d, { now: NOW_SCHED }).errors.join(' | '); };
+  assert.match(errs((d) => d.unemployment_series_monthly.pop()), /23 points, expected 24/);
+  assert.match(errs((d) => d.unemployment_series_monthly.splice(5, 1)), /not consecutive/);
+  assert.match(errs((d) => { d.unemployment_series_monthly[3].jurisdiction = 55; }), /not a rate between 0 and 40/);
+  assert.match(errs((d) => { d.unemployment_series_monthly[3].jurisdiction = null; }), /not a rate between 0 and 40/);
+  assert.match(errs((d) => { d.unemployment_latest_rate = 9.9; }), /latest_rate does not equal/);
+  assert.match(errs((d) => { d.unemployment_latest_period = 'Sep 2026'; }), /latest_period does not equal/);
+  assert.match(errs((d) => { d.unemployment_series_monthly[23].Alberta = 1; }), /does not equal the jurisdiction value/);
+  assert.match(errs((d) => { d.jurisdiction_id = 'CA-ON'; }), /declares jurisdiction/);
+  const future = mkUnempDoc(ab, '2027-03');
+  assert.match(UC.validateUnemploymentDoc(ab, future, { now: NOW_SCHED }).errors.join(' | '), /in the future/);
+  const jump = mkUnempDoc(ab, '2026-10', (i) => (i === 23 ? 9.5 : 6));
+  const v = UC.validateUnemploymentDoc(ab, jump, { now: NOW_SCHED });
+  assert.deepStrictEqual(v.errors, []);
+  assert.ok(v.warnings.some((w) => /large one-period change/.test(w)), 'a big move is a warning, not a block');
+  assert.ok(UC.validateUnemploymentDoc(ab, mkUnempDoc(ab, '2026-04'), { now: NOW_SCHED }).warnings.some((w) => /more than 4 months old/.test(w)));
+});
+
+test('scheduled unemployment: comparison decides newer / revised / unchanged / older, and refuses a mismatched or missing baseline', () => {
+  const ab = entryOf('CA-AB'); const shape = UC.shapeFor(ab);
+  const stored = mkUnempDoc(ab, '2026-10');
+  assert.strictEqual(UC.compareWithExisting(stored, mkUnempDoc(ab, '2026-11'), shape).decision, 'write_newer');
+  assert.strictEqual(UC.compareWithExisting(stored, mkUnempDoc(ab, '2026-10'), shape).decision, 'skip_unchanged');
+  const revised = UC.compareWithExisting(stored, mkUnempDoc(ab, '2026-10', (i) => (i === 10 ? 7.7 : 5 + (i % 5) / 10)), shape);
+  assert.deepStrictEqual([revised.decision, revised.changedPoints], ['write_revised', 1]);
+  assert.strictEqual(UC.compareWithExisting(stored, mkUnempDoc(ab, '2026-09'), shape).decision, 'refuse_older');
+  assert.strictEqual(UC.compareWithExisting({ ...stored, unemployment_frequency: 'rolling_3_month' }, mkUnempDoc(ab, '2026-11'), shape).decision, 'refuse_mismatch');
+  assert.strictEqual(UC.compareWithExisting({ unemployment_frequency: 'monthly' }, mkUnempDoc(ab, '2026-11'), shape).decision, 'refuse_no_baseline');
+});
+
+test('scheduled unemployment: only unemployment_* fields are written; verification metadata and other datasets are preserved', () => {
+  const picked = UC.unemploymentFieldsOnly(mkUnempDoc(entryOf('CA-AB'), '2026-10'));
+  for (const k of ['cv_data_id', 'verification_status', 'licence_note', 'reporting_period', 'data_status']) assert.ok(!(k in picked), `${k} must not be written`);
+  assert.ok(Object.keys(picked).every((k) => k === 'jurisdiction_id' || k.startsWith('unemployment_')));
+  const dr = UC.buildDataRefresh({ decision: 'write_newer', previous: { label: 'Oct 2026' }, latestPeriod: 'Nov 2026', shape: UC.SHAPES.territorial, refreshedAt: '2026-12-05T15:00:00.000Z', env: SCHED_ENV });
+  assert.deepStrictEqual([dr.mode, dr.workflow_run_id, dr.workflow_run_url, dr.previous_latest_period, dr.measure], ['scheduled', '4242', 'https://github.com/owner/repo/actions/runs/4242', 'Oct 2026', 'three-month moving average (seasonally adjusted)']);
+  assert.ok(!/secret|token|key|password/i.test(JSON.stringify(dr)), 'provenance carries no credentials');
+  assert.strictEqual(UC.buildDataRefresh({ decision: 'x', shape: UC.SHAPES.provincial, refreshedAt: 't', env: {} }).mode, 'script');
+});
+
+test('scheduled unemployment: newer data for all 13 is merge-written once each, after the project guard, with metadata preserved and a report in the report directory', async () => {
+  const db = schedDb(baselineStore());
+  const order = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-unemp-run-'));
+  const report = await quiet(BATCH.runScheduledUpdate)(null, { reportDir: dir, getDb: () => db, verifyProject: async () => { order.push(db.ops.length); return 'civic-voice-5ea94'; }, loadModule: fakeLoader(docsFor('2026-11')), now: NOW_SCHED, env: SCHED_ENV });
+  process.exitCode = 0;
+  assert.deepStrictEqual(order, [0], 'project guard ran before the first read');
+  assert.deepStrictEqual(report.summary, { total_attempted: 13, written: 13, would_write: 0, skipped_unchanged: 0, failed: 0, warnings_total: 0 });
+  assert.strictEqual(db.ops.filter((o) => o[0] === 'set').length, 13);
+  assert.ok(db.ops.filter((o) => o[0] === 'set').every((o) => o[2] && o[2].merge === true && o[1].startsWith(`${ECON}/CA-`)));
+  for (const e of ALL13) {
+    const s = db.store[`${ECON}/${e.id}`];
+    const shape = UC.shapeFor(e);
+    assert.strictEqual(s.unemployment_latest_period, 'Nov 2026', e.id);
+    assert.strictEqual(s[shape.seriesField].length, 24);
+    assert.strictEqual(s.verification_status, 'CV-REC-ORIGINAL', `${e.id} keeps the verified record reference`);
+    assert.strictEqual(s.licence_note, 'ORIGINAL LICENCE');
+    assert.strictEqual(s.reporting_period, 'ORIGINAL RP');
+    assert.ok(s.cv_data_id === `ORIG-${e.code}` || e.id === 'CA-ON');
+    assert.strictEqual(s.data_refresh.mode, 'scheduled');
+    assert.strictEqual(s.data_refresh.previous_latest_period, 'Oct 2026');
+    assert.strictEqual(s.data_refresh.workflow_run_id, '4242');
+    assert.ok(s.fetched_at && s.data_refresh.refreshed_at === NOW_SCHED.toISOString());
+    assert.ok(!(shape.otherSeriesField in s), `${e.id} has no series of the other shape`);
+  }
+  const on = db.store[`${ECON}/CA-ON`];
+  assert.strictEqual(on.cv_data_id, 'CV-DATA-013', 'Ontario budget dataset id untouched');
+  assert.deepStrictEqual(on.budget_distribution, [{ a: 1 }]);
+  assert.strictEqual(on.crime_rate, 4.2);
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['unemployment-run-report.json', 'unemployment-run-summary.md']);
+  const md = fs.readFileSync(path.join(dir, 'unemployment-run-summary.md'), 'utf8');
+  assert.match(md, /Written \*\*13\*\*/);
+  assert.match(md, /\| CA-NT \| territorial \|/);
+  assert.match(md, /\| CA-AB \| provincial \|/);
+});
+
+test('scheduled unemployment: unchanged data is skipped (no write at all), and a check run writes nothing', quiet(async () => {
+  const db = schedDb(baselineStore());
+  const same = await schedRun(db, docsFor('2026-10'));
+  assert.deepStrictEqual([same.report.summary.skipped_unchanged, same.report.summary.written, same.report.summary.failed], [13, 0, 0]);
+  assert.ok(!db.ops.some((o) => o[0] === 'set'), 'nothing written when nothing changed');
+  const db2 = schedDb(baselineStore());
+  const check = await schedRun(db2, docsFor('2026-11'), { dryRun: true });
+  assert.strictEqual(check.report.run_type, 'SCHEDULED_CHECK');
+  assert.deepStrictEqual([check.report.summary.would_write, check.report.summary.written], [13, 0]);
+  assert.ok(!db2.ops.some((o) => o[0] === 'set'), 'a check run never writes');
+  assert.ok(fs.existsSync(path.join(check.dir, 'unemployment-run-report.json')), 'a check run still produces the report');
+}));
+
+test('scheduled unemployment: a revision of an unchanged last month is written and labelled', quiet(async () => {
+  const db = schedDb(baselineStore());
+  const revisedAb = mkUnempDoc(entryOf('CA-AB'), '2026-10', (i) => (i === 7 ? 6.6 : 5 + (i % 5) / 10));
+  const { report } = await schedRun(db, docsFor('2026-10', { 'CA-AB': revisedAb }), { only: new Set(['CA-AB']) });
+  assert.strictEqual(report.datasets[0].decision, 'write_revised');
+  assert.strictEqual(report.datasets[0].status, 'WRITTEN');
+  assert.strictEqual(db.store[`${ECON}/CA-AB`].data_refresh.decision, 'write_revised');
+}));
+
+test('scheduled unemployment: a failure keeps the last good document, is reported, fails the run, and does not block the other jurisdictions', quiet(async () => {
+  const db = schedDb(baselineStore());
+  const before = JSON.stringify(db.store[`${ECON}/CA-QC`]);
+  const bad = mkUnempDoc(entryOf('CA-QC'), '2026-11'); bad.unemployment_series_monthly.pop(); // 23 points
+  const loadMap = docsFor('2026-11', { 'CA-QC': bad, 'CA-SK': new Error('StatCan timeout'), 'CA-MB': mkUnempDoc(entryOf('CA-MB'), '2026-09') });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-unemp-run-'));
+  const report = await BATCH.runScheduledUpdate(null, { reportDir: dir, getDb: () => db, verifyProject: async () => 'civic-voice-5ea94', loadModule: fakeLoader(loadMap), now: NOW_SCHED, env: SCHED_ENV });
+  const exit = process.exitCode;
+  process.exitCode = 0;
+  assert.strictEqual(exit, 1, 'the run fails so the workflow goes red');
+  const by = Object.fromEntries(report.datasets.map((d) => [d.jurisdiction_id, d]));
+  assert.match(by['CA-QC'].error, /validation failed.*23 points/);
+  assert.match(by['CA-SK'].error, /StatCan timeout/);
+  assert.match(by['CA-MB'].error, /older than the stored/);
+  assert.strictEqual(report.summary.failed, 3);
+  assert.strictEqual(report.summary.written, 10, 'the other jurisdictions were still refreshed');
+  assert.strictEqual(JSON.stringify(db.store[`${ECON}/CA-QC`]), before, 'the last good document is untouched');
+  assert.ok(!db.ops.some((o) => o[0] === 'set' && /CA-(QC|SK|MB)$/.test(o[1])));
+}));
+
+test('scheduled unemployment: refuses a missing document, an unrelated record and a wrong Firebase project before any read', quiet(async () => {
+  const store = baselineStore();
+  delete store[`${ECON}/CA-PE`];
+  store[`${ECON}/CA-NL`] = { ...store[`${ECON}/CA-NL`], jurisdiction_id: 'CA-ON' };
+  const db = schedDb(store);
+  const { report } = await schedRun(db, docsFor('2026-11'), { only: new Set(['CA-PE', 'CA-NL', 'CA-AB']) });
+  const by = Object.fromEntries(report.datasets.map((d) => [d.jurisdiction_id, d]));
+  assert.match(by['CA-PE'].error, /does not exist; the first write for a jurisdiction is a manual/);
+  assert.match(by['CA-NL'].error, /unrelated record/);
+  assert.strictEqual(by['CA-AB'].status, 'WRITTEN');
+  assert.ok(!db.store[`${ECON}/CA-PE`], 'no document was created');
+  const db2 = schedDb(baselineStore());
+  await assert.rejects(() => BATCH.runScheduledUpdate(null, { reportDir: tmpReports(), getDb: () => db2, verifyProject: async () => { throw new Error('wrong project'); }, loadModule: fakeLoader(docsFor('2026-11')), now: NOW_SCHED, env: SCHED_ENV }), /wrong project/);
+  assert.strictEqual(db2.ops.length, 0);
+  await assert.rejects(() => BATCH.runScheduledUpdate(null, { reportDir: tmpReports(), getDb: () => null, verifyProject: async () => 'x', loadModule: fakeLoader(docsFor('2026-11')), now: NOW_SCHED, env: SCHED_ENV }), /credentials not found/);
+}));
+
+test('scheduled unemployment (static): the workflow keeps credentials in secrets, reports as artifacts, schedules after the LFS release and can be dispatched', () => {
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'unemployment-update.yml'), 'utf8');
+  const code = wf.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.match(code, /schedule:\s*\n\s*- cron: '0 15 5-14 \* \*'/);
+  assert.match(code, /workflow_dispatch:/);
+  assert.match(code, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(code, /vars\.UNEMPLOYMENT_AUTO_UPDATE_ENABLED == 'true'/);
+  assert.match(code, /secrets\.FIREBASE_SERVICE_ACCOUNT_JSON/);
+  assert.ok(!/private_key|BEGIN PRIVATE KEY/.test(wf), 'no key material in the workflow');
+  assert.ok(!/echo[^\n]*\$\{?FIREBASE_SERVICE_ACCOUNT_JSON|cat[^\n]*firebase-sa/.test(code), 'the secret is never echoed');
+  assert.match(code, /actions\/upload-artifact@[0-9a-f]{40}/);
+  assert.match(code, /if: always\(\)/);
+  assert.match(code, /--report-dir=/);
+  assert.match(code, /permissions:\s*\n\s*contents: read/);
+  assert.ok(!/git (commit|push)|contents: write/.test(code), 'scheduled runs never commit reports');
+  for (const m of code.matchAll(/uses: ([^\s]+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, `action pinned to a full SHA: ${m[1]}`);
+});
+
 runQueue().then(() => {
   console.log(`\n${passed} passed, ${failed} failed (zero Firestore, zero network)`);
   // The batch script's main() is run in-process by the tests above and sets process.exitCode = 1 whenever one of the
