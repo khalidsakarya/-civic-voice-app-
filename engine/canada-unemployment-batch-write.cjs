@@ -64,7 +64,7 @@ const { verifyFirestoreProject } = require('./lib/firestore-project-guard.cjs');
 
 const REPORTS_DIR = path.join(__dirname, 'reports');
 const COLLECTION = 'subnational_economic_social_stats';
-const VERIFICATION_DATE = '2026-09-07';
+const VERIFICATION_DATE = '2026-11-29';
 
 /**
  * One entry per jurisdiction. `mod` is lazily required inside runOne() so

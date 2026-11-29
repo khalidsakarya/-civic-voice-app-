@@ -1,36 +1,36 @@
 {
   "run_type": "FIRESTORE_WRITE_BATCH",
-  "write_at": "2026-10-26T00:49:16.962Z",
+  "write_at": "2026-11-29T20:44:51.835Z",
   "scope": "Unemployment only (subnational_economic_social_stats), merge-only, all provinces/territories confirmed working via the StatCan WDS reliability helper",
   "jurisdictions_attempted": [
-    "CA-YT"
+    "CA-AB"
   ],
   "datasets": [
     {
       "dry_run": false,
-      "dataset_id": "CV-DATA-YT-001",
-      "jurisdiction_id": "CA-YT",
-      "dataset_name": "Statistics Canada — CA-YT Unemployment (Table 14-10-0292-01)",
-      "verification_id": "CV-REC-001-2026-09-07-CV-DATA-YT-001",
-      "firestore_path": "subnational_economic_social_stats/CA-YT",
+      "dataset_id": "CV-DATA-AB-001",
+      "jurisdiction_id": "CA-AB",
+      "dataset_name": "Statistics Canada — CA-AB Unemployment (Table 14-10-0287-01)",
+      "verification_id": "CV-REC-001-2026-11-29-CV-DATA-AB-001",
+      "firestore_path": "subnational_economic_social_stats/CA-AB",
       "write_mode": "merge",
-      "write_at": "2026-10-26T00:49:16.962Z",
-      "statcan_table": "14-10-0292-01",
-      "coordinate": "1.8.1.1.1.1.0.0.0.0",
-      "source_url": "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410029201",
+      "write_at": "2026-11-29T20:44:51.835Z",
+      "statcan_table": "14-10-0287-01",
+      "coordinate": "10.7.1.1.1.1.0.0.0.0",
+      "source_url": "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410028701",
       "status": "WRITTEN",
       "error": null,
-      "reporting_period": "Monthly territorial unemployment rate (3-month moving average, seasonally adjusted)",
+      "reporting_period": "Monthly provincial unemployment rate (seasonally adjusted)",
       "records_written": 24,
-      "latest_rate": 4.6,
-      "latest_period": "Sep 2026",
+      "latest_rate": 7.3,
+      "latest_period": "Oct 2026",
       "fields_written": [
         "jurisdiction_id",
         "reporting_period",
         "unemployment_latest_rate",
         "unemployment_latest_period",
         "unemployment_frequency",
-        "unemployment_series_rolling_3_month",
+        "unemployment_series_monthly",
         "unemployment_source_url",
         "unemployment_source",
         "unemployment_url",
@@ -43,28 +43,28 @@
       ],
       "sample_written": [
         {
-          "period": "2026-07",
-          "period_label": "Jul 2026",
-          "jurisdiction": 6.6,
-          "national_average": 6.4,
-          "Yukon": 6.6,
-          "CA Average": 6.4
-        },
-        {
           "period": "2026-08",
           "period_label": "Aug 2026",
-          "jurisdiction": 5.3,
+          "jurisdiction": 6.8,
           "national_average": 6.4,
-          "Yukon": 5.3,
+          "Alberta": 6.8,
           "CA Average": 6.4
         },
         {
           "period": "2026-09",
           "period_label": "Sep 2026",
-          "jurisdiction": 4.6,
+          "jurisdiction": 6.4,
           "national_average": 6.5,
-          "Yukon": 4.6,
+          "Alberta": 6.4,
           "CA Average": 6.5
+        },
+        {
+          "period": "2026-10",
+          "period_label": "Oct 2026",
+          "jurisdiction": 7.3,
+          "national_average": 6.7,
+          "Alberta": 7.3,
+          "CA Average": 6.7
         }
       ],
       "warnings": [],
