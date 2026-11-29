@@ -14871,7 +14871,7 @@ function App() {
               style={{ background: 'linear-gradient(135deg, #059669, #10b981)' }}
             >
               <Award className="w-5 h-5" />
-              Transfer Payments
+              {item.subnationalGrantsHeadlineMeta?.uiTileLabel || item.subnationalGrantsHeadlineMeta?.uiModalTitle || 'Transfer Payments'}
             </button>
           </div>
 
@@ -15624,12 +15624,12 @@ function App() {
                 <span>Back</span>
               </button>
               <div className="sn-trans-modal-header-text flex-1 min-w-0">
-                <h2 className="sn-trans-modal-title font-bold text-gray-800 text-sm sm:text-lg">{jurisdictionLabel} — Transfer Payments</h2>
+                <h2 className="sn-trans-modal-title font-bold text-gray-800 text-sm sm:text-lg">{jurisdictionLabel} — {item.subnationalGrantsHeadlineMeta?.uiModalTitle || 'Transfer Payments'}</h2>
                 {isCaOnGrantsDeferred ? (
                   <p className="sn-trans-modal-subtitle text-xs text-amber-700 mt-1 font-medium">Source under review — data not displayed for MVP</p>
                 ) : (hasLiveData || transparencyLoading) ? (
                   <p className="sn-trans-modal-subtitle text-xs text-gray-500 mt-1">
-                    Official transfer payment records
+                    {item.subnationalGrantsHeadlineMeta?.uiScopeNote || 'Official transfer payment records'}
                     {sourceName ? ` · ${sourceName}` : ''}
                   </p>
                 ) : (
@@ -15648,7 +15648,7 @@ function App() {
                 type="text"
                 value={grantsSearch}
                 onChange={(e) => setGrantsSearch(e.target.value)}
-                placeholder="Search by recipient, program, ministry, or type…"
+                placeholder={item.subnationalGrantsHeadlineMeta?.uiDataLevel === 'program_category' ? 'Search by program, ministry, or beneficiary category…' : 'Search by recipient, program, ministry, or type…'}
                 className="w-full pl-9 pr-8 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300 bg-white"
               />
               {grantsSearch && (
@@ -15770,7 +15770,7 @@ function App() {
                     <thead>
                       <tr className="bg-gray-50 border-b border-gray-100">
                         <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide w-8">#</th>
-                        <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Recipient</th>
+                        <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">{item.subnationalGrantsHeadlineMeta?.uiRecipientColumn || 'Recipient'}</th>
                         <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Type</th>
                         <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Program / Purpose</th>
                         <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Ministry</th>

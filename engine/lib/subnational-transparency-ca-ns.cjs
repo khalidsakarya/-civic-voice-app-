@@ -132,18 +132,30 @@ async function buildTax(opts = {}) {
  *   - Operating Grant Assistance to University and NSCC (jivi-kv67) —
  *     post-secondary institutional operating grants only.
  *
- * This module fetches the Agriculture Funding Programs Details dataset
- * (the largest, most complete, currently-maintained, named-recipient dataset
- * found) as a REPRESENTATIVE SAMPLE to prove the pipeline works end-to-end —
- * it is real, unaltered, licensed open data (Nova Scotia Open Government
- * Licence). It is explicitly NOT presented as "Nova Scotia grants" in
- * general — the dataset covers Department of Agriculture funding programs
- * only, and does not represent government-wide spending. A reviewer must
- * decide whether a single-department dataset is acceptable to publish under
- * the standard province-wide Grants/Transfer Payments UI pattern (and with
- * what label/caveat), whether to combine multiple narrow NS datasets, or
- * whether to wait for Nova Scotia to publish a comprehensive source.
+ * Decision (2026-11-29): the Agriculture Funding dataset is approved for Canadian v1 and is published as
+ * "Agriculture Funding" (single department, not all provincial grants); see buildGrants() below.
  */
+/**
+ * "Agriculture Funding" (Nova Scotia Department of Agriculture) — approved for Canadian v1 (2026-11-29) as a
+ * SINGLE-DEPARTMENT dataset, shown as "Agriculture Funding", NOT as comprehensive provincial grants.
+ *
+ * Source: data.novascotia.ca (Socrata) "Agriculture Funding Programs Details" (jv92-pedy), named recipients and
+ * payment amounts, Nova Scotia Open Government Licence. The dataset holds one row per payment; this builder keeps the
+ * LATEST fiscal year in the file, sums the rows for the same recipient and program, and stores the top MAX_RECORDS by
+ * amount. Rows with no recipient name or a non-positive amount are excluded (counted in the document).
+ *
+ * Other narrow Nova Scotia recipient datasets (mineral resources, age-friendly communities, small-business grants,
+ * university operating grants) are intentionally NOT combined here; that remains a separate product decision.
+ */
+const NS_ORG_WORDS = /\b(ltd|limited|inc|incorporated|corp|corporation|co|farm|farms|farming|society|association|assoc|winery|vineyard|vineyards|orchard|orchards|growers|producers|cooperative|co-op|council|federation|institute|university|college|company|holdings|enterprises|apiary|apiaries|nursery|greenhouse|greenhouses|dairy|poultry|berries|bees|fur|sod|market|packers|processing|foods|brewing|cidery|distillery|estate|estates|acres|ranch|group|ns|nova scotia)\b/i;
+
+/** Heuristic only: how many stored names look like an individual's name (First Last), for the privacy note. */
+function looksLikeIndividual(name) {
+  const n = trim(name);
+  if (!n || NS_ORG_WORDS.test(n) || /[&0-9]/.test(n)) return false;
+  return /^[A-ZÀ-Ý][a-zà-ÿ'’.-]+(?: [A-ZÀ-Ý][a-zà-ÿ'’.-]+){1,2}$/.test(n);
+}
+
 async function buildGrants() {
   const csvText = await fetchText(SOURCES.agricultureFundingSodaCsv + '?$limit=50000', 20 * 1024 * 1024);
   const { headers, rows } = parseCsv(csvText);
@@ -155,66 +167,98 @@ async function buildGrants() {
   const amountCol = headers.find((h) => /payment.amount/i.test(trim(h)));
   const yearCol = headers.find((h) => /fiscal.year/i.test(trim(h)));
 
-  if (!clientCol || !amountCol) {
+  if (!clientCol || !amountCol || !yearCol) {
     throw new Error(
       `NS Agriculture Funding CSV: expected columns not found. Headers: ${headers.join(', ')}. ` +
       `Source: ${SOURCES.agricultureFundingSodaCsv}`,
     );
   }
 
+  const years = [...new Set(rows.map((r) => trim(r[yearCol])).filter((y) => /^\d{4}-\d{4}$/.test(y)))].sort();
+  if (!years.length) throw new Error('NS Agriculture Funding CSV: no fiscal_year values of the form YYYY-YYYY found.');
+  const latestFy = years[years.length - 1];
+
   const totalRows = rows.length;
-  const withClient = rows.filter((r) => trim(r[clientCol]));
-  const blankClientCount = totalRows - withClient.length;
+  const fyRows = rows.filter((r) => trim(r[yearCol]) === latestFy);
+  const withClient = fyRows.filter((r) => trim(r[clientCol]));
+  const blankClientCount = fyRows.length - withClient.length;
 
-  withClient.sort((a, b) => parseMoneyish(b[amountCol] || '0') - parseMoneyish(a[amountCol] || '0'));
-
-  const top = withClient.slice(0, MAX_RECORDS);
-  let totalRaw = 0;
-  const records = top.map((row) => {
+  // One entry per recipient + program (rows are payments; a few recipients have more than one row per program).
+  const groups = new Map();
+  let nonPositiveCount = 0;
+  for (const row of withClient) {
     const amt = parseMoneyish(row[amountCol] || '');
-    totalRaw += amt;
+    if (!(amt > 0)) { nonPositiveCount += 1; continue; }
+    const client = trim(row[clientCol]);
+    const program = (programCol && trim(row[programCol])) || 'Agriculture Funding Program';
+    const key = `${client}\u0000${program}`;
+    const g = groups.get(key) || { client, program, amount: 0, payments: 0 };
+    g.amount += amt;
+    g.payments += 1;
+    groups.set(key, g);
+  }
+  const all = [...groups.values()].sort((a, b) => b.amount - a.amount || a.client.localeCompare(b.client));
+  const fyTotalRaw = all.reduce((s, g) => s + g.amount, 0);
+
+  const top = all.slice(0, MAX_RECORDS);
+  let totalRaw = 0;
+  const records = top.map((g) => {
+    totalRaw += g.amount;
     return {
-      recipientName: trim(row[clientCol]) || 'Recipient',
-      typeLabel: 'Grant',
+      recipientName: g.client,
+      typeLabel: 'Funding',
       typeColor: 'bg-green-100 text-green-700',
-      purpose: (programCol && trim(row[programCol])) || 'Agriculture Funding Program',
-      dept: (deptCol && trim(row[deptCol])) || 'Department of Agriculture',
-      fmtAmount: fmtCompact(amt),
-      rawAmount: amt,
-      date: (yearCol && trim(row[yearCol])) || '',
+      purpose: g.program,
+      dept: 'Agriculture',
+      fmtAmount: fmtCompact(g.amount),
+      rawAmount: Math.round(g.amount * 100) / 100,
+      date: latestFy,
     };
   });
 
+  const individualsInTop = top.filter((g) => looksLikeIndividual(g.client)).length;
   const warnings = [
-    'SCOPE WARNING: this dataset covers Nova Scotia Department of Agriculture funding programs ONLY — it is ' +
-    'not a comprehensive, whole-of-government grants/payments dataset. No comprehensive Nova Scotia source was ' +
-    'found (see module header comment for the full search performed). Several other narrow single-program ' +
-    'Nova Scotia grant-recipient datasets exist (mineral resources, age-friendly communities, small business ' +
-    'COVID grants, university operating grants) but were not combined into this dataset — that would be a ' +
-    'product decision requiring reviewer sign-off, not made unilaterally here.',
+    'SCOPE: Nova Scotia Department of Agriculture funding programs ONLY. Must be displayed as "Agriculture Funding", ' +
+    'never as comprehensive provincial grants.',
   ];
-  if (blankClientCount > 0) {
-    warnings.push(`${blankClientCount} row(s) had no recipient name and were excluded.`);
-  }
+  if (blankClientCount > 0) warnings.push(`${blankClientCount} row(s) had no recipient name and were excluded.`);
+  if (nonPositiveCount > 0) warnings.push(`${nonPositiveCount} row(s) had a zero or negative amount and were excluded.`);
+  warnings.push(
+    `PRIVACY NOTE: the source publishes recipient names exactly as the Province does, including some individuals ` +
+    `(farmers). A name-pattern heuristic flags ${individualsInTop} of the ${top.length} stored records as possibly ` +
+    `individuals (not verified). Reviewer decision: keep as published, or show organizations only.`,
+  );
 
   return {
     jurisdiction_id: JURISDICTION_ID,
-    fiscal_year: 'multi-year (2018-2019 onward)',
-    reporting_period: 'Nova Scotia Department of Agriculture — Agriculture Funding Programs Details, multi-year (2018-2019 onward)',
+    fiscal_year: latestFy,
+    modal_label: 'Agriculture Funding',
+    ui_modal_title: 'Agriculture Funding',
+    ui_recipient_column: 'Recipient',
+    ui_data_level: 'named_recipients',
+    ui_scope_note: 'Nova Scotia Department of Agriculture funding programs only. This is not a list of all provincial grants.',
+    reporting_period: `Nova Scotia Department of Agriculture — Agriculture Funding Programs, fiscal year ${latestFy}`,
     data_source: 'Government of Nova Scotia — Department of Agriculture — Agriculture Funding Programs Details. Nova Scotia Open Government Licence.',
     data_source_scope_note: 'Department of Agriculture funding programs only — not a whole-of-government dataset.',
     source_url: SOURCES.agricultureFundingDataset,
     resource_url: SOURCES.agricultureFundingSodaCsv,
     licence: 'Nova Scotia Open Government Licence',
     licence_url: 'http://novascotia.ca/opendata/licence.asp',
-    note: `Top ${MAX_RECORDS} Nova Scotia Department of Agriculture funding payments by amount, multi-year. ` +
-      'This is a single-department dataset, not a comprehensive provincial grants/payments source — see warnings.',
+    licence_note: 'Contains information licensed under the Nova Scotia Open Government Licence. Source: Government of Nova Scotia, Department of Agriculture.',
+    note: `Top ${records.length} Nova Scotia Department of Agriculture funding recipients for fiscal year ${latestFy}, by amount ` +
+      '(payments to the same recipient and program are added together). Single-department dataset, not all provincial grants.',
     total_rows_in_source: totalRows,
+    rows_in_fiscal_year: fyRows.length,
+    total_in_source: all.length,
     blank_recipient_rows_excluded: blankClientCount,
-    total_after_filter: withClient.length,
+    non_positive_rows_excluded: nonPositiveCount,
+    total_after_filter: all.length,
     records_stored: records.length,
     total_raw_top100: totalRaw,
     fmt_total_top100: fmtCompact(totalRaw),
+    total_raw_fiscal_year: Math.round(fyTotalRaw * 100) / 100,
+    fmt_total_fiscal_year: fmtCompact(fyTotalRaw),
+    fiscal_years_in_source: years,
     detected_columns: {
       department: deptCol || null,
       division: divisionCol || null,

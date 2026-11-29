@@ -146,186 +146,208 @@ function parseSemicolonCsv(text) {
 
 /** Québec amounts use plain ASCII spaces as thousands separators, e.g. "2 590 002 000". */
 function parseQcMoney(s) {
-  const t = trim(s).replace(/[^0-9.-]/g, '');
+  const t = trim(s).replace(/[\u2212\u2013]/g, '-').replace(/[^0-9.-]/g, '');
   if (!t) return 0;
   const n = Number(t);
   return Number.isFinite(n) ? n : 0;
 }
 
 /**
- * Discover the Québec "Comptes publics du gouvernement – Volume 2" dataset
- * (Ministère des Finances du Québec) from données Québec CKAN, and pick the
- * most recent "par bénéficiaires" (by-beneficiary) CSV resource. Filters out
- * municipal datasets (e.g. Ville de Montréal, prefixed "vmtl-") that share
- * similar keywords ("subventions") but are not the provincial source.
+ * Discover the Québec "Comptes publics du gouvernement – Volume 2" package (Ministère des Finances du Québec) on
+ * données Québec CKAN and pick the LATEST fiscal year's "Dépenses de transfert – YYYY-YYYY" CSV (the program-level file;
+ * the older "par bénéficiaires" / "par objets d'aide" files are different, category-only shapes and are not used).
+ * Fails closed: if no such resource exists, or the publisher is not the Ministère des Finances, it throws.
  */
 async function discoverQcTransfersSource() {
   const searches = [
-    { q: 'comptes publics gouvernement Québec dépenses de transfert', label: 'comptes publics transfert' },
-    { q: 'dépenses de transfert bénéficiaires', label: 'depenses transfert beneficiaires' },
     { q: 'comptes publics volume 2', label: 'comptes publics volume 2' },
+    { q: 'comptes publics gouvernement Québec dépenses de transfert', label: 'comptes publics transfert' },
   ];
-
   const allSearchResults = [];
   const allCsvCandidates = [];
 
   for (const search of searches) {
-    const searchUrl =
-      `${QC_CKAN_BASE}/package_search?q=${encodeURIComponent(search.q)}&rows=15&sort=score+desc`;
+    const searchUrl = `${QC_CKAN_BASE}/package_search?q=${encodeURIComponent(search.q)}&rows=15&sort=score+desc`;
     let searchRes;
     try {
       searchRes = await fetchJson(searchUrl);
     } catch (err) {
       continue;
     }
-
     const packages = searchRes?.result?.results || [];
     for (const p of packages) {
-      allSearchResults.push({
-        id: p.id, name: p.name, title: p.title, org: p.organization?.title || '', query: search.label,
-      });
+      allSearchResults.push({ id: p.id, name: p.name, title: p.title, org: p.organization?.title || '', query: search.label });
     }
-
     for (const pkg of packages) {
-      // Require the provincial Ministry of Finance as publisher — excludes
-      // municipal (Ville de Montréal "vmtl-…") and other organizations whose
-      // datasets happen to match on similar keywords.
       const orgTitle = trim(pkg.organization?.title || '');
       if (!/finances/i.test(orgTitle) || !/qu[ée]bec/i.test(orgTitle)) continue;
-      if (!/comptes publics/i.test(trim(pkg.title))) continue;
-
-      const resources = pkg.resources || [];
-      // Prefer the "par bénéficiaires" (by-beneficiary) resource, most recent
-      // fiscal year first (données Québec lists newest resources first).
-      const csvRes = resources.find(
-        (r) => isActualCsvResource(r) && /par\s*b[ée]n[ée]ficiaires/i.test(trim(r.name)),
-      );
-      if (csvRes && trim(csvRes.url)) {
-        allCsvCandidates.push({ pkg, resource: csvRes, searchQuery: search.q, searchLabel: search.label });
+      if (!/comptes publics/i.test(trim(pkg.title)) || !/volume\s*2/i.test(trim(pkg.title))) continue;
+      for (const r of pkg.resources || []) {
+        if (!isActualCsvResource(r) || !trim(r.url)) continue;
+        // "Dépenses de transfert – 2025-2026" exactly (soft hyphens / dash variants normalised)
+        const name = trim(r.name).replace(/­/g, '').replace(/[–—]/g, '-');
+        const m = name.match(/^d[ée]penses de transfert\s*-\s*(\d{4})\s*-\s*(\d{4})$/i);
+        if (!m) continue;
+        allCsvCandidates.push({ pkg, resource: r, startYear: Number(m[1]), endYear: Number(m[2]), searchLabel: search.label, searchQuery: search.q });
       }
     }
-
-    if (allCsvCandidates.length > 0) {
-      const best = allCsvCandidates[0];
-      const licence = trim(best.pkg.license_title) || trim(best.pkg.license_id) || 'Unknown';
-      return {
-        pkg: best.pkg,
-        resource: best.resource,
-        resourceUrl: trim(best.resource.url),
-        resourceName: trim(best.resource.name || ''),
-        packageTitle: trim(best.pkg.title),
-        packageId: trim(best.pkg.id || best.pkg.name),
-        packageUrl: `https://www.donneesquebec.ca/recherche/dataset/${trim(best.pkg.name || best.pkg.id)}`,
-        licence,
-        licenceUrl: trim(best.pkg.license_url || ''),
-        organization: trim(best.pkg.organization?.title || ''),
-        searchQuery: best.searchQuery,
-        note: `Discovered via CKAN search "${best.searchLabel}" — publisher confirmed as Ministère des Finances du Québec, verified CSV resource "par bénéficiaires" (not XLSX/PDF, not a municipal dataset)`,
-        allSearchResults,
-        allCsvCandidates: allCsvCandidates.map((c) => ({
-          title: c.pkg.title, id: c.pkg.id, org: c.pkg.organization?.title,
-          resourceUrl: trim(c.resource.url), searchLabel: c.searchLabel,
-        })),
-      };
-    }
+    if (allCsvCandidates.length > 0) break;
   }
 
-  throw new Error(
-    `QC Transfers: no genuine CSV-backed "Comptes publics" dataset from Ministère des Finances du Québec found ` +
-    `after ${searches.length} CKAN searches. ${allSearchResults.length} packages found. ` +
-    `Packages found: ${allSearchResults.slice(0, 8).map((p) => `"${p.title}" (${p.org})`).join('; ')}`,
-  );
+  if (!allCsvCandidates.length) {
+    throw new Error(
+      'QC Transfers: no "Dépenses de transfert – YYYY-YYYY" CSV found in the Ministère des Finances du Québec ' +
+      `"Comptes publics du gouvernement – Volume 2" package after ${searches.length} CKAN searches ` +
+      `(${allSearchResults.length} packages seen). Not falling back to older files.`,
+    );
+  }
+  allCsvCandidates.sort((a, b) => b.startYear - a.startYear);
+  const best = allCsvCandidates[0];
+  const licence = trim(best.pkg.license_title) || trim(best.pkg.license_id) || 'Unknown';
+  return {
+    pkg: best.pkg,
+    resource: best.resource,
+    resourceUrl: trim(best.resource.url),
+    resourceName: trim(best.resource.name || ''),
+    fiscalYear: `${best.startYear}-${best.endYear}`,
+    packageTitle: trim(best.pkg.title),
+    packageId: trim(best.pkg.id || best.pkg.name),
+    packageUrl: `https://www.donneesquebec.ca/recherche/dataset/${trim(best.pkg.name || best.pkg.id)}`,
+    licence,
+    licenceUrl: trim(best.pkg.license_url || ''),
+    organization: trim(best.pkg.organization?.title || ''),
+    searchQuery: best.searchQuery,
+    note: `Discovered via CKAN search "${best.searchLabel}": publisher ${trim(best.pkg.organization?.title || '')}, ` +
+      `latest fiscal year ${best.startYear}-${best.endYear} "Dépenses de transfert" CSV (program-level file).`,
+    allSearchResults,
+    allCsvCandidates: allCsvCandidates.map((c) => ({
+      title: c.pkg.title, id: c.pkg.id, org: c.pkg.organization?.title,
+      resourceName: trim(c.resource.name), resourceUrl: trim(c.resource.url), searchLabel: c.searchLabel,
+    })),
+  };
 }
 
+const QC_NAME_NORM = (s) => trim(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/**
+ * "Government Transfer Spending by Program" — approved for Canadian v1 (2026-11-29). Program / category level ONLY:
+ * the source has no recipient names. The 2025-2026 file holds ministry portfolio × program × beneficiary CATEGORY rows
+ * for the fiscal year's actual results ("Résultats de l'exercice") plus program-level budget rows ("Budget"). This
+ * builder sums the ACTUAL-results rows per portfolio × program, keeps the top MAX_RECORDS by amount and records the
+ * largest beneficiary category of each program. Budget rows are summed into document-level totals only.
+ */
 async function buildGrants() {
   const discovered = await discoverQcTransfersSource();
-
   const csvText = await fetchText(discovered.resourceUrl, 10 * 1024 * 1024);
   const { headers, rows } = parseSemicolonCsv(csvText);
 
-  // Known schema: Portefeuille;Beneficiaire;Montant
-  const portfolioCol = headers.find((h) => /portefeuille/i.test(trim(h))) || headers[0];
-  const beneficiaryCol = headers.find((h) => /b[ée]n[ée]ficiaire/i.test(trim(h))) || headers[1];
-  const amountCol = headers.find((h) => /montant/i.test(trim(h))) || headers[headers.length - 1];
-
-  if (!beneficiaryCol || !amountCol) {
+  const col = (re) => headers.find((h) => re.test(QC_NAME_NORM(h)));
+  const portfolioCol = col(/^portefeuille$/);
+  const sourceCol = col(/^source_donnee$/);
+  const programCol = col(/^programme$/);
+  const catCol = col(/^regrp_beneficaires$|^regrp_beneficiaires$/);
+  const amountCol = col(/^somme de montant$|^montant$/);
+  if (!portfolioCol || !sourceCol || !programCol || !catCol || !amountCol) {
     throw new Error(
-      `QC Transfers CSV: expected columns not found. Headers: ${headers.join(', ')}. Source: ${discovered.resourceUrl}`,
+      `QC Transfers CSV: expected columns (Portefeuille, Source_Donnee, Programme, Regrp_Beneficaires, Somme de Montant) not found. ` +
+      `Headers: ${headers.join(', ')}. Source: ${discovered.resourceUrl}`,
     );
   }
 
-  const withBeneficiary = rows.filter((r) => trim(r[beneficiaryCol]));
-  const blankBeneficiaryCount = rows.length - withBeneficiary.length;
+  const isActual = (r) => /^resultats/.test(QC_NAME_NORM(r[sourceCol]));
+  const isBudget = (r) => /^budget/.test(QC_NAME_NORM(r[sourceCol]));
+  const actualRows = rows.filter(isActual);
+  const budgetRows = rows.filter(isBudget);
+  if (!actualRows.length) {
+    throw new Error(`QC Transfers CSV: no "Résultats de l'exercice" rows in ${discovered.resourceName}. Source: ${discovered.resourceUrl}`);
+  }
 
-  withBeneficiary.sort((a, b) => parseQcMoney(b[amountCol]) - parseQcMoney(a[amountCol]));
+  const groups = new Map();
+  let actualTotal = 0;
+  for (const r of actualRows) {
+    const amt = parseQcMoney(r[amountCol]);
+    actualTotal += amt;
+    const portfolio = trim(r[portfolioCol]) || 'Gouvernement du Québec';
+    const program = trim(r[programCol]) || 'Programme non précisé';
+    const key = `${portfolio}\u0000${program}`;
+    const g = groups.get(key) || { portfolio, program, amount: 0, cats: new Map() };
+    g.amount += amt;
+    const cat = trim(r[catCol]) || 'Non précisé';
+    g.cats.set(cat, (g.cats.get(cat) || 0) + amt);
+    groups.set(key, g);
+  }
+  const budgetTotal = budgetRows.reduce((s, r) => s + parseQcMoney(r[amountCol]), 0);
 
-  const top = withBeneficiary.slice(0, MAX_RECORDS);
-  let totalRaw = 0;
-  const records = top.map((row) => {
-    const amt = parseQcMoney(row[amountCol]);
-    totalRaw += amt;
-    const beneficiary = trim(row[beneficiaryCol]) || 'Non spécifié';
-    const portfolio = portfolioCol ? trim(row[portfolioCol]) : '';
+  const positive = [...groups.values()].filter((g) => g.amount > 0).sort((a, b) => b.amount - a.amount || a.program.localeCompare(b.program));
+  const excludedNonPositive = groups.size - positive.length;
+  const top = positive.slice(0, MAX_RECORDS);
+  let topRaw = 0;
+  const records = top.map((g) => {
+    topRaw += g.amount;
+    const cats = [...g.cats.entries()].sort((a, b) => b[1] - a[1]);
+    const share = cats[0] && g.amount > 0 ? Math.round((cats[0][1] / g.amount) * 100) : null;
     return {
-      recipientName: beneficiary,
-      typeLabel: 'Transfer',
+      recipientName: g.program.replace(/^\d+\.\s*/, ''),
+      typeLabel: 'Program',
       typeColor: 'bg-green-100 text-green-700',
-      purpose: portfolio || 'Dépense de transfert',
-      dept: portfolio || 'Gouvernement du Québec',
-      fmtAmount: fmtCompact(amt),
-      rawAmount: amt,
-      date: '',
+      purpose: cats[0] ? `Largest beneficiary category: ${cats[0][0]}${share != null ? ` (${share}%)` : ''}` : 'Dépense de transfert',
+      dept: g.portfolio,
+      fmtAmount: fmtCompact(g.amount),
+      rawAmount: Math.round(g.amount),
+      date: discovered.fiscalYear,
     };
   });
 
-  const fiscalYearMatch = discovered.resourceName.match(/(\d{4}-\d{4}|\d{2}-\d{2})/);
-  const inferredFiscalYear = fiscalYearMatch ? fiscalYearMatch[0] : 'latest';
-
-  const warnings = [];
-  warnings.push(
-    'IMPORTANT DATA-SHAPE DIFFERENCE from CA-ON/CA-BC/CA-AB: this dataset is aggregated by ministry portfolio × ' +
-    'beneficiary CATEGORY (e.g. "Municipalités", "Organismes à but non lucratif", "Personnes"), not by individual ' +
-    'named organization/company. Québec\'s Comptes publics Volume 2 does not publish an itemized by-recipient-name ' +
-    'schedule at the provincial level (a broad search of données Québec found no such dataset). The "Recipient" ' +
-    'field therefore shows a beneficiary category, not a specific payee name, for every record in this dataset. ' +
-    'This is real, official, unaltered government data — not fabricated — but it is structurally different from ' +
-    'the other three provinces and should be reviewed before deciding how (or whether) to publish it under the ' +
-    'same UI pattern used for named-recipient data.',
-  );
-  if (blankBeneficiaryCount > 0) {
-    warnings.push(`${blankBeneficiaryCount} row(s) had no beneficiary category and were excluded.`);
-  }
+  const warnings = [
+    'DATA LEVEL: program / beneficiary-CATEGORY spending (ministry portfolio x program). The source names no individual ' +
+    'recipient. Must be displayed as "Government Transfer Spending by Program", never as grants to named recipients.',
+    'Amounts are the fiscal year\'s ACTUAL results (Résultats de l\'exercice), not the budget. Program names and categories are the official French labels.',
+  ];
+  if (excludedNonPositive > 0) warnings.push(`${excludedNonPositive} program(s) with a zero or negative net total were not listed.`);
 
   return {
     jurisdiction_id: JURISDICTION_ID,
-    fiscal_year: inferredFiscalYear,
-    reporting_period: `QC ${discovered.packageTitle} — ${discovered.resourceName}`,
+    fiscal_year: discovered.fiscalYear,
+    modal_label: 'Government Transfer Spending by Program',
+    ui_modal_title: 'Government Transfer Spending by Program',
+    ui_tile_label: 'Transfer Spending',
+    ui_recipient_column: 'Program',
+    ui_data_level: 'program_category',
+    ui_scope_note: 'Program-level spending from the Québec Public Accounts (Volume 2). It shows programs and categories of beneficiaries, not named recipients.',
+    reporting_period: `Québec Public Accounts, Volume 2 — transfer expenses, fiscal year ${discovered.fiscalYear} (actual results), by program`,
     data_source: `${discovered.organization} — ${discovered.packageTitle} (${discovered.resourceName}). Licence ${discovered.licence}.`,
     data_source_fr: `${discovered.organization} — ${discovered.packageTitle} (${discovered.resourceName})`,
-    data_source_en: 'Ministère des Finances du Québec — Public Accounts of the Government, Volume 2 — Transfer expenses by beneficiary',
+    data_source_en: 'Ministère des Finances du Québec — Public Accounts of the Government, Volume 2 — Transfer expenses',
     source_url: discovered.packageUrl,
     resource_url: discovered.resourceUrl,
     discovery_note: discovered.note,
     licence: discovered.licence,
     licence_url: discovered.licenceUrl,
-    note: `All ${records.length} beneficiary-category transfer expense rows for Québec, sorted by amount. Aggregated ` +
-      `by ministry portfolio × beneficiary category (see warnings — not itemized by individual recipient name). ` +
-      `Source: ${discovered.packageTitle}. Licence ${discovered.licence}.`,
+    licence_note: `Licence ${discovered.licence}. Source: Ministère des Finances du Québec, Comptes publics du gouvernement – Volume 2.`,
+    note: `${records.length === positive.length ? `All ${records.length}` : `Top ${records.length} of ${positive.length}`} Québec transfer-spending programs for fiscal year ${discovered.fiscalYear}, ` +
+      'by actual amount. Program and beneficiary-category level; no individual recipients are named.',
     total_rows_in_source: rows.length,
-    blank_beneficiary_rows_excluded: blankBeneficiaryCount,
-    total_after_filter: withBeneficiary.length,
+    actual_result_rows: actualRows.length,
+    budget_rows: budgetRows.length,
+    total_in_source: positive.length,
+    programs_not_listed_non_positive: excludedNonPositive,
+    total_after_filter: positive.length,
     records_stored: records.length,
-    total_raw_top100: totalRaw,
-    fmt_total_top100: fmtCompact(totalRaw),
+    total_raw_top100: topRaw,
+    fmt_total_top100: fmtCompact(topRaw),
+    total_raw_actual_transfers: Math.round(actualTotal),
+    fmt_total_actual_transfers: fmtCompact(actualTotal),
+    total_raw_budget_transfers: Math.round(budgetTotal),
+    fmt_total_budget_transfers: fmtCompact(budgetTotal),
     detected_columns: {
-      portfolio: portfolioCol || null,
-      beneficiary_category: beneficiaryCol || null,
-      amount: amountCol || null,
+      portfolio: portfolioCol,
+      source: sourceCol,
+      program: programCol,
+      beneficiary_category: catCol,
+      amount: amountCol,
     },
     all_headers: headers.slice(0, 30),
-    raw_first_rows: rows.slice(0, 5).map((r) => Object.fromEntries(
-      headers.map((h) => [h, trim(r[h])]),
-    )),
+    raw_first_rows: rows.slice(0, 5).map((r) => Object.fromEntries(headers.map((h) => [h, trim(r[h])]))),
     warnings,
     records,
   };

@@ -369,6 +369,126 @@ test('static: both scripts verify the Firebase project before the first read or 
   assert.ok(/require\.main === module/.test(b));
 });
 
+// ─── NS / QC grants writers (engine/lib/subnational-grants-write.cjs, canada-ns-write-grants.cjs, canada-qc-write-grants.cjs)
+
+const GW = require('./lib/subnational-grants-write.cjs');
+const NSW = require('./canada-ns-write-grants.cjs');
+const QCW = require('./canada-qc-write-grants.cjs');
+const os = require('os');
+
+const NS_TARGET = { ...NSW.TARGET, verificationId: 'CV-REC-001-2026-11-29-CV-DATA-NS-003' };
+const goodRecord = (over = {}) => ({ recipientName: 'Jost Vineyards Ltd', typeLabel: 'Funding', typeColor: 'bg-green-100 text-green-700', purpose: 'Interim Farm Winery', dept: 'Agriculture', fmtAmount: '$1.44M', rawAmount: 1439436, date: '2025-2026', ...over });
+const nsDoc = (over = {}) => ({
+  jurisdiction_id: 'CA-NS', modal_label: 'Agriculture Funding', ui_modal_title: 'Agriculture Funding', ui_data_level: 'named_recipients', fiscal_year: '2025-2026',
+  total_in_source: 593, records_stored: 1, reporting_period: 'p', data_source: 'd', source_url: 'u', licence_note: 'l',
+  raw_first_rows: [{ client_name: 'Somebody Private' }], all_headers: ['a'], warnings: ['w'], records: [goodRecord()], ...over,
+});
+const fixedNow = new Date('2026-11-29T22:00:00.000Z');
+const tmpReports = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cv-grants-reports-'));
+const grantsTarget = (build, over = {}) => ({ ...NSW.TARGET, build, ...over });
+
+test('grants writers: the shared safeguards now allow subnational_grants, still refuse other collections and wrong ids', () => {
+  assert.ok(SG.ALLOWED_COLLECTIONS.has('subnational_grants'));
+  assert.doesNotThrow(() => SG.assertTarget({ collection: 'subnational_grants', jurisdictionId: 'CA-NS', doc: { jurisdiction_id: 'CA-NS' } }));
+  assert.throws(() => SG.assertTarget({ collection: 'citizen_votes', jurisdictionId: 'CA-NS', doc: { jurisdiction_id: 'CA-NS' } }), /not an approved/);
+  assert.throws(() => SG.assertTarget({ collection: 'subnational_grants', jurisdictionId: 'US-NS', doc: { jurisdiction_id: 'US-NS' } }), /not a valid Canadian/);
+});
+
+test('grants writers: the stored document drops the diagnostic fields (raw sample rows, headers, warnings) and carries the verification link', () => {
+  const doc = GW.prepareStoredDoc(nsDoc(), NS_TARGET);
+  for (const k of GW.STRIP_KEYS) assert.ok(!(k in doc), `${k} must not be stored`);
+  assert.strictEqual(doc.verification_status, 'CV-REC-001-2026-11-29-CV-DATA-NS-003');
+  assert.strictEqual(doc.cv_data_id, 'CV-DATA-NS-003');
+  assert.strictEqual(doc.records.length, 1);
+});
+
+test('grants writers: refuse a wrong label, a wrong data level, empty records and a record with an unapproved field', () => {
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ modal_label: 'Grants' }), NS_TARGET), /approved label/);
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ ui_data_level: 'program_category' }), NS_TARGET), /ui_data_level/);
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ records: [] }), NS_TARGET), /No grants payload/);
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ records: [goodRecord({ address: '1 Main St' })] }), NS_TARGET), /unapproved field/);
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ jurisdiction_id: 'CA-QC' }), NS_TARGET), /declares jurisdiction/);
+});
+
+test('grants writers: refuse any record that looks like it carries contact details (email, phone, postal code)', () => {
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ records: [goodRecord({ recipientName: 'Jane Farmer jane@example.com' })] }), NS_TARGET), /email address/);
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ records: [goodRecord({ purpose: 'Call 902-555-0123' })] }), NS_TARGET), /phone number/);
+  assert.throws(() => GW.prepareStoredDoc(nsDoc({ records: [goodRecord({ dept: 'B3H 1A1' })] }), NS_TARGET), /postal code/);
+  assert.doesNotThrow(() => GW.prepareStoredDoc(nsDoc({ records: [goodRecord({ fmtAmount: '$1.44M', rawAmount: 1439436, date: '2025-2026' })] }), NS_TARGET));
+});
+
+test('grants writers: unsupported arguments stop the run before it connects to anything', async () => {
+  let connected = false;
+  await assert.rejects(() => GW.runGrantsWrite(grantsTarget(async () => nsDoc()), ['--dryrun'], { getDb: () => { connected = true; return null; } }), /unsupported argument "--dryrun"/);
+  await assert.rejects(() => GW.runGrantsWrite(grantsTarget(async () => nsDoc()), ['--dry-run', '--dry-run'], { getDb: () => { connected = true; return null; } }), /repeated flag/);
+  assert.strictEqual(connected, false);
+});
+
+test('grants writers: a dry run reads the target document once, performs NO write and leaves no report file', quiet(async () => {
+  const db = recordingDb();
+  db.terminate = async () => {};
+  const dir = tmpReports();
+  const r = await GW.runGrantsWrite(grantsTarget(async () => nsDoc()), ['--dry-run'], { getDb: () => db, verifyProject: async () => 'civic-voice-5ea94', now: fixedNow, reportsDir: dir });
+  assert.strictEqual(r.status, 'DRY_RUN');
+  assert.deepStrictEqual(db.ops.map((o) => o[0]), ['get']);
+  assert.strictEqual(db.ops[0][1], 'subnational_grants/CA-NS');
+  assert.strictEqual(r.existing_document.existed, false);
+  assert.strictEqual(r.verification_id, 'CV-REC-001-2026-11-29-CV-DATA-NS-003');
+  assert.deepStrictEqual(fs.readdirSync(dir), [], 'a dry run leaves no report files');
+}));
+
+test('grants writers: the write is ONE merge-only set after the project guard; nothing else is touched; the report omits the payload', quiet(async () => {
+  const db = recordingDb();
+  db.terminate = async () => {};
+  const dir = tmpReports();
+  const order = [];
+  const r = await GW.runGrantsWrite(grantsTarget(async () => nsDoc()), [], { getDb: () => db, verifyProject: async () => { order.push(db.ops.length); return 'civic-voice-5ea94'; }, now: fixedNow, reportsDir: dir });
+  assert.strictEqual(r.status, 'WRITTEN');
+  assert.deepStrictEqual(order, [0], 'the project guard ran before the first read or write');
+  assert.deepStrictEqual(db.ops.map((o) => o[0]), ['get', 'set']);
+  assert.deepStrictEqual(db.ops[1][2], { merge: true });
+  const stored = db.store['subnational_grants/CA-NS'];
+  assert.ok(stored.fetched_at && stored.verification_status === 'CV-REC-001-2026-11-29-CV-DATA-NS-003');
+  assert.ok(!('raw_first_rows' in stored) && !('warnings' in stored));
+  const files = fs.readdirSync(dir).sort();
+  assert.strictEqual(files.length, 2);
+  const latest = JSON.parse(fs.readFileSync(path.join(dir, 'canada-ns-write-grants-latest.json'), 'utf8'));
+  assert.ok(!('payload' in latest) && latest.status === 'WRITTEN');
+}));
+
+test('grants writers: a wrong Firebase project stops the run before any read or write; an unrelated existing record aborts without a write', quiet(async () => {
+  const db1 = recordingDb();
+  db1.terminate = async () => {};
+  await assert.rejects(() => GW.runGrantsWrite(grantsTarget(async () => nsDoc()), [], { getDb: () => db1, verifyProject: async () => { throw new Error('wrong project'); }, now: fixedNow, reportsDir: tmpReports() }), /wrong project/);
+  assert.strictEqual(db1.ops.length, 0);
+  const db2 = recordingDb({ 'subnational_grants/CA-NS': { jurisdiction_id: 'CA-ON' } });
+  db2.terminate = async () => {};
+  const r = await GW.runGrantsWrite(grantsTarget(async () => nsDoc()), [], { getDb: () => db2, verifyProject: async () => 'civic-voice-5ea94', now: fixedNow, reportsDir: tmpReports() });
+  assert.strictEqual(r.status, 'FAILED');
+  assert.match(r.error, /unrelated record/);
+  assert.ok(!db2.ops.some((o) => o[0] === 'set'));
+  process.exitCode = 0;
+}));
+
+test('grants writers: the NS and QC scripts are bound to the approved labels, data levels and paths', () => {
+  assert.deepStrictEqual([NSW.TARGET.jurisdictionId, NSW.TARGET.datasetId, NSW.TARGET.label, NSW.TARGET.level], ['CA-NS', 'CV-DATA-NS-003', 'Agriculture Funding', 'named_recipients']);
+  assert.deepStrictEqual([QCW.TARGET.jurisdictionId, QCW.TARGET.datasetId, QCW.TARGET.label, QCW.TARGET.level], ['CA-QC', 'CV-DATA-QC-003', 'Government Transfer Spending by Program', 'program_category']);
+});
+
+test('grants writers (static): no direct writes, only run when executed directly, QC document is flagged program/category level', () => {
+  for (const f of ['canada-ns-write-grants.cjs', 'canada-qc-write-grants.cjs', 'lib/subnational-grants-write.cjs']) {
+    const code = fs.readFileSync(path.join(__dirname, f), 'utf8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
+    assert.ok(!/\.delete\(|\.update\(|\.add\(|\.where\(|\.listDocuments\(|\.batch\(|runTransaction|collectionGroup|recursiveDelete|\.set\(/.test(code.replace(/writeFileSync/g, '')), `${f} writes only through mergeTransparencyDoc`);
+  }
+  for (const f of ['canada-ns-write-grants.cjs', 'canada-qc-write-grants.cjs']) {
+    assert.ok(/require\.main === module/.test(fs.readFileSync(path.join(__dirname, f), 'utf8')));
+  }
+  const helper = fs.readFileSync(path.join(__dirname, 'lib/subnational-grants-write.cjs'), 'utf8');
+  assert.ok(helper.indexOf('await verifyProject()') > 0 && helper.indexOf('await verifyProject()') < helper.indexOf('await t.build()'));
+  const qc = fs.readFileSync(path.join(__dirname, 'lib/subnational-transparency-ca-qc.cjs'), 'utf8');
+  assert.ok(/ui_data_level: 'program_category'/.test(qc) && /ui_tile_label: 'Transfer Spending'/.test(qc));
+});
+
 runQueue().then(() => {
   console.log(`\n${passed} passed, ${failed} failed (zero Firestore, zero network)`);
   // The batch script's main() is run in-process by the tests above and sets process.exitCode = 1 whenever one of the

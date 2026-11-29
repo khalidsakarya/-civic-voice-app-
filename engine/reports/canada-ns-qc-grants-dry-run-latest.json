@@ -1,0 +1,479 @@
+{
+  "run_type": "DRY_RUN",
+  "run_at": "2026-11-29T22:32:03.874Z",
+  "results": [
+    {
+      "jurisdiction_id": "CA-NS",
+      "dataset_id": "CV-DATA-NS-003",
+      "firestore_path": "subnational_grants/CA-NS",
+      "write_mode": "merge",
+      "status": "DRY_RUN_OK",
+      "error": null,
+      "checks": [
+        {
+          "check": "has records",
+          "result": "pass",
+          "detail": "100 records"
+        },
+        {
+          "check": "document declares its own jurisdiction",
+          "result": "pass",
+          "detail": "CA-NS"
+        },
+        {
+          "check": "approved label",
+          "result": "pass",
+          "detail": "Agriculture Funding"
+        },
+        {
+          "check": "tile label",
+          "result": "pass",
+          "detail": "(modal title)"
+        },
+        {
+          "check": "data level flag",
+          "result": "pass",
+          "detail": "named_recipients"
+        },
+        {
+          "check": "recipient column label",
+          "result": "pass",
+          "detail": "Recipient"
+        },
+        {
+          "check": "fiscal year",
+          "result": "pass",
+          "detail": "2025-2026"
+        },
+        {
+          "check": "period, source, URL and licence note present",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "every record has a name and a positive amount",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "sorted by amount, descending",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "no duplicate entries",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "at most 100 records stored",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "total_in_source >= stored",
+          "result": "pass",
+          "detail": "593"
+        }
+      ],
+      "warnings": [
+        "SCOPE: Nova Scotia Department of Agriculture funding programs ONLY. Must be displayed as \"Agriculture Funding\", never as comprehensive provincial grants.",
+        "PRIVACY NOTE: the source publishes recipient names exactly as the Province does, including some individuals (farmers). A name-pattern heuristic flags 10 of the 100 stored records as possibly individuals (not verified). Reviewer decision: keep as published, or show organizations only."
+      ],
+      "fiscal_year": "2025-2026",
+      "reporting_period": "Nova Scotia Department of Agriculture — Agriculture Funding Programs, fiscal year 2025-2026",
+      "source_url": "https://data.novascotia.ca/Business-and-Industry/Agriculture-Funding-Programs-Details/jv92-pedy",
+      "resource_url": "https://data.novascotia.ca/resource/jv92-pedy.csv",
+      "licence": "Nova Scotia Open Government Licence",
+      "ui_data_level": "named_recipients",
+      "modal_label": "Agriculture Funding",
+      "total_in_source": 593,
+      "records_stored": 100,
+      "fmt_total_top100": "$7.51M",
+      "fmt_total_fiscal_year": "$10.63M",
+      "fields_to_write": [
+        "jurisdiction_id",
+        "fiscal_year",
+        "modal_label",
+        "ui_modal_title",
+        "ui_recipient_column",
+        "ui_data_level",
+        "ui_scope_note",
+        "reporting_period",
+        "data_source",
+        "data_source_scope_note",
+        "source_url",
+        "resource_url",
+        "licence",
+        "licence_url",
+        "licence_note",
+        "note",
+        "total_rows_in_source",
+        "rows_in_fiscal_year",
+        "total_in_source",
+        "blank_recipient_rows_excluded",
+        "non_positive_rows_excluded",
+        "total_after_filter",
+        "records_stored",
+        "total_raw_top100",
+        "fmt_total_top100",
+        "total_raw_fiscal_year",
+        "fmt_total_fiscal_year",
+        "fiscal_years_in_source",
+        "detected_columns",
+        "warnings",
+        "records"
+      ],
+      "top_10": [
+        {
+          "recipientName": "Jost Vineyards Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Interim Farm Winery",
+          "dept": "Agriculture",
+          "fmtAmount": "$1.44M",
+          "rawAmount": 1439436,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Benjamin Bridge Vineyards",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Interim Farm Winery",
+          "dept": "Agriculture",
+          "fmtAmount": "$926.0K",
+          "rawAmount": 925994,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Lightfoot & Wolfville Vineyards Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Interim Farm Winery",
+          "dept": "Agriculture",
+          "fmtAmount": "$282.8K",
+          "rawAmount": 282771,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Luckett Farms Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Interim Farm Winery",
+          "dept": "Agriculture",
+          "fmtAmount": "$264.7K",
+          "rawAmount": 264727,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Grand Pre Wines Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Interim Farm Winery",
+          "dept": "Agriculture",
+          "fmtAmount": "$225.3K",
+          "rawAmount": 225345,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Charles Keddy Farms Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Advancing Clean Technologies",
+          "dept": "Agriculture",
+          "fmtAmount": "$150.0K",
+          "rawAmount": 150000,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Jubilee Lane Dairy Farm Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Advancing Clean Technologies",
+          "dept": "Agriculture",
+          "fmtAmount": "$146.4K",
+          "rawAmount": 146400,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Planters Ridge Winery Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Interim Farm Winery",
+          "dept": "Agriculture",
+          "fmtAmount": "$144.3K",
+          "rawAmount": 144313,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Abundant Acres",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Advancing Clean Technologies",
+          "dept": "Agriculture",
+          "fmtAmount": "$131.0K",
+          "rawAmount": 130998.6,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Eyking Brothers Farm Ltd",
+          "typeLabel": "Funding",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Advancing Clean Technologies",
+          "dept": "Agriculture",
+          "fmtAmount": "$128.4K",
+          "rawAmount": 128445,
+          "date": "2025-2026"
+        }
+      ],
+      "existing_document": {
+        "existed": false,
+        "existingKeys": []
+      }
+    },
+    {
+      "jurisdiction_id": "CA-QC",
+      "dataset_id": "CV-DATA-QC-003",
+      "firestore_path": "subnational_grants/CA-QC",
+      "write_mode": "merge",
+      "status": "DRY_RUN_OK",
+      "error": null,
+      "checks": [
+        {
+          "check": "has records",
+          "result": "pass",
+          "detail": "70 records"
+        },
+        {
+          "check": "document declares its own jurisdiction",
+          "result": "pass",
+          "detail": "CA-QC"
+        },
+        {
+          "check": "approved label",
+          "result": "pass",
+          "detail": "Government Transfer Spending by Program"
+        },
+        {
+          "check": "tile label",
+          "result": "pass",
+          "detail": "Transfer Spending"
+        },
+        {
+          "check": "data level flag",
+          "result": "pass",
+          "detail": "program_category"
+        },
+        {
+          "check": "recipient column label",
+          "result": "pass",
+          "detail": "Program"
+        },
+        {
+          "check": "fiscal year",
+          "result": "pass",
+          "detail": "2025-2026"
+        },
+        {
+          "check": "period, source, URL and licence note present",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "every record has a name and a positive amount",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "sorted by amount, descending",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "no duplicate entries",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "at most 100 records stored",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "total_in_source >= stored",
+          "result": "pass",
+          "detail": "70"
+        },
+        {
+          "check": "every record is labelled Program (no recipient wording)",
+          "result": "pass",
+          "detail": ""
+        },
+        {
+          "check": "actual vs budget totals within 5%",
+          "result": "pass",
+          "detail": "$108.37B vs $108.91B"
+        }
+      ],
+      "warnings": [
+        "DATA LEVEL: program / beneficiary-CATEGORY spending (ministry portfolio x program). The source names no individual recipient. Must be displayed as \"Government Transfer Spending by Program\", never as grants to named recipients.",
+        "Amounts are the fiscal year's ACTUAL results (Résultats de l'exercice), not the budget. Program names and categories are the official French labels.",
+        "1 program(s) with a zero or negative net total were not listed."
+      ],
+      "fiscal_year": "2025-2026",
+      "reporting_period": "Québec Public Accounts, Volume 2 — transfer expenses, fiscal year 2025-2026 (actual results), by program",
+      "source_url": "https://www.donneesquebec.ca/recherche/dataset/comptes-publics-du-gouvernement-volume-2",
+      "resource_url": "https://www.donneesquebec.ca/recherche/dataset/f94cd34c-8202-4cfe-9610-6ae10bf34bc3/resource/7bc450ba-8dcb-47fa-b31b-4dbad0cd4940/download/4_jeu_vol2_dep_transfert_25-26.csv",
+      "licence": "Attribution (CC-BY 4.0)",
+      "ui_data_level": "program_category",
+      "modal_label": "Government Transfer Spending by Program",
+      "total_in_source": 70,
+      "records_stored": 70,
+      "fmt_total_top100": "$108.37B",
+      "fmt_total_fiscal_year": "$108.37B",
+      "fields_to_write": [
+        "jurisdiction_id",
+        "fiscal_year",
+        "modal_label",
+        "ui_modal_title",
+        "ui_tile_label",
+        "ui_recipient_column",
+        "ui_data_level",
+        "ui_scope_note",
+        "reporting_period",
+        "data_source",
+        "data_source_fr",
+        "data_source_en",
+        "source_url",
+        "resource_url",
+        "discovery_note",
+        "licence",
+        "licence_url",
+        "licence_note",
+        "note",
+        "total_rows_in_source",
+        "actual_result_rows",
+        "budget_rows",
+        "total_in_source",
+        "programs_not_listed_non_positive",
+        "total_after_filter",
+        "records_stored",
+        "total_raw_top100",
+        "fmt_total_top100",
+        "total_raw_actual_transfers",
+        "fmt_total_actual_transfers",
+        "total_raw_budget_transfers",
+        "fmt_total_budget_transfers",
+        "detected_columns",
+        "warnings",
+        "records"
+      ],
+      "top_10": [
+        {
+          "recipientName": "Services dispensés à la population",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Établissements de santé et de services sociaux (95%)",
+          "dept": "Santé et Services sociaux",
+          "fmtAmount": "$49.06B",
+          "rawAmount": 49056111516,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Éducation préscolaire et enseignement primaire et secondaire",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Institutions d'enseignement (100%)",
+          "dept": "Éducation",
+          "fmtAmount": "$19.18B",
+          "rawAmount": 19176437848,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Régie de l'assurance maladie du Québec",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Personnes (98%)",
+          "dept": "Santé et Services sociaux",
+          "fmtAmount": "$12.11B",
+          "rawAmount": 12109530823,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Enseignement supérieur",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Institutions d'enseignement (100%)",
+          "dept": "Enseignement supérieur",
+          "fmtAmount": "$8.37B",
+          "rawAmount": 8369764245,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Solidarité sociale et Action communautaire",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Personnes (98%)",
+          "dept": "Emploi et Solidarité sociale",
+          "fmtAmount": "$3.72B",
+          "rawAmount": 3724514646,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Habitation",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Organismes à but non lucratif (40%)",
+          "dept": "Affaires municipales et Habitation",
+          "fmtAmount": "$2.06B",
+          "rawAmount": 2059189760,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Compensations tenant lieu de taxes et soutien aux municipalités",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Municipalités (100%)",
+          "dept": "Affaires municipales et Habitation",
+          "fmtAmount": "$1.51B",
+          "rawAmount": 1509672761,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Taxe scolaire – Subvention d’équilibre fiscal",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Institutions d'enseignement (100%)",
+          "dept": "Éducation",
+          "fmtAmount": "$1.48B",
+          "rawAmount": 1483252419,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Régimes de retraite",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Institutions d'enseignement (100%)",
+          "dept": "Éducation",
+          "fmtAmount": "$1.42B",
+          "rawAmount": 1416904174,
+          "date": "2025-2026"
+        },
+        {
+          "recipientName": "Soutien et développement de la culture, des communications et du patrimoine",
+          "typeLabel": "Program",
+          "typeColor": "bg-green-100 text-green-700",
+          "purpose": "Largest beneficiary category: Organismes à but non lucratif (37%)",
+          "dept": "Culture et Communications",
+          "fmtAmount": "$1.31B",
+          "rawAmount": 1306762760,
+          "date": "2025-2026"
+        }
+      ],
+      "existing_document": {
+        "existed": false,
+        "existingKeys": []
+      }
+    }
+  ]
+}

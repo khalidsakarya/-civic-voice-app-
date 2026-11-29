@@ -1164,6 +1164,13 @@ export function buildTransparencyFieldsFromModalDocs(docs, jurisdictionName, isU
         sourceUrl: trimStr(grantsDoc.source_url) || null,
         note: trimStr(grantsDoc.note) || null,
         modalLabel: trimStr(grantsDoc.modal_label) || null,
+        // Optional presentation fields (only some jurisdictions set them, e.g. CA-NS "Agriculture Funding" and
+        // CA-QC "Government Transfer Spending by Program"). When absent the standard Transfer Payments wording is used.
+        uiModalTitle: trimStr(grantsDoc.ui_modal_title) || null,
+        uiTileLabel: trimStr(grantsDoc.ui_tile_label) || null,
+        uiRecipientColumn: trimStr(grantsDoc.ui_recipient_column) || null,
+        uiDataLevel: trimStr(grantsDoc.ui_data_level) || null,
+        uiScopeNote: trimStr(grantsDoc.ui_scope_note) || null,
       };
     }
   }
@@ -1612,6 +1619,8 @@ export function buildGrantsTransparencyHeadlines(grants, meta) {
   const metrics = [];
   const stored = meta?.recordsStored ?? rows.length;
   const fy = meta?.fiscalYear;
+  const isProgramLevel = meta?.uiDataLevel === 'program_category';
+  const grantsUnit = isProgramLevel ? 'programs' : meta?.uiModalTitle ? 'recipients' : 'awards';
 
   let topAmt = 0;
   let topRecipient = '';
@@ -1626,16 +1635,16 @@ export function buildGrantsTransparencyHeadlines(grants, meta) {
   }
 
   metrics.push({
-    label: 'Public Accounts / Grants',
+    label: meta?.uiModalTitle || 'Public Accounts / Grants',
     value: meta?.fmtTotalTop || formatCurrencyCompact(sumAmt),
     sub: fy
-      ? `FY ${fy} · top ${stored.toLocaleString()} awards by amount`
-      : `Top ${stored.toLocaleString()} awards by amount`,
+      ? `FY ${fy} · top ${stored.toLocaleString()} ${grantsUnit} by amount`
+      : `Top ${stored.toLocaleString()} ${grantsUnit} by amount`,
   });
 
   if (topAmt > 0) {
     metrics.push({
-      label: 'Largest award',
+      label: isProgramLevel ? 'Largest program' : meta?.uiModalTitle ? 'Largest recipient' : 'Largest award',
       value: formatCurrencyCompact(topAmt),
       sub: topRecipient.length > 48 ? `${topRecipient.slice(0, 45)}…` : topRecipient,
     });

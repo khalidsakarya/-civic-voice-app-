@@ -1,6 +1,7 @@
 /**
  * Safeguards shared by the provincial / territorial Firestore write scripts
- * (engine/canada-yt-write-charities.cjs, engine/canada-unemployment-batch-write.cjs).
+ * (engine/canada-yt-write-charities.cjs, engine/canada-unemployment-batch-write.cjs, and via
+ * engine/lib/subnational-grants-write.cjs the NS / QC grants writers).
  *
  *  - parseStrictArgs      unsupported / malformed / repeated flags are REJECTED, never ignored. (A typo such
  *                         as `--dryrun` must not turn an intended rehearsal into a real write.)
@@ -16,7 +17,7 @@
 
 'use strict';
 
-const ALLOWED_COLLECTIONS = new Set(['subnational_economic_social_stats', 'subnational_tax_exempt_entities']);
+const ALLOWED_COLLECTIONS = new Set(['subnational_economic_social_stats', 'subnational_tax_exempt_entities', 'subnational_grants']);
 const JURISDICTION_ID_RE = /^CA-(AB|BC|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT)$/;
 
 /**
