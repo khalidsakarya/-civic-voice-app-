@@ -50,15 +50,35 @@ function PrivacyContent() {
     },
     {
       title: 'No political profiles or voting recommendations',
-      text: 'This app does not build political profiles about users. It does not track your political views, infer your voting intentions, or make voting recommendations based on your usage.',
+      text: 'This app does not build political profiles about users. It does not infer your voting intentions or make voting recommendations based on your usage. Opinion votes that you choose to submit are described under “Opinion votes” below.',
     },
     {
       title: 'Location information',
-      text: 'If you choose to use location features, your general location (province or region) may be used temporarily to show relevant local information. Precise GPS coordinates are not stored. Location data is not shared with third parties and is not retained after your session ends.',
+      text: 'If you choose to use location features or select your home region, your general location (province or region) is used to show relevant local information. It is worked out on your device and kept there for up to 90 days (the app removes it after that); you can remove it sooner by clearing this site’s data in your browser. Precise GPS coordinates are not stored. Where a province or region has been set, it may be saved with an opinion vote or a usage event, as described under “Opinion votes” and “Usage analytics”.',
     },
     {
-      title: 'Analytics, accounts, and notifications',
-      text: 'Analytics, crash reporting, user accounts, push notifications, and email features are not currently enabled. If any of these are introduced in the future, this policy will be updated and users will be clearly informed before the feature is activated.',
+      title: 'Opinion votes',
+      text: 'When you vote on a politician, bill, news item or other item, the app saves your choice, the item voted on, your province or region (where one has been set), the country and a time stamp in our database, which is provided by Google Firebase. No name, email address or account is attached to a vote, and individual vote records are not published; only totals are shown. The app also remembers on your device which items you have voted on, so that it can show your choice. You can remove this by clearing this site’s data in your browser.',
+    },
+    {
+      title: 'Usage analytics',
+      text: 'When you use the app, it automatically records usage events so that we can see which parts of the app are used. An event notes what happened (for example, a page or bill you opened, how long you stayed on a page, an item you voted on, or a term you searched for), the country, your home region if you have set one, and the time. Events are stored in our database, which is provided by Google Firebase. They do not include your name, email address, or an account or device identifier. Search terms are stored as typed, so please do not enter personal information in search boxes. The app does not currently offer a setting to turn these events off.',
+    },
+    {
+      title: 'Notifications (optional)',
+      text: 'Notifications are optional. Your browser may ask for permission to show notifications when you tap “Allow Notifications”, when you confirm your home region (for example, in order to vote), or when you turn on news alerts. Nothing is registered unless you allow it. If you allow notifications, the app registers your browser with Google Firebase Cloud Messaging, which receives the notification token and the technical details your browser provides for delivering messages. The token is a technical identifier for your browser; it is not your name or email address. It is kept on your device. If you turn on news alerts, the token, the alert topic you chose and a time stamp are also saved in our database. You can stop notifications at any time in your browser’s site settings. The app does not yet offer a way to delete a token that is already saved in our database. The app does not send notifications automatically.',
+    },
+    {
+      title: 'Information saved on your device',
+      text: 'To work properly, the app saves choices on your device, such as dark mode, your home region (for up to 90 days), items you have followed or voted on, which notifications you have read, and your notification choices. This information stays on your device except where a feature described above says otherwise. You can remove it by clearing this site’s data in your browser.',
+    },
+    {
+      title: 'Service providers',
+      text: 'The app is hosted by Vercel. Its database and notification delivery are provided by Google Firebase. When your browser connects to these providers they process technical information, such as your IP address, as any website host does.',
+    },
+    {
+      title: 'Features not yet available',
+      text: 'User accounts, crash reporting, and email features are not currently available. If any of these is introduced, or if automatic notification sending is introduced, this policy will be updated and users will be clearly informed before the feature is activated.',
     },
     {
       title: 'Correction and contact submissions',
