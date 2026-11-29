@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-RPT-002 |
-| **Version** | 1.1 |
+| **Version** | 1.2 |
 | **Status** | Final |
 | **Author** | Founder / Technical Lead |
 | **Date** | 2026-08-16 |
@@ -328,3 +328,4 @@ expected to be ready for App Store submission.
 |---|---|---|---|
 | 1.0 | 2026-08-16 | Founder / Technical Lead | Initial report — approval-readiness hardening pass complete |
 | 1.1 | 2026-08-23 | Founder / Technical Lead | CV-ISS-020 resolved and moved out of the blocker lists (§7.1, §10.2 → §10.3, §11). Composite index deployed, confirmed `READY`, and the previously failing query re-verified directly against Firestore with no error. |
+| 1.2 | 2026-11-29 | Technical correction (pending owner approval) | CORRECTION NOTICE. The findings of the 2026-08-16 assessment are NOT changed. As of 2026-11-25: (a) the code reference in section 6.2 is stale (the permission request now lives in src/fcmFlows.js); (b) the App Store review note describes delivering news alerts, but no automated sender is deployed and manual sending is UNCONFIRMED: reword before submission; (c) the statements on notifications and on custom analytics events are to be read together with CV-ISS-022 and CV-REG-002. The original text is retained above for the audit trail. |

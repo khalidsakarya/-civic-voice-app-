@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-POL-001 |
-| **Version** | 0.1 |
+| **Version** | 0.2 |
 | **Status** | Draft |
 | **Owner** | Founder / Privacy Lead |
 | **Effective Date** | TBD — pending legal review |
@@ -92,7 +92,7 @@ government official or piece of legislation, the App asks for your device's loca
 
 #### 4.2 Anonymous Citizen-Opinion Votes (Current Feature)
 
-When you submit a vote, a record containing **`{ province/territory, vote type, timestamp }`**
+When you submit a vote, a record containing **`{ item voted on, vote type, province/territory (where set), country, timestamp }`**
 is saved to our database. This record:
 
 - Does **not** contain your name, email address, device identifier, IP address, or any
@@ -121,10 +121,10 @@ If you submit feedback or a data correction request, you may choose to include p
 information such as your name or email address. We will use this information only to
 respond to your request. See Section 10 for more detail.
 
-#### 4.6 Push Notifications (Future — Not Currently Active)
+#### 4.6 Push Notification Token (Current Feature, Opt-In; Sending Not Active)
 
-Push notification features have not been deployed. If push notifications are introduced,
-we will ask for your express consent before sending any notifications, and you will be able
+If you grant your browser's notification permission when the App asks (after you set your home region, or when you choose to enable news alerts), the App registers a push-notification token with Firebase Cloud Messaging (Google). The token is kept in your browser. If you enable news alerts, the token, a timestamp and the alert topic you chose are also saved in our database. The token identifies a browser on a device; it does not contain your name or email address. **[DRAFT, TBD pending legal review: how long tokens are kept, how a token can be removed, and consent-record handling. See CV-ISS-022.]** The App does not currently send push notifications automatically. **[TBD: whether notifications are ever sent manually is UNCONFIRMED; Founder to confirm.]** If notifications are sent in the future,
+we will rely on your express consent, and you will be able
 to opt out at any time. See Section 11 for more detail.
 
 ---
@@ -155,7 +155,7 @@ We use the personal information we collect for the following purposes only:
 | Display aggregate citizen-opinion counts in the App | Anonymous vote record (province, vote type, timestamp) | Legitimate interest (anonymous civic data) |
 | Gate citizen-opinion vote submission to Canadian residents | Province/territory derived from location permission | Consent (location permission) |
 | Respond to feedback or correction requests (future) | Name/email if provided by user | Consent |
-| Send update notifications to opted-in users (future) | Notification token | Consent |
+| Hold a notification token and the chosen alert topic so notifications can reach opted-in users (no automated sender is deployed; sending is future) | Notification token, alert topic, timestamp | Consent |
 | Security, abuse prevention, and infrastructure operation | Server/hosting logs (IP address via platform) | Legitimate interest |
 
 **We do not sell your personal information to any third party.**
@@ -204,8 +204,8 @@ permitted to use it for their own purposes.
 
 ### 9. Analytics and Diagnostics
 
-**As of the Effective Date, no analytics SDK or crash reporting SDK has been deployed in
-Civic Voice Canada.** The App does not currently collect usage analytics or crash telemetry.
+**As of the Effective Date, no third-party analytics SDK or crash reporting SDK has been deployed in
+Civic Voice Canada.** The App does, however, record first-party usage events automatically (see the in-app Privacy Policy, "Usage analytics"): what was viewed or searched for, the country, the home region if set, and a time stamp, stored in the database without an account or device identifier. The App does not currently collect crash telemetry. **[DRAFT, TBD pending legal review; see CV-ISS-022.]**
 
 If analytics or crash reporting is introduced in the future, this Privacy Policy will be
 updated before deployment. Any analytics used will be selected for data minimisation and
@@ -233,7 +233,9 @@ In-app feedback forms, if deployed in the future, will be covered by an update t
 
 The in-app "Follow" feature delivers notifications **within the App interface only** — no
 message is sent to your device's notification system, no email is sent, and no notification
-token is registered.
+token is registered by the Follow feature.
+
+Separately, if you grant notification permission (see Section 4.6), the App registers a push-notification token for the news-alerts feature. No push notification is currently sent automatically. **[DRAFT, TBD pending legal review; see CV-ISS-022.]**
 
 If push notifications or email communications are introduced in the future:
 
@@ -249,6 +251,8 @@ If push notifications or email communications are introduced in the future:
 | Data | Retention Period |
 |---|---|
 | Anonymous citizen-opinion vote records (Firestore) | TBD — retained as aggregate; individual records deleted on verified request |
+| First-party usage events (Firestore `user_events`) | TBD — no deletion or expiry mechanism identified; owner / legal decision |
+| Notification tokens (Firestore `fcm_tokens`, only with news alerts) | TBD — no deletion or expiry mechanism identified; owner / legal decision |
 | App preferences (localStorage, device only) | Until you clear app/browser data or uninstall; we do not hold a copy |
 | Server/hosting logs (Vercel, Firebase infrastructure) | Platform default — estimated 30–90 days; managed by processor |
 | Feedback or correction request correspondence | Until resolved; maximum 2 years, then deleted |
@@ -395,3 +399,4 @@ Website: [www.priv.gc.ca](https://www.priv.gc.ca)
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
 | 0.1 | 2026-07-26 | Founder / Privacy Lead | Initial draft — Canadian launch scope |
+| 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | Sections 4.2, 4.6, 6, 9, 11 and 12 corrected to match the implementation: a push-notification token is registered after opt-in; first-party usage events are recorded automatically; the vote-record fields. Manual sending is UNCONFIRMED. Wording is a placeholder pending legal review. See CV-ISS-022. |
