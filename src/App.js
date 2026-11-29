@@ -28376,13 +28376,13 @@ function App() {
           </div>
           <h2 className="text-3xl font-black text-white mb-3">Stay Informed</h2>
           <p className="text-white/75 text-base leading-relaxed max-w-xs mb-8">
-            Get notified when new laws pass in your area, when politicians break promises, or when major spending decisions are made.
+            Notifications are optional. If you allow them, your browser can show Civic Voice alerts. The app does not send notifications automatically at this time, and it works the same without them.
           </p>
           <div className="flex flex-col gap-3 w-full max-w-xs mb-8">
             {[
-              { icon: '📋', text: 'New bills affecting you' },
-              { icon: '🗳️', text: 'Election dates &amp; polling updates' },
-              { icon: '💸', text: 'Government spending alerts' },
+              { icon: '✅', text: 'Completely optional' },
+              { icon: '🔕', text: 'You can skip this and decide later' },
+              { icon: '⚙️', text: 'Change it any time in your browser settings' },
             ].map(({ icon, text }) => (
               <div key={text} className="flex items-center gap-3 bg-white/10 rounded-xl px-4 py-3 text-left">
                 <span className="text-xl">{icon}</span>

@@ -130,3 +130,26 @@ describe('in-app Privacy Policy: pinned to the code it describes', () => {
     expect(app).not.toMatch(/firebase\/auth|signInWith|createUserWithEmailAndPassword|firebase\/analytics/);
   });
 });
+
+describe('onboarding notification slide does not promise automatic notifications (src/App.js)', () => {
+  const app = read('src', 'App.js');
+  const slide = app.slice(app.indexOf('// Slide 2: Notifications'), app.indexOf('const dots = [0, 1, 2]'));
+  test('the slide exists and still only asks for browser permission', () => {
+    expect(slide.length).toBeGreaterThan(500);
+    expect(slide).toMatch(/Notification\.requestPermission\(\)\.finally\(completeOnboarding\)/);
+    expect(slide).not.toMatch(/getToken|requestFcmToken|fcm/i); // opting in here registers nothing with Firebase
+  });
+  test('the old promises are gone', () => {
+    expect(app).not.toMatch(/Get notified when new laws pass in your area/);
+    expect(slide).not.toMatch(/politicians break promises|major spending decisions|New bills affecting you|polling updates|Government spending alerts/);
+  });
+  test('the new wording is accurate: optional, and not sent automatically', () => {
+    expect(slide).toMatch(/Notifications are optional\./);
+    expect(slide).toMatch(/does not send notifications automatically at this time/);
+    expect(slide).toMatch(/Completely optional/);
+  });
+  test('the slide stays consistent with the Privacy Policy sentence', () => {
+    const policy = read('src', 'components', 'LegalPages.jsx');
+    expect(policy).toMatch(/The app does not send notifications automatically\./);
+  });
+});
