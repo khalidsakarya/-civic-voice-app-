@@ -26,6 +26,7 @@ const path = require('path');
 const { tryGetFirestore, describeCredentialSource } = require('./firebase-admin-init.cjs');
 const caBc = require('./lib/subnational-transparency-ca-bc.cjs');
 const { mergeTransparencyDoc, hasGrantsPayload } = require('./lib/subnational-transparency-shared.cjs');
+const { decorateBcDoc } = require('./lib/grants-additional-targets.cjs');
 
 const REPORTS_DIR = path.join(__dirname, 'reports');
 const WRITE_AT = new Date().toISOString();
@@ -83,13 +84,8 @@ async function writeBcPublicPayments(db) {
     // Metadata required by this task: source URL, licence, reporting period, fetched date,
     // transformation note, filter note, verification, modal label.
     doc.verification_status = VERIFICATION_ID;
-    doc.licence_note = `${doc.licence || 'Open Government Licence - British Columbia'}. Attribution: "Government of British Columbia — ${doc.data_source ? doc.data_source.split(' — ')[0].replace('Government of British Columbia — ', '') : 'CRF Detailed Schedules of Payments - Other Supplier Payments'}."`;
+    decorateBcDoc(doc); // label, licence and filter wording: shared with the scheduled refresh (engine/lib/grants-additional-targets.cjs)
     doc.cv_data_id = 'CV-DATA-BC-003';
-    doc.modal_label = MODAL_LABEL;
-    doc.filter_note =
-      'Reviewer-approved filter (2026-08-23): excludes accounting-category aggregate rows that are not real ' +
-      'recipients/payees — "PUBLIC DEBT SERVICING COSTS", "REVENUE REFUNDS", "MISCELLANEOUS". ' +
-      `${doc.aggregate_rows_excluded_count || 0} row(s) excluded from this fetch: ${(doc.aggregate_rows_excluded || []).join(', ') || 'none present in this fetch'}.`;
     doc.fetched_at_write = WRITE_AT;
 
     console.log('[canada-bc-write-grants] CV-DATA-BC-003: writing to Firestore (merge)…');

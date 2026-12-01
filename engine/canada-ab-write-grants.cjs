@@ -28,6 +28,7 @@ const path = require('path');
 const { tryGetFirestore, describeCredentialSource } = require('./firebase-admin-init.cjs');
 const caAb = require('./lib/subnational-transparency-ca-ab.cjs');
 const { mergeTransparencyDoc, hasGrantsPayload } = require('./lib/subnational-transparency-shared.cjs');
+const { decorateAbDoc } = require('./lib/grants-additional-targets.cjs');
 
 const REPORTS_DIR = path.join(__dirname, 'reports');
 const WRITE_AT = new Date().toISOString();
@@ -82,13 +83,8 @@ async function writeAbGrants(db) {
     // Metadata required by this task: source URL, licence, reporting period,
     // fetched date, transformation note, raw/aggregated row counts, filter note.
     doc.verification_status = VERIFICATION_ID;
-    doc.licence_note = `${doc.licence || 'Open Government Licence - Alberta'}. Attribution: "Government of Alberta — Grant payments disclosure."`;
+    decorateAbDoc(doc); // label, licence and filter wording: shared with the scheduled refresh (engine/lib/grants-additional-targets.cjs)
     doc.cv_data_id = 'CV-DATA-AB-003';
-    doc.modal_label = MODAL_LABEL;
-    doc.filter_note =
-      `Rows with no named recipient are excluded — these are Alberta's own privacy-protected program-level totals ` +
-      `for individual assistance/benefit programs (e.g. AISH, income support, seniors benefits), not identifiable ` +
-      `payees. ${doc.blank_recipient_rows_excluded || 0} of ${doc.total_rows_in_source || 0} source rows excluded on this basis.`;
     // doc.transformation_note is already set by buildGrants() to the exact reviewer-required wording.
     doc.fetched_at_write = WRITE_AT;
 

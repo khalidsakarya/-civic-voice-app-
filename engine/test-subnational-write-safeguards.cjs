@@ -804,7 +804,7 @@ async function gRun(db, docs, { dryRun = false, targets = null } = {}) {
 }
 
 test('scheduled grants: the two datasets keep their own labels, data levels and wording (rules)', () => {
-  assert.deepStrictEqual(Object.keys(GU.RULES), ['CA-NS', 'CA-QC']);
+  assert.deepStrictEqual(Object.keys(GU.RULES), ['CA-NS', 'CA-QC', 'CA-AB', 'CA-BC', 'CA-NB']);
   const ns = GU.RULES['CA-NS']; const qc = GU.RULES['CA-QC'];
   assert.deepStrictEqual([ns.label, ns.level, ns.recipientColumn, ns.tileLabel, ns.typeLabel, ns.dept], ['Agriculture Funding', 'named_recipients', 'Recipient', null, 'Funding', 'Agriculture']);
   assert.deepStrictEqual([qc.label, qc.level, qc.recipientColumn, qc.tileLabel, qc.typeLabel], ['Government Transfer Spending by Program', 'program_category', 'Program', 'Transfer Spending', 'Program']);
@@ -841,7 +841,7 @@ test('scheduled grants: fiscal year, record count, amounts, order, duplicates an
   assert.match(gErrs('CA-NS', (d) => { d.records[3].recipientName = d.records[2].recipientName; }), /duplicate entry/);
   assert.match(gErrs('CA-NS', (d) => { d.records[3].dept = 'Finance'; }), /department/);
   assert.match(gErrs('CA-NS', (d) => { d.records[3].date = '2024-2025'; }), /not the fiscal year/);
-  assert.match(gErrs('CA-QC', (d) => { d.records[3].typeLabel = 'Grant'; }), /type "Grant"/);
+  assert.match(gErrs('CA-QC', (d) => { d.records[3].typeLabel = 'Grant'; }), /type is not "Program"/);
   assert.match(gErrs('CA-QC', (d) => { d.records[3].purpose = 'Grant to Jane Doe'; }), /purpose is not in the expected form/);
   assert.match(gErrs('CA-NS', (d) => { d.total_raw_top100 += 5000; }), /does not match the records/);
   assert.match(gErrs('CA-NS', (d) => { d.total_raw_fiscal_year = 5; }), /outside the plausible range/);
@@ -1034,6 +1034,370 @@ test('scheduled grants (static): the workflow is gated by its own variable, keep
   assert.match(un, /vars\.UNEMPLOYMENT_AUTO_UPDATE_ENABLED == 'true'/);
   assert.ok(!/GRANTS_AUTO_UPDATE_ENABLED/.test(un));
 });
+
+// ─── Additional grants automation (AB, BC, NB) and the raw-field cleanup
+//     engine/canada-grants-additional-update.cjs, engine/lib/grants-additional-targets.cjs, engine/canada-grants-raw-field-cleanup.cjs
+
+const GADD = require('./canada-grants-additional-update.cjs');
+const GT = require('./lib/grants-additional-targets.cjs');
+const CLEAN = require('./canada-grants-raw-field-cleanup.cjs');
+const PAYEE_IDS = ['CA-AB', 'CA-BC', 'CA-NB'];
+
+/** A valid builder document for AB, BC or NB. fyIn: the fiscal year in that dataset's own format. */
+function mkPayeeDoc(id, { fyIn, n = 100, scale = 1, mutate } = {}) {
+  const cfg = {
+    'CA-AB': { fy: '2025 - 2026', amt: 2e7, dept: (i) => `MINISTRY ${i % 5}`, label: 'Grants', date: () => '74 payments (2025-04-01 to 2025-12-13)', source_url: 'https://open.alberta.ca/publications/grant-disclosure', resource: (fy) => `https://open.alberta.ca/dataset/faef5592-9ea0-4b60-92db-79a8a9673fe5/resource/1e95ba75-b4b1-44df-9426-988d60b6cff7/download/tbf-grants-disclosure-${fy.slice(0, 4)}-${String(Number(fy.slice(0, 4)) + 1).slice(2)}.csv`, data_source: 'Government of Alberta — Grant payments disclosure. Open Government Licence - Alberta.', licence: 'Open Government Licence - Alberta', counts: { aggregated_group_count: 67607, raw_row_count: 180048, total_rows_in_source: 180468, blank_recipient_rows_excluded: 420 } },
+    'CA-BC': { fy: 'FYE 2026 - Suppliers to BC Government', amt: 1e6, dept: () => 'Government of British Columbia', label: 'Public Payments', date: () => '', source_url: 'https://catalogue.data.gov.bc.ca/dataset/crf-detailed-schedules-of-payments-other-supplier-payments', resource: (fy) => `https://catalogue.data.gov.bc.ca/dataset/f6bad1d5-d1dc-4fdd-a076-650f55cc3fbc/resource/5345a4b9-a68c-4f80-b6f6-a6d01fe4db27/download/fye${fy.slice(4, 8).slice(2)}-other-suppliers.csv`, data_source: 'Government of British Columbia — CRF Detailed Schedules of Payments - Other Supplier Payments. Open Government Licence - British Columbia.', licence: 'Open Government Licence - British Columbia', counts: { total_after_filter: 4891, total_before_aggregate_filter: 4893, aggregate_rows_excluded_count: 2 } },
+    'CA-NB': { fy: '2025', amt: 1e6, dept: () => 'Government of New Brunswick', label: 'Public Payments', date: (fy) => fy, source_url: 'https://gnb.socrata.com/d/edw7-9596', resource: () => 'https://gnb.socrata.com/resource/edw7-9596.csv', data_source: (fy) => `Government of New Brunswick — ${fy} - Combined Supplier and Grant Payments / Paiements aux fournisseurs et subventions combinés. New Brunswick Open Government Licence.`, licence: 'New Brunswick Open Government Licence', counts: { total_after_filter: 6012, total_rows_in_source: 6012, blank_recipient_rows_excluded: 0 } },
+  }[id];
+  const fy = fyIn || cfg.fy;
+  const recs = [];
+  for (let i = 0; i < n; i += 1) {
+    const amt = Math.round((n - i) * cfg.amt * scale);
+    const r = { recipientName: `Payee ${i}`, typeLabel: 'Grant', typeColor: 'bg-green-100 text-green-700', purpose: 'Programme A', dept: cfg.dept(i), fmtAmount: `$${amt}`, rawAmount: amt, date: cfg.date(fy) };
+    if (id === 'CA-AB') r.installmentCount = 3;
+    recs.push(r);
+  }
+  const sum = recs.reduce((s, r) => s + r.rawAmount, 0);
+  const doc = {
+    jurisdiction_id: id, fiscal_year: fy, reporting_period: `Official period — ${fy}`, source_url: cfg.source_url, resource_url: cfg.resource(fy),
+    data_source: typeof cfg.data_source === 'function' ? cfg.data_source(fy) : cfg.data_source, licence: cfg.licence, licence_note: 'Licence note', modal_label: cfg.label,
+    records: recs, records_stored: n, total_raw_top100: sum, fmt_total_top100: `$${sum}`, detected_columns: { a: 'b' }, ...cfg.counts,
+  };
+  if (mutate) mutate(doc);
+  return doc;
+}
+const pErrs = (id, mutate, opts = {}) => GU.validateGrantsDoc(GU.RULES[id], mkPayeeDoc(id, { ...opts, mutate }), { now: NOW_G }).errors.join(' | ');
+const gaBaseline = () => Object.fromEntries(PAYEE_IDS.map((id) => [`${GRANTS}/${id}`, { ...mkPayeeDoc(id), verification_status: `CV-REC-ORIGINAL-${id}`, cv_data_id: `CV-DATA-${id.slice(3)}-003`, fetched_at: '2026-09-01T00:00:00.000Z' }]));
+const payeeTargets = (docs) => PAYEE_IDS.map((id) => {
+  const base = GT.TARGETS.find((t) => t.jurisdictionId === id);
+  return { ...base, build: async () => { const v = docs[id]; if (v instanceof Error) throw v; return v; } };
+});
+const NOW_NEXT = new Date('2027-09-10T15:00:00.000Z'); // BC's FYE 2027 file exists only from Aug 2027
+const NEXT_FY = { 'CA-AB': '2026 - 2027', 'CA-BC': 'FYE 2027 - Suppliers to BC Government', 'CA-NB': '2026' };
+
+test('additional grants: AB, BC and NB each keep their own label and are pinned to their official source (rules and targets)', () => {
+  assert.deepStrictEqual(PAYEE_IDS.map((id) => GU.RULES[id].label), ['Grants', 'Public Payments', 'Public Payments']);
+  assert.deepStrictEqual(GT.TARGETS.map((t) => [t.jurisdictionId, t.label, t.datasetId]), [['CA-AB', 'Grants', 'CV-DATA-AB-003'], ['CA-BC', 'Public Payments', 'CV-DATA-BC-003'], ['CA-NB', 'Public Payments', 'CV-DATA-NB-003']]);
+  assert.ok(GT.TARGETS.every((t) => t.level === null), 'labelled through modal_label only, like the stored documents');
+  assert.deepStrictEqual(GT.TARGETS[0].extraRecordKeys, ['installmentCount']);
+  assert.deepStrictEqual([GU.fyStartSpaced('2025 - 2026'), GU.fyStartSpaced('2025 - 2027'), GU.fyEndBc('FYE 2026 - Suppliers to BC Government'), GU.fyEndBc('FYE 2026'), GU.fyYear('2025'), GU.fyYear('FY2025')], [2025, null, 2026, null, 2025, null]);
+  assert.deepStrictEqual(GADD.TARGETS.map((t) => t.jurisdictionId), PAYEE_IDS);
+});
+
+test('additional grants: good AB, BC and NB documents validate; label, source identity, file/fiscal-year mismatch, host and licence are refused', () => {
+  for (const id of PAYEE_IDS) assert.strictEqual(pErrs(id, null), '', id);
+  for (const id of PAYEE_IDS) assert.match(pErrs(id, (d) => { d.modal_label = 'Transfer Payments'; }), /label is "Transfer Payments"/, id);
+  assert.match(pErrs('CA-AB', (d) => { d.source_url = 'https://open.alberta.ca/publications/other-dataset'; }), /not the Alberta Grant Payments Disclosure page/);
+  assert.match(pErrs('CA-AB', (d) => { d.resource_url = d.resource_url.replace('faef5592-9ea0-4b60-92db-79a8a9673fe5', '00000000-0000-0000-0000-000000000000'); }), /not a tbf-grants-disclosure CSV/);
+  assert.match(pErrs('CA-AB', (d) => { d.resource_url = d.resource_url.replace('2025-26', '2024-25'); }), /file name's fiscal year 2024-25 does not match/);
+  assert.match(pErrs('CA-AB', (d) => { d.resource_url = 'https://evil.example.com/tbf-grants-disclosure-2025-26.csv'; }), /expected official host/);
+  assert.match(pErrs('CA-AB', (d) => { d.fiscal_year = '2025'; }), /not in the expected form/);
+  assert.match(pErrs('CA-AB', (d) => { d.licence = 'Proprietary'; }), /licence/);
+  assert.match(pErrs('CA-AB', (d) => { d.data_source = 'Some other publication'; }), /Grant payments disclosure/);
+  assert.match(pErrs('CA-BC', (d) => { d.source_url = 'https://catalogue.data.gov.bc.ca/dataset/another-dataset'; }), /not the BC "CRF Detailed Schedules/);
+  assert.match(pErrs('CA-BC', (d) => { d.resource_url = d.resource_url.replace('f6bad1d5-d1dc-4fdd-a076-650f55cc3fbc', '11111111-1111-1111-1111-111111111111'); }), /not an fyeNN-other-suppliers CSV/);
+  assert.match(pErrs('CA-BC', (d) => { d.resource_url = d.resource_url.replace('fye26', 'fye25'); }), /file name's fiscal year fye25 does not match/);
+  assert.match(pErrs('CA-BC', (d) => { d.fiscal_year = 'FYE 2026'; }), /not in the expected form/);
+  assert.match(pErrs('CA-BC', null, { fyIn: 'FYE 2031 - Suppliers to BC Government' }), /in the future/);
+  assert.match(pErrs('CA-NB', (d) => { d.resource_url = 'https://gnb.socrata.com/resource/zzzz-9999.csv'; }), /name different datasets/);
+  assert.match(pErrs('CA-NB', (d) => { d.data_source = 'Government of New Brunswick — 2024 - Combined Supplier and Grant Payments'; }), /is not the "2025 - Combined Supplier and Grant Payments" dataset/);
+  assert.match(pErrs('CA-NB', (d) => { d.source_url = 'https://data.gnb.ca/d/edw7-9596'; }), /gnb\.socrata\.com dataset page/);
+});
+
+test('additional grants: record counts, amounts, order, department, totals and counts are validated; messages never quote record contents', () => {
+  for (const id of PAYEE_IDS) {
+    assert.match(pErrs(id, null, { n: 20 }), /20 records, expected 50 to 100/, id);
+    assert.match(pErrs(id, (d) => { d.records[4].rawAmount = -5; }), /not a positive number/, id);
+    assert.match(pErrs(id, (d) => { d.records.reverse(); }), /not sorted/, id);
+    assert.match(pErrs(id, (d) => { d.records[3].recipientName = d.records[2].recipientName; d.records[3].dept = d.records[2].dept; }), /duplicate entry/, id);
+    assert.match(pErrs(id, (d) => { d.total_raw_top100 += 9999; }), /does not match the records/, id);
+    assert.match(pErrs(id, (d) => { d.total_raw_top100 = 5; }), /outside the plausible range|does not match/, id);
+  }
+  assert.match(pErrs('CA-AB', (d) => { d.aggregated_group_count = 500; }), /aggregated_group_count 500 is below the minimum 10000/);
+  assert.match(pErrs('CA-BC', (d) => { d.total_after_filter = 20; }), /total_after_filter 20 is below the minimum 1000/);
+  assert.match(pErrs('CA-NB', (d) => { d.total_after_filter = 20; }), /total_after_filter 20 is below the minimum 1000/);
+  assert.match(pErrs('CA-BC', (d) => { d.records[2].dept = 'Ministry of Finance'; }), /department/);
+  assert.match(pErrs('CA-NB', (d) => { d.records[2].date = '2024'; }), /not the fiscal year/);
+  assert.strictEqual(pErrs('CA-AB', (d) => { d.records[2].date = 'anything'; }), '', 'Alberta dates are payment ranges, not the fiscal year');
+  const sentinel = 'Zed Q. Sentinel';
+  for (const id of PAYEE_IDS) {
+    const msg = pErrs(id, (d) => { d.records[1].recipientName = ''; d.records[2].typeLabel = sentinel; d.records[3].purpose = ''; });
+    assert.ok(!msg.includes(sentinel), `${id}: a record's contents are not quoted in the messages`);
+  }
+});
+
+test('additional grants: the contact-detail guard refuses a record but never quotes it (logs and artifacts stay clean)', () => {
+  for (const [field, value, re] of [['recipientName', 'Jane Doe jane.doe@example.com', /email address/], ['purpose', 'Call 403-555-0123', /phone number/], ['dept', 'T2P 1J9', /postal code/]]) {
+    let err = null;
+    try { GW.prepareStoredDoc(mkPayeeDoc('CA-AB', { mutate: (d) => { d.records[5][field] = value; } }), { ...GT.TARGETS[0], verificationId: null }); } catch (e) { err = e; }
+    assert.ok(err && re.test(err.message), field);
+    assert.ok(!err.message.includes(value) && !err.message.includes('jane.doe') && !err.message.includes('555'), `${field}: the value is not in the message`);
+  }
+  assert.throws(() => GW.prepareStoredDoc(mkPayeeDoc('CA-BC', { mutate: (d) => { d.records[0].installmentCount = 2; } }), { ...GT.TARGETS[1], verificationId: null }), /unapproved field/, 'installmentCount is an Alberta-only record field');
+  assert.doesNotThrow(() => GW.prepareStoredDoc(mkPayeeDoc('CA-AB'), { ...GT.TARGETS[0], verificationId: null }));
+  assert.throws(() => GW.prepareStoredDoc(mkPayeeDoc('CA-AB', { mutate: (d) => { d.modal_label = 'Public Payments'; } }), { ...GT.TARGETS[0], verificationId: null }), /approved label/);
+});
+
+test('additional grants: comparison decides newer / revised / unchanged and refuses suspicious, incomplete, older and mismatched data', () => {
+  for (const id of PAYEE_IDS) {
+    const rule = GU.RULES[id]; const stored = mkPayeeDoc(id);
+    const cmp = (doc, existing = stored) => GU.compareGrantsWithExisting(rule, existing, doc);
+    assert.strictEqual(cmp(mkPayeeDoc(id)).decision, 'skip_unchanged', id);
+    assert.strictEqual(cmp(mkPayeeDoc(id, { fyIn: NEXT_FY[id], scale: 1.1 })).decision, 'write_newer_fiscal_year', id);
+    assert.strictEqual(cmp(mkPayeeDoc(id, { fyIn: NEXT_FY[id], scale: 0.1 })).decision, 'refuse_suspicious', `${id}: a partial new year`);
+    assert.strictEqual(cmp(mkPayeeDoc(id, { scale: 1.6 })).decision, 'refuse_suspicious', `${id}: a huge same-year change`);
+    assert.strictEqual(cmp(mkPayeeDoc(id, { fyIn: id === 'CA-AB' ? '2024 - 2025' : id === 'CA-BC' ? 'FYE 2025 - Suppliers to BC Government' : '2024' })).decision, 'refuse_older', id);
+    assert.strictEqual(cmp(mkPayeeDoc(id), null).decision, 'refuse_no_baseline', id);
+    assert.strictEqual(cmp(mkPayeeDoc(id), { ...stored, modal_label: 'Agriculture Funding' }).decision, 'refuse_mismatch', id);
+    const cf = rule.countField;
+    assert.strictEqual(cmp(mkPayeeDoc(id, { mutate: (d) => { d[cf] = Math.floor(stored[cf] * 0.4); } })).decision, 'refuse_incomplete', id);
+  }
+  const rev = GU.compareGrantsWithExisting(GU.RULES['CA-NB'], mkPayeeDoc('CA-NB'), mkPayeeDoc('CA-NB', { mutate: (d) => { d.records[10].rawAmount += 100; d.total_raw_top100 += 100; } }));
+  assert.deepStrictEqual([rev.decision, rev.changedFields], ['write_revised', ['records', 'total_raw_top100']]);
+});
+
+test('additional grants: bounded retry for transient failures only (at most 3 attempts), never for validation or guard errors', async () => {
+  const sleeps = []; const retries = [];
+  const sleep = async (ms) => { sleeps.push(ms); };
+  let calls = 0;
+  const ok = await GT.retryTransient(async () => { calls += 1; if (calls < 3) throw new Error('terminated'); return 'done'; }, { sleep, onRetry: (i) => retries.push(i) });
+  assert.deepStrictEqual([ok, calls, sleeps, retries], ['done', 3, [2000, 6000], [1, 2]]);
+  calls = 0; sleeps.length = 0;
+  await assert.rejects(() => GT.retryTransient(async () => { calls += 1; throw new Error('socket hang up'); }, { sleep }), /gave up after 3 attempts/);
+  assert.strictEqual(calls, 3, 'bounded: exactly 3 attempts');
+  calls = 0;
+  await assert.rejects(() => GT.retryTransient(async () => { calls += 1; throw new Error('Refusing to write: 3 record(s) missing a recipient name'); }, { sleep }), /Refusing to write/);
+  assert.strictEqual(calls, 1, 'a guard error is not retried');
+  calls = 0;
+  await assert.rejects(() => GT.retryTransient(async () => { calls += 1; throw new Error('HTTP 404 for https://x'); }, { sleep }), /HTTP 404/);
+  assert.strictEqual(calls, 1, 'a 404 is not transient');
+  for (const m of ['terminated', 'Timeout: https://x', 'HTTP 503 for https://x', 'HTTP 429 for https://x', 'read ECONNRESET', 'getaddrinfo EAI_AGAIN host']) assert.ok(GT.isTransientError(new Error(m)), m);
+  for (const m of ['validation failed', 'HTTP 404 for https://x', 'expected columns not found']) assert.ok(!GT.isTransientError(new Error(m)), m);
+  assert.ok(GT.isTransientError(Object.assign(new Error('x'), { code: 'ECONNRESET' })));
+});
+
+test('additional grants: the shared decoration reproduces the stored label, licence and filter wording, and the manual scripts use it', () => {
+  const ab = GT.decorateAbDoc({ licence: 'Open Government Licence - Alberta', blank_recipient_rows_excluded: 420, total_rows_in_source: 180468 });
+  assert.strictEqual(ab.licence_note, 'Open Government Licence - Alberta. Attribution: "Government of Alberta — Grant payments disclosure."');
+  assert.strictEqual(ab.modal_label, 'Grants');
+  assert.match(ab.filter_note, /420 of 180468 source rows excluded on this basis\.$/);
+  const bc = GT.decorateBcDoc({ licence: 'Open Government Licence - British Columbia', data_source: 'Government of British Columbia — CRF Detailed Schedules of Payments - Other Supplier Payments. Open Government Licence - British Columbia.', aggregate_rows_excluded_count: 2, aggregate_rows_excluded: ['MISCELLANEOUS', 'REVENUE REFUNDS'] });
+  assert.strictEqual(bc.licence_note, 'Open Government Licence - British Columbia. Attribution: "Government of British Columbia — Government of British Columbia."', 'the stored attribution text is preserved exactly');
+  assert.strictEqual(bc.modal_label, 'Public Payments');
+  assert.match(bc.filter_note, /2 row\(s\) excluded from this fetch: MISCELLANEOUS, REVENUE REFUNDS\.$/);
+  const nb = GT.decorateNbDoc({});
+  assert.deepStrictEqual([nb.modal_label, nb.licence_note], ['Public Payments', 'Government of New Brunswick Open Data Licence. Source: New Brunswick Combined Supplier and Grant Payments (gnb.socrata.com).']);
+  for (const [file, fn, label] of [['canada-ab-write-grants.cjs', 'decorateAbDoc', 'Grants'], ['canada-bc-write-grants.cjs', 'decorateBcDoc', 'Public Payments'], ['canada-nb-write-grants.cjs', 'decorateNbDoc', 'Public Payments']]) {
+    const src = fs.readFileSync(path.join(__dirname, file), 'utf8');
+    assert.ok(src.includes(`${fn}(doc);`) && src.includes(`const { ${fn} } = require('./lib/grants-additional-targets.cjs');`), `${file} uses the shared decoration`);
+    assert.ok(!/doc\.licence_note =/.test(src) && !/doc\.filter_note =/.test(src), `${file} has no duplicate inline wording`);
+    assert.ok(src.includes(`const MODAL_LABEL = '${label}';`), `${file} keeps its label`);
+  }
+  assert.throws(() => GT.assertAbAggregation({ records: [{ recipientName: 'X', installmentCount: 0 }] }), /1 record\(s\) missing/);
+  assert.throws(() => GT.assertBcNoAggregates({ records: [{ recipientName: 'Public Debt Servicing Costs' }] }), /1 accounting-aggregate row/);
+  assert.doesNotThrow(() => GT.assertBcNoAggregates({ records: [{ recipientName: 'Some Supplier Ltd' }] }));
+});
+
+test('additional grants: a new fiscal year is merge-written with the existing labels, verification metadata preserved and a separate data_refresh block', quiet(async () => {
+  const db = schedDb(gaBaseline());
+  const docs = Object.fromEntries(PAYEE_IDS.map((id) => [id, mkPayeeDoc(id, { fyIn: NEXT_FY[id], scale: 1.15 })]));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-grants-add-'));
+  const report = await GW.runGrantsScheduled(payeeTargets(docs), { reportDir: dir, getDb: () => db, verifyProject: async () => 'civic-voice-5ea94', now: NOW_NEXT, env: ENV_G });
+  assert.deepStrictEqual([report.summary.written, report.summary.failed, report.summary.skipped_unchanged], [3, 0, 0]);
+  assert.ok(db.ops.every((o) => o[1].startsWith(`${GRANTS}/CA-`)) && db.ops.filter((o) => o[0] === 'set').length === 3);
+  for (const id of PAYEE_IDS) {
+    const s = db.store[`${GRANTS}/${id}`];
+    assert.strictEqual(s.fiscal_year, NEXT_FY[id], id);
+    assert.strictEqual(s.verification_status, `CV-REC-ORIGINAL-${id}`, `${id}: original verification metadata kept`);
+    assert.strictEqual(s.cv_data_id, `CV-DATA-${id.slice(3)}-003`);
+    assert.strictEqual(s.modal_label, GU.RULES[id].label);
+    assert.ok(!Object.keys(s).some((k) => k.startsWith('ui_')), `${id}: no ui_* fields invented`);
+    assert.deepStrictEqual([s.data_refresh.mode, s.data_refresh.decision, s.data_refresh.workflow_run_id, s.data_refresh.refreshed_at], ['scheduled', 'write_newer_fiscal_year', '777', NOW_NEXT.toISOString()]);
+    assert.strictEqual(s.data_refresh.entries_in_source, mkPayeeDoc(id)[GU.RULES[id].countField], `${id}: data_refresh records the source entry count`);
+    assert.ok(!('total_in_source' in s.data_refresh));
+    assert.ok(!['raw_first_rows', 'all_headers', 'warnings'].some((k) => k in s), `${id}: raw/debug fields are never written`);
+    assert.notStrictEqual(s.fetched_at, '2026-09-01T00:00:00.000Z');
+  }
+  assert.ok('installmentCount' in db.store[`${GRANTS}/CA-AB`].records[0]);
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['grants-run-report.json', 'grants-run-summary.md']);
+  const md = fs.readFileSync(path.join(dir, 'grants-run-summary.md'), 'utf8');
+  assert.match(md, /\| CA-AB Grants \| payee-level \|/);
+  assert.match(md, /\| CA-BC Public Payments \| payee-level \|/);
+  assert.ok(!md.includes('Payee 1') && !JSON.stringify(report).includes('Payee 1'), 'reports hold counts and labels only, no record contents');
+}));
+
+test('additional grants: unchanged is skipped, a check run writes nothing, failures keep the last good snapshot and the others still run', quiet(async () => {
+  const same = schedDb(gaBaseline());
+  const r1 = await GW.runGrantsScheduled(payeeTargets(Object.fromEntries(PAYEE_IDS.map((id) => [id, mkPayeeDoc(id)]))), { reportDir: tmpReports(), getDb: () => same, verifyProject: async () => 'x', now: NOW_G, env: ENV_G });
+  assert.deepStrictEqual([r1.summary.skipped_unchanged, r1.summary.written], [3, 0]);
+  assert.ok(!same.ops.some((o) => o[0] === 'set'));
+  const chk = schedDb(gaBaseline());
+  const r2 = await GW.runGrantsScheduled(payeeTargets(Object.fromEntries(PAYEE_IDS.map((id) => [id, mkPayeeDoc(id, { fyIn: NEXT_FY[id] })]))), { dryRun: true, reportDir: tmpReports(), getDb: () => chk, verifyProject: async () => 'x', now: NOW_NEXT, env: ENV_G });
+  assert.deepStrictEqual([r2.run_type, r2.summary.would_write], ['SCHEDULED_CHECK', 3]);
+  assert.ok(!chk.ops.some((o) => o[0] === 'set'));
+  const db = schedDb(gaBaseline());
+  const before = JSON.stringify(db.store[`${GRANTS}/CA-AB`]);
+  const docs = { 'CA-AB': new Error('Timeout: https://open.alberta.ca/x (transient failure, gave up after 3 attempts)'), 'CA-BC': mkPayeeDoc('CA-BC', { fyIn: NEXT_FY['CA-BC'], scale: 0.25 }), 'CA-NB': mkPayeeDoc('CA-NB', { fyIn: NEXT_FY['CA-NB'], scale: 1.1 }) };
+  const r3 = await GW.runGrantsScheduled(payeeTargets(docs), { reportDir: tmpReports(), getDb: () => db, verifyProject: async () => 'x', now: NOW_NEXT, env: ENV_G });
+  const exit = process.exitCode; process.exitCode = 0;
+  const by = Object.fromEntries(r3.datasets.map((d) => [d.jurisdiction_id, d]));
+  assert.strictEqual(exit, 1);
+  assert.match(by['CA-AB'].error, /gave up after 3 attempts/);
+  assert.match(by['CA-BC'].error, /looks incomplete or wrong/);
+  assert.strictEqual(by['CA-NB'].status, 'WRITTEN');
+  assert.strictEqual(JSON.stringify(db.store[`${GRANTS}/CA-AB`]), before, 'the last good Alberta snapshot is untouched');
+  assert.ok(!db.ops.some((o) => o[0] === 'set' && /CA-(AB|BC)$/.test(o[1])));
+}));
+
+test('additional grants: arguments of the entry script', () => {
+  const a = GADD.parseArgs(['--report-dir=out', '--dry-run', '--only=ca-ab,CA-NB']);
+  assert.deepStrictEqual([a.dryRun, a.reportDir, [...a.only]], [true, 'out', ['CA-AB', 'CA-NB']]);
+  assert.throws(() => GADD.parseArgs([]), /--report-dir/);
+  assert.throws(() => GADD.parseArgs(['--report-dir=out', '--only=CA-NS']), /unknown dataset/);
+  assert.throws(() => GADD.parseArgs(['--report-dir=out', '--force']), /Nothing was run/);
+});
+
+test('additional grants (static): own variable gate, NS/QC workflow untouched, credentials in secrets, artifacts, no commits', () => {
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'grants-additional-update.yml'), 'utf8');
+  const code = wf.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.match(code, /schedule:\s*\n\s*- cron: '0 15 10,11 \* \*'/);
+  assert.match(code, /workflow_dispatch:/);
+  assert.match(code, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(code, /vars\.ADDITIONAL_GRANTS_AUTO_UPDATE_ENABLED == 'true'/);
+  assert.ok(!/vars\.GRANTS_AUTO_UPDATE_ENABLED|UNEMPLOYMENT_AUTO_UPDATE_ENABLED/.test(code), 'its gate is independent of the NS/QC and unemployment gates');
+  assert.match(code, /group: grants-additional-update/);
+  assert.match(code, /environment: unemployment-updates/);
+  assert.match(code, /secrets\.FIREBASE_SERVICE_ACCOUNT_JSON/);
+  assert.ok(!/private_key|BEGIN PRIVATE KEY/.test(wf));
+  assert.ok(!/echo[^\n]*\$\{?FIREBASE_SERVICE_ACCOUNT_JSON|cat[^\n]*firebase-sa/.test(code));
+  assert.match(code, /node engine\/canada-grants-additional-update\.cjs --report-dir=/);
+  assert.match(code, /grep -Eq '\^CA-\(AB\|BC\|NB\)\(,CA-\(AB\|BC\|NB\)\)\*\$'/);
+  assert.match(code, /actions\/upload-artifact@[0-9a-f]{40}/);
+  assert.match(code, /permissions:\s*\n\s*contents: read/);
+  assert.ok(!/git (commit|push)|contents: write/.test(code));
+  const beforeSteps = code.slice(0, code.indexOf('    steps:'));
+  assert.ok(beforeSteps.length > 200 && !/\$\{\{[^}]*\b(runner|steps|env)\./.test(beforeSteps));
+  assert.match(code, /echo "REPORT_DIR=\$RUNNER_TEMP\/grants-additional-run" >> "\$GITHUB_ENV"/);
+  for (const m of code.matchAll(/uses: ([^\s]+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, m[1]);
+  const ns = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'grants-update.yml'), 'utf8');
+  assert.match(ns, /vars\.GRANTS_AUTO_UPDATE_ENABLED == 'true'/);
+  assert.ok(!/ADDITIONAL_GRANTS_AUTO_UPDATE_ENABLED|canada-grants-additional-update/.test(ns), 'the NS/QC workflow is unchanged and does not run the additional datasets');
+  assert.deepStrictEqual(GSCHED.TARGETS.map((t) => t.jurisdictionId), ['CA-NS', 'CA-QC'], 'the NS/QC entry still runs only NS and QC');
+});
+
+// ─── Raw-field cleanup
+
+const DEL = { __delete__: true };
+function cleanupDb(store) {
+  const ops = []; let ut = 1;
+  const times = {};
+  const db = {
+    ops, store,
+    collection: (name) => ({
+      doc: (id) => {
+        const p = `${name}/${id}`;
+        return {
+          get: async () => { ops.push(['get', p]); return { exists: p in store, data: () => (p in store ? JSON.parse(JSON.stringify(store[p])) : undefined), updateTime: `T${times[p] || 0}` }; },
+          update: async (data, pre) => {
+            ops.push(['update', p, Object.keys(data).sort(), pre]);
+            if (pre && pre.lastUpdateTime !== `T${times[p] || 0}`) throw new Error('precondition failed');
+            for (const [k, v] of Object.entries(data)) { if (v === DEL) delete store[p][k]; else store[p][k] = v; }
+            ut += 1; times[p] = ut;
+          },
+          set: async () => { ops.push(['FORBIDDEN set', p]); throw new Error('set is forbidden'); },
+          delete: async () => { ops.push(['FORBIDDEN delete', p]); throw new Error('delete is forbidden'); },
+        };
+      },
+    }),
+    terminate: async () => {},
+  };
+  return db;
+}
+const cleanupStore = () => Object.fromEntries(['CA-AB', 'CA-BC', 'CA-NB'].map((id) => [`${GRANTS}/${id}`, { ...mkPayeeDoc(id), verification_status: `V-${id}`, cv_data_id: `C-${id}`, fetched_at: 'F', raw_first_rows: [{ Recipient: 'SENTINEL PERSON NAME', Amount: '-7000' }], all_headers: ['Ministry', 'Recipient'], ...(id === 'CA-BC' ? {} : { warnings: ['a note'] }) }]));
+const cleanOpts = (db, extra = {}) => ({ getDb: () => db, verifyProject: async () => 'civic-voice-5ea94', deleteField: () => DEL, now: NOW_G, ...extra });
+
+test('raw-field cleanup: only the three raw/debug fields can be removed, and none of the displayed or verification fields is on the list', () => {
+  assert.deepStrictEqual(CLEAN.DELETE_FIELDS, ['raw_first_rows', 'all_headers', 'warnings']);
+  assert.deepStrictEqual(CLEAN.TARGET_IDS, ['CA-AB', 'CA-BC', 'CA-NB']);
+  for (const f of ['records', 'recipientName', 'source_url', 'resource_url', 'data_source', 'licence_note', 'reporting_period', 'fiscal_year', 'modal_label', 'verification_status', 'cv_data_id', 'fetched_at']) assert.ok(!CLEAN.DELETE_FIELDS.includes(f), f);
+  assert.ok(CLEAN.PROTECTED_FIELDS.includes('verification_status') && CLEAN.PROTECTED_FIELDS.includes('records'));
+  assert.deepStrictEqual([...CLEAN.parseArgs(['--only=ca-bc']).only], ['CA-BC']);
+  assert.throws(() => CLEAN.parseArgs(['--only=CA-NS']), /unsupported document/);
+  assert.throws(() => CLEAN.parseArgs(['--force']), /Nothing was run/);
+  const src = fs.readFileSync(path.join(__dirname, 'canada-grants-raw-field-cleanup.cjs'), 'utf8');
+  const code = src.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
+  assert.ok(!/\.set\(|\.delete\(\)\s*;?\s*$|\.add\(|\.where\(|\.batch\(|recursiveDelete/.test(code.replace(/FieldValue\.delete\(\)/g, '')), 'field deletion through update() only; never set() or a document delete');
+  assert.ok(/lastUpdateTime/.test(code) && /FieldValue\.delete\(\)/.test(code));
+});
+
+test('raw-field cleanup: the dry run reports field names, counts and sizes only and writes nothing', quiet(async () => {
+  const db = cleanupDb(cleanupStore());
+  const lines = []; const log = console.log;
+  console.log = (...a) => { lines.push(a.join(' ')); };
+  let report; try { report = await CLEAN.runCleanup(cleanOpts(db, { dryRun: true })); } finally { console.log = log; }
+  assert.ok(!db.ops.some((o) => o[0] !== 'get'), 'only reads');
+  assert.deepStrictEqual(report.results.map((r) => r.status), ['DRY_RUN', 'DRY_RUN', 'DRY_RUN']);
+  const text = `${lines.join('\n')}\n${JSON.stringify(report)}`;
+  assert.ok(!text.includes('SENTINEL PERSON NAME') && !text.includes('a note'), 'removed contents are never printed or reported');
+  const ab = report.results[0].plan;
+  assert.deepStrictEqual(ab.fields_to_remove.map((f) => f.field), ['raw_first_rows', 'all_headers', 'warnings']);
+  assert.deepStrictEqual(report.results[1].plan.fields_to_remove.map((f) => f.field), ['raw_first_rows', 'all_headers'], 'BC has no warnings field');
+  assert.deepStrictEqual(ab.protected_missing, []);
+}));
+
+test('raw-field cleanup: one field-deletion update per document with a precondition; everything else is verified unchanged by read-back', quiet(async () => {
+  const store = cleanupStore();
+  const before = JSON.parse(JSON.stringify(store));
+  const db = cleanupDb(store);
+  const report = await CLEAN.runCleanup(cleanOpts(db));
+  assert.deepStrictEqual(report.results.map((r) => r.status), ['CLEANED', 'CLEANED', 'CLEANED']);
+  const updates = db.ops.filter((o) => o[0] === 'update');
+  assert.strictEqual(updates.length, 3, 'one update per document');
+  assert.deepStrictEqual(updates[0][2], ['all_headers', 'raw_first_rows', 'warnings']);
+  assert.deepStrictEqual(updates[1][2], ['all_headers', 'raw_first_rows']);
+  assert.ok(updates.every((o) => o[3] && o[3].lastUpdateTime), 'each update carries a lastUpdateTime precondition');
+  assert.ok(!db.ops.some((o) => /FORBIDDEN/.test(o[0])));
+  for (const id of CLEAN.TARGET_IDS) {
+    const p = `${GRANTS}/${id}`;
+    const exp = { ...before[p] }; delete exp.raw_first_rows; delete exp.all_headers; delete exp.warnings;
+    assert.deepStrictEqual(store[p], exp, `${id}: exactly the three fields are gone, every other field is identical`);
+    assert.ok(report.results.find((r) => r.id === id).verified.other_fields_identical);
+  }
+}));
+
+test('raw-field cleanup: a changed document, a read-back mismatch, a missing document and a wrong project are all refused', quiet(async () => {
+  // a mismatch: the update also alters a displayed field -> reported as FAILED
+  const store = cleanupStore();
+  const db = cleanupDb(store);
+  const orig = db.collection('subnational_grants').doc('CA-AB').update;
+  const wrapped = db.collection;
+  db.collection = (name) => ({ doc: (id) => { const d = wrapped(name).doc(id); return id === 'CA-AB' ? { ...d, update: async (data, pre) => { await d.update(data, pre); store[`${GRANTS}/CA-AB`].fiscal_year = 'TAMPERED'; } } : d; } });
+  const rep = await CLEAN.runCleanup(cleanOpts(db, { only: new Set(['CA-AB']) }));
+  process.exitCode = 0;
+  assert.strictEqual(rep.results[0].status, 'FAILED');
+  assert.match(rep.results[0].error, /read-back does not match the plan/);
+  assert.ok(orig);
+  // a missing document and a wrong jurisdiction id
+  const s2 = cleanupStore(); delete s2[`${GRANTS}/CA-BC`]; s2[`${GRANTS}/CA-NB`].jurisdiction_id = 'CA-ON';
+  const db2 = cleanupDb(s2);
+  const r2 = await CLEAN.runCleanup(cleanOpts(db2));
+  process.exitCode = 0;
+  assert.deepStrictEqual(r2.results.map((r) => r.status), ['CLEANED', 'FAILED', 'FAILED']);
+  assert.match(r2.results[1].error, /does not exist/);
+  assert.match(r2.results[2].error, /declares jurisdiction/);
+  assert.ok(!db2.ops.some((o) => o[0] === 'update' && /CA-(BC|NB)$/.test(o[1])));
+  // a wrong Firebase project stops before any read
+  const db3 = cleanupDb(cleanupStore());
+  await assert.rejects(() => CLEAN.runCleanup(cleanOpts(db3, { verifyProject: async () => { throw new Error('wrong project'); } })), /wrong project/);
+  assert.strictEqual(db3.ops.length, 0);
+  // nothing to remove once cleaned
+  const s4 = cleanupStore(); for (const k of Object.keys(s4)) { delete s4[k].raw_first_rows; delete s4[k].all_headers; delete s4[k].warnings; }
+  const db4 = cleanupDb(s4);
+  const r4 = await CLEAN.runCleanup(cleanOpts(db4));
+  assert.deepStrictEqual(r4.results.map((r) => r.status), ['NOTHING_TO_REMOVE', 'NOTHING_TO_REMOVE', 'NOTHING_TO_REMOVE']);
+  assert.ok(!db4.ops.some((o) => o[0] === 'update'));
+}));
 
 runQueue().then(() => {
   console.log(`\n${passed} passed, ${failed} failed (zero Firestore, zero network)`);
