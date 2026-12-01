@@ -53,10 +53,10 @@ const PERSONAL_PATTERNS = [
  */
 function prepareStoredDoc(built, t) {
   if (!hasGrantsPayload(built)) throw new Error('No grants payload (records array empty): refusing to write');
-  if (built.modal_label !== t.label || built.ui_modal_title !== t.label) {
+  if (built.modal_label !== t.label || (t.level && built.ui_modal_title !== t.label)) { // AB, BC and NB carry modal_label only
     throw new Error(`Refusing to write: the document label is "${built.modal_label}", expected the approved label "${t.label}".`);
   }
-  if (built.ui_data_level !== t.level) {
+  if (t.level && built.ui_data_level !== t.level) {
     throw new Error(`Refusing to write: ui_data_level is "${built.ui_data_level}", expected "${t.level}".`);
   }
   const doc = { ...built };
@@ -67,7 +67,7 @@ function prepareStoredDoc(built, t) {
   }
   assertTarget({ collection: COLLECTION, jurisdictionId: t.jurisdictionId, doc });
 
-  const allowed = new Set(RECORD_KEYS);
+  const allowed = new Set([...RECORD_KEYS, ...(t.extraRecordKeys || [])]);
   doc.records.forEach((r, i) => {
     const extra = Object.keys(r).filter((k) => !allowed.has(k));
     if (extra.length) throw new Error(`Refusing to write: record ${i} has unapproved field(s): ${extra.join(', ')}`);
@@ -75,7 +75,7 @@ function prepareStoredDoc(built, t) {
       const v = r[k];
       if (typeof v !== 'string') continue;
       for (const [re, what] of PERSONAL_PATTERNS) {
-        if (re.test(v)) throw new Error(`Refusing to write: record ${i} field "${k}" looks like a ${what}: "${v.slice(0, 40)}"`);
+        if (re.test(v)) throw new Error(`Refusing to write: record ${i} field "${k}" looks like a ${what}`); // the value itself is never quoted (it would end up in logs and artifacts)
       }
     }
   });
@@ -185,7 +185,8 @@ async function runGrantsScheduledOne(db, t, startedAt, { dryRun = false, now = n
     jurisdiction_id: t.jurisdictionId,
     dataset_id: t.datasetId,
     modal_label: t.label,
-    ui_data_level: t.level,
+    ui_data_level: t.level || null,
+    level_label: rule.levelLabel || null,
     firestore_path: `${COLLECTION}/${t.jurisdictionId}`,
     write_mode: 'merge (data fields and data_refresh; verification metadata untouched)',
     status: null,
@@ -206,7 +207,7 @@ async function runGrantsScheduledOne(db, t, startedAt, { dryRun = false, now = n
     const stored = prepareStoredDoc(await t.build(), { ...t, verificationId: null });
     result.fiscal_year = stored.fiscal_year;
     result.records_stored = stored.records.length;
-    result.total_in_source = stored.total_in_source;
+    result.total_in_source = rule.countField ? stored[rule.countField] : stored.total_in_source;
 
     const v = G.validateGrantsDoc(rule, stored, { now });
     result.validation = v;
@@ -229,7 +230,7 @@ async function runGrantsScheduledOne(db, t, startedAt, { dryRun = false, now = n
 
     const payload = {
       ...G.grantsFieldsToStore(stored),
-      data_refresh: G.buildGrantsDataRefresh({ decision: cmp.decision, previous: cmp.previous, doc: stored, changedFields: cmp.changedFields, refreshedAt: startedAt, env }),
+      data_refresh: G.buildGrantsDataRefresh({ decision: cmp.decision, previous: cmp.previous, doc: stored, changedFields: cmp.changedFields, refreshedAt: startedAt, countField: rule.countField, env }),
     };
     assertTarget({ collection: COLLECTION, jurisdictionId: t.jurisdictionId, doc: payload });
     result.fields_written = Object.keys(payload);
@@ -253,10 +254,10 @@ async function runGrantsScheduledOne(db, t, startedAt, { dryRun = false, now = n
  * @param {object[]} targets target definitions (see runGrantsWrite)
  * @param {{ dryRun?: boolean, reportDir: string, getDb?: Function, verifyProject?: Function, now?: Date, env?: object }} opts
  */
-async function runGrantsScheduled(targets, { dryRun = false, reportDir, getDb = tryGetFirestore, verifyProject = verifyFirestoreProject, now = new Date(), env = process.env } = {}) {
+async function runGrantsScheduled(targets, { dryRun = false, reportDir, getDb = tryGetFirestore, verifyProject = verifyFirestoreProject, now = new Date(), env = process.env, logTag = '[canada-grants-scheduled-update]' } = {}) {
   if (!reportDir) throw new Error('a report directory is required for a scheduled run');
   const startedAt = now.toISOString();
-  const tag = '[canada-grants-scheduled-update]';
+  const tag = logTag;
   console.log(`${tag} ============================================`);
   console.log(dryRun ? `${tag} SCHEDULED CHECK: validate and compare only, no Firestore writes` : `${tag} SCHEDULED UPDATE: newer or revised data will be merge-written`);
   console.log(`${tag} Datasets in this run: ${targets.map((t) => t.jurisdictionId).join(', ')}`);

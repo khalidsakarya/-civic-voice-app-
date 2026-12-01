@@ -1,19 +1,45 @@
 /**
- * Pure checks for the scheduled grants / transfers refresh (engine/canada-grants-scheduled-update.cjs).
+ * Pure checks for the scheduled grants / transfers refreshes
+ *   engine/canada-grants-scheduled-update.cjs   CA-NS, CA-QC  (ui-labelled datasets)
+ *   engine/canada-grants-additional-update.cjs  CA-AB, CA-BC, CA-NB  (payee-level datasets labelled via modal_label)
  * No database, network or file access: plain objects in, plain objects out.
  *
- * Two datasets, two meanings, never mixed:
+ * Each dataset keeps its own meaning, and a document that does not match its own rule is refused:
  *   CA-NS  "Agriculture Funding"  named recipients, Department of Agriculture only
  *   CA-QC  "Government Transfer Spending by Program"  program / category level, NEVER named recipients
- * The rules below pin each dataset's label, data level, source host, licence and wording, and a document that does not
- * match its own rule is refused.
+ *   CA-AB  "Grants"  Alberta grant payments disclosure, aggregated by recipient + program
+ *   CA-BC  "Public Payments"  BC Public Accounts payees receiving $25,000 or more (supplier payments)
+ *   CA-NB  "Public Payments"  NB combined supplier and grant payments
+ * The AB, BC and NB rules also pin the official source (host, dataset identity, file name) and cross-check the fiscal
+ * year against it, so a search that lands on a different dataset or year is refused rather than written.
  */
 
 'use strict';
 
+const fyStart = (fy) => {
+  const m = /^(\d{4})-(\d{4})$/.exec(String(fy || ''));
+  return m && Number(m[2]) === Number(m[1]) + 1 ? Number(m[1]) : null;
+};
+/** Alberta: "2025 - 2026" -> 2025 */
+const fyStartSpaced = (fy) => {
+  const m = /^(\d{4}) - (\d{4})$/.exec(String(fy || ''));
+  return m && Number(m[2]) === Number(m[1]) + 1 ? Number(m[1]) : null;
+};
+/** BC: "FYE 2026 - Suppliers to BC Government" -> 2026 (the year the fiscal year ENDS) */
+const fyEndBc = (fy) => {
+  const m = /^FYE (\d{4}) - Suppliers to BC Government$/.exec(String(fy || ''));
+  return m ? Number(m[1]) : null;
+};
+/** NB: "2025" -> 2025 (calendar-year dataset) */
+const fyYear = (fy) => (/^\d{4}$/.test(String(fy || '')) ? Number(fy) : null);
+
+const hostOf = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' ? x.hostname : null; } catch (_) { return null; } };
+const sameJson = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+
 const RULES = {
   'CA-NS': {
     jurisdictionId: 'CA-NS',
+    ui: true,
     label: 'Agriculture Funding',
     level: 'named_recipients',
     recipientColumn: 'Recipient',
@@ -37,6 +63,7 @@ const RULES = {
   },
   'CA-QC': {
     jurisdictionId: 'CA-QC',
+    ui: true,
     label: 'Government Transfer Spending by Program',
     level: 'program_category',
     recipientColumn: 'Program',
@@ -58,18 +85,120 @@ const RULES = {
     maxExcludedShare: 1,
     dataKeys: ['fiscal_year', 'records', 'records_stored', 'total_in_source', 'total_raw_top100', 'total_raw_actual_transfers', 'total_raw_budget_transfers', 'actual_result_rows', 'budget_rows'],
   },
+  'CA-AB': {
+    jurisdictionId: 'CA-AB',
+    ui: false,
+    levelLabel: 'payee-level',
+    label: 'Grants',
+    typeLabel: 'Grant',
+    dept: null,
+    purposePrefix: null,
+    host: /(^|\.)open\.alberta\.ca$/,
+    licence: /Open Government Licence - Alberta/,
+    fyParse: fyStartSpaced,
+    fyMax: (now) => now.getUTCFullYear(),
+    dateIsFiscalYear: false,
+    // strict official-source identification: the Alberta grant-disclosure package and its tbf-grants-disclosure CSV
+    sourceId: (doc) => {
+      const errs = [];
+      if (doc.source_url !== 'https://open.alberta.ca/publications/grant-disclosure') errs.push('source_url is not the Alberta Grant Payments Disclosure page');
+      const m = /^https:\/\/open\.alberta\.ca\/dataset\/faef5592-9ea0-4b60-92db-79a8a9673fe5\/resource\/[0-9a-f-]{36}\/download\/tbf-grants-disclosure-(\d{4})-(\d{2})\.csv$/.exec(String(doc.resource_url || ''));
+      if (!m) errs.push('resource_url is not a tbf-grants-disclosure CSV of the Alberta grant-disclosure package (faef5592-...)');
+      else {
+        const y = fyStartSpaced(doc.fiscal_year);
+        if (y == null || Number(m[1]) !== y || Number(m[2]) !== (y + 1) % 100) errs.push(`the file name's fiscal year ${m[1]}-${m[2]} does not match fiscal_year "${doc.fiscal_year}"`);
+      }
+      if (!/Grant payments disclosure/i.test(String(doc.data_source || ''))) errs.push('data_source does not name the Grant payments disclosure');
+      return errs;
+    },
+    minRecords: 50,
+    maxRecords: 100,
+    countField: 'aggregated_group_count',
+    minCount: 10000,
+    totalField: 'total_raw_top100',
+    totalBounds: [1e9, 2e11],
+    sameFyBand: [0.8, 1.25],
+    newFyBand: [0.4, 2.5],
+    newFyWarnBand: [0.7, 1.4],
+    dataKeys: ['fiscal_year', 'records', 'records_stored', 'aggregated_group_count', 'raw_row_count', 'total_rows_in_source', 'blank_recipient_rows_excluded', 'total_raw_top100'],
+  },
+  'CA-BC': {
+    jurisdictionId: 'CA-BC',
+    ui: false,
+    levelLabel: 'payee-level',
+    label: 'Public Payments',
+    typeLabel: 'Grant',
+    dept: 'Government of British Columbia',
+    purposePrefix: null,
+    host: /^catalogue\.data\.gov\.bc\.ca$/,
+    licence: /Open Government Licence - British Columbia/,
+    fyParse: fyEndBc,
+    fyMax: (now) => now.getUTCFullYear(),
+    dateIsFiscalYear: false,
+    sourceId: (doc) => {
+      const errs = [];
+      if (doc.source_url !== 'https://catalogue.data.gov.bc.ca/dataset/crf-detailed-schedules-of-payments-other-supplier-payments') errs.push('source_url is not the BC "CRF Detailed Schedules of Payments - Other Supplier Payments" dataset');
+      const m = /^https:\/\/catalogue\.data\.gov\.bc\.ca\/dataset\/f6bad1d5-d1dc-4fdd-a076-650f55cc3fbc\/resource\/[0-9a-f-]{36}\/download\/fye(\d{2})-other-suppliers\.csv$/.exec(String(doc.resource_url || ''));
+      if (!m) errs.push('resource_url is not an fyeNN-other-suppliers CSV of the BC dataset (f6bad1d5-...)');
+      else {
+        const y = fyEndBc(doc.fiscal_year);
+        if (y == null || Number(m[1]) !== y % 100) errs.push(`the file name's fiscal year fye${m[1]} does not match fiscal_year "${doc.fiscal_year}"`);
+      }
+      if (!/CRF Detailed Schedules of Payments - Other Supplier Payments/.test(String(doc.data_source || ''))) errs.push('data_source does not name the CRF Detailed Schedules of Payments');
+      return errs;
+    },
+    minRecords: 50,
+    maxRecords: 100,
+    countField: 'total_after_filter',
+    minCount: 1000,
+    totalField: 'total_raw_top100',
+    totalBounds: [1e9, 1e11],
+    sameFyBand: [0.8, 1.25],
+    newFyBand: [0.5, 2],
+    newFyWarnBand: [0.7, 1.4],
+    dataKeys: ['fiscal_year', 'records', 'records_stored', 'total_after_filter', 'total_before_aggregate_filter', 'aggregate_rows_excluded_count', 'total_raw_top100'],
+  },
+  'CA-NB': {
+    jurisdictionId: 'CA-NB',
+    ui: false,
+    levelLabel: 'payee-level',
+    label: 'Public Payments',
+    typeLabel: 'Grant',
+    dept: 'Government of New Brunswick',
+    purposePrefix: null,
+    host: /^gnb\.socrata\.com$/,
+    licence: /New Brunswick Open Government Licence/,
+    fyParse: fyYear,
+    fyMax: (now) => now.getUTCFullYear(),
+    dateIsFiscalYear: true,
+    sourceId: (doc) => {
+      const errs = [];
+      const d = /^https:\/\/gnb\.socrata\.com\/d\/([a-z0-9]{4}-[a-z0-9]{4})$/.exec(String(doc.source_url || ''));
+      const r = /^https:\/\/gnb\.socrata\.com\/resource\/([a-z0-9]{4}-[a-z0-9]{4})\.csv$/.exec(String(doc.resource_url || ''));
+      if (!d) errs.push('source_url is not a gnb.socrata.com dataset page');
+      if (!r) errs.push('resource_url is not a gnb.socrata.com CSV resource');
+      if (d && r && d[1] !== r[1]) errs.push('source_url and resource_url name different datasets');
+      if (!String(doc.data_source || '').includes(`${doc.fiscal_year} - Combined Supplier and Grant Payments`)) errs.push(`data_source is not the "${doc.fiscal_year} - Combined Supplier and Grant Payments" dataset`);
+      return errs;
+    },
+    minRecords: 50,
+    maxRecords: 100,
+    countField: 'total_after_filter',
+    minCount: 1000,
+    totalField: 'total_raw_top100',
+    totalBounds: [1e9, 5e10],
+    sameFyBand: [0.8, 1.25],
+    newFyBand: [0.4, 2.5],
+    newFyWarnBand: [0.7, 1.4],
+    dataKeys: ['fiscal_year', 'records', 'records_stored', 'total_after_filter', 'total_rows_in_source', 'blank_recipient_rows_excluded', 'total_raw_top100'],
+  },
 };
 
-const fyStart = (fy) => {
-  const m = /^(\d{4})-(\d{4})$/.exec(String(fy || ''));
-  return m && Number(m[2]) === Number(m[1]) + 1 ? Number(m[1]) : null;
-};
-const hostOf = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' ? x.hostname : null; } catch (_) { return null; } };
-const sameJson = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+const fyOf = (rule) => rule.fyParse || fyStart;
 
 /**
  * Structural, label, source and amount validation of a freshly built (and already stripped) document.
- * `errors` block the write; `warnings` are only reported.
+ * `errors` block the write; `warnings` are only reported. Messages never quote record contents.
  * @param {object} rule one entry of RULES
  */
 function validateGrantsDoc(rule, doc, { now = new Date() } = {}) {
@@ -79,30 +208,40 @@ function validateGrantsDoc(rule, doc, { now = new Date() } = {}) {
   if (!doc || typeof doc !== 'object') return { errors: ['the builder returned no document'], warnings };
 
   if (doc.jurisdiction_id !== rule.jurisdictionId) errors.push(`document declares jurisdiction "${doc.jurisdiction_id}", expected "${rule.jurisdictionId}"`);
-  if (doc.modal_label !== rule.label || doc.ui_modal_title !== rule.label) errors.push(`label is "${doc.modal_label}", expected "${rule.label}"`);
-  if (doc.ui_data_level !== rule.level) errors.push(`ui_data_level is "${doc.ui_data_level}", expected "${rule.level}"`);
-  if (doc.ui_recipient_column !== rule.recipientColumn) errors.push(`ui_recipient_column is "${doc.ui_recipient_column}", expected "${rule.recipientColumn}"`);
-  if ((doc.ui_tile_label || null) !== rule.tileLabel) errors.push(`ui_tile_label is "${doc.ui_tile_label || ''}", expected "${rule.tileLabel || ''}"`);
-  const note = String(doc.ui_scope_note || '');
-  for (const re of rule.scope) if (!re.test(note)) errors.push(`ui_scope_note does not contain the required wording ${re}`);
+  if (rule.ui) {
+    if (doc.modal_label !== rule.label || doc.ui_modal_title !== rule.label) errors.push(`label is "${doc.modal_label}", expected "${rule.label}"`);
+    if (doc.ui_data_level !== rule.level) errors.push(`ui_data_level is "${doc.ui_data_level}", expected "${rule.level}"`);
+    if (doc.ui_recipient_column !== rule.recipientColumn) errors.push(`ui_recipient_column is "${doc.ui_recipient_column}", expected "${rule.recipientColumn}"`);
+    if ((doc.ui_tile_label || null) !== rule.tileLabel) errors.push(`ui_tile_label is "${doc.ui_tile_label || ''}", expected "${rule.tileLabel || ''}"`);
+    const note = String(doc.ui_scope_note || '');
+    for (const re of rule.scope) if (!re.test(note)) errors.push(`ui_scope_note does not contain the required wording ${re}`);
+  } else if (doc.modal_label !== rule.label) {
+    errors.push(`label is "${doc.modal_label}", expected "${rule.label}"`);
+  }
 
-  const start = fyStart(doc.fiscal_year);
-  if (start == null) errors.push(`fiscal_year "${doc.fiscal_year}" is not of the form YYYY-YYYY with consecutive years`);
-  else if (start > now.getUTCFullYear()) errors.push(`fiscal_year ${doc.fiscal_year} is in the future`);
+  const start = fyOf(rule)(doc.fiscal_year);
+  if (start == null) errors.push(`fiscal_year "${doc.fiscal_year}" is not in the expected form`);
+  else if (start > (rule.fyMax ? rule.fyMax(now) : now.getUTCFullYear())) errors.push(`fiscal_year ${doc.fiscal_year} is in the future`);
   if (start != null && !String(doc.reporting_period || '').includes(doc.fiscal_year)) errors.push('reporting_period does not state the fiscal year');
 
   for (const k of ['source_url', 'resource_url']) {
     const h = hostOf(doc[k]);
     if (!h || !rule.host.test(h)) errors.push(`${k} "${doc[k]}" is not an https URL on the expected official host`);
   }
+  if (rule.sourceId) errors.push(...rule.sourceId(doc));
   if (!rule.licence.test(String(doc.licence || ''))) errors.push(`licence "${doc.licence}" is not the expected licence`);
   if (!doc.licence_note || !doc.data_source) errors.push('licence_note or data_source is missing');
 
   const recs = Array.isArray(doc.records) ? doc.records : [];
   if (doc.records_stored !== recs.length) errors.push(`records_stored ${doc.records_stored} does not equal the ${recs.length} records`);
   if (recs.length < rule.minRecords || recs.length > rule.maxRecords) errors.push(`${recs.length} records, expected ${rule.minRecords} to ${rule.maxRecords}`);
-  if (!Number.isFinite(doc.total_in_source) || doc.total_in_source < recs.length || doc.total_in_source < rule.minTotalInSource) {
-    errors.push(`total_in_source ${doc.total_in_source} is below the minimum ${rule.minTotalInSource} or the stored count`);
+  if (rule.ui) {
+    if (!Number.isFinite(doc.total_in_source) || doc.total_in_source < recs.length || doc.total_in_source < rule.minTotalInSource) {
+      errors.push(`total_in_source ${doc.total_in_source} is below the minimum ${rule.minTotalInSource} or the stored count`);
+    }
+  } else {
+    const n = doc[rule.countField];
+    if (!Number.isFinite(n) || n < recs.length || n < rule.minCount) errors.push(`${rule.countField} ${n} is below the minimum ${rule.minCount} or the stored count`);
   }
 
   const seen = new Set();
@@ -110,12 +249,12 @@ function validateGrantsDoc(rule, doc, { now = new Date() } = {}) {
   recs.forEach((r, i) => {
     const tag = `record ${i}`;
     if (typeof r.recipientName !== 'string' || !r.recipientName.trim() || r.recipientName.length > 250) errors.push(`${tag}: bad name`);
-    if (r.typeLabel !== rule.typeLabel) errors.push(`${tag}: type "${r.typeLabel}", expected "${rule.typeLabel}"`);
-    if (rule.dept ? r.dept !== rule.dept : !r.dept) errors.push(`${tag}: department "${r.dept}"`);
-    if (!Number.isFinite(r.rawAmount) || r.rawAmount <= 0) errors.push(`${tag}: amount "${r.rawAmount}" is not a positive number`);
+    if (r.typeLabel !== rule.typeLabel) errors.push(`${tag}: type is not "${rule.typeLabel}"`);
+    if (rule.dept ? r.dept !== rule.dept : !r.dept) errors.push(`${tag}: department is missing or not the expected one`);
+    if (!Number.isFinite(r.rawAmount) || r.rawAmount <= 0) errors.push(`${tag}: amount is not a positive number`);
     else sum += r.rawAmount;
     if (typeof r.fmtAmount !== 'string' || !r.fmtAmount) errors.push(`${tag}: missing formatted amount`);
-    if (r.date !== doc.fiscal_year) errors.push(`${tag}: date "${r.date}" is not the fiscal year`);
+    if ((rule.ui || rule.dateIsFiscalYear) && r.date !== doc.fiscal_year) errors.push(`${tag}: date is not the fiscal year`);
     if (!r.purpose || (rule.purposePrefix && !String(r.purpose).startsWith(rule.purposePrefix))) errors.push(`${tag}: purpose is not in the expected form`);
     const key = `${r.recipientName}|${r.dept}|${r.purpose}`;
     if (seen.has(key)) errors.push(`${tag}: duplicate entry`);
@@ -127,6 +266,7 @@ function validateGrantsDoc(rule, doc, { now = new Date() } = {}) {
   const total = doc[rule.totalField];
   if (!Number.isFinite(total) || total < rule.totalBounds[0] || total > rule.totalBounds[1]) errors.push(`${rule.totalField} ${total} is outside the plausible range ${rule.totalBounds.join(' to ')}`);
 
+  if (!rule.ui) return { errors, warnings };
   if (rule.level === 'named_recipients') {
     if (Number.isFinite(total) && total + 1 < doc.total_raw_top100) errors.push('the fiscal-year total is smaller than the top-100 total');
     const excluded = (doc.blank_recipient_rows_excluded || 0) + (doc.non_positive_rows_excluded || 0);
@@ -156,14 +296,16 @@ function compareGrantsWithExisting(rule, existing, doc) {
   const out = { decision: null, reason: null, changedFields: [], ratio: null, previous: null, warnings: [] };
   const refuse = (decision, reason) => Object.assign(out, { decision, reason });
   if (!existing) return refuse('refuse_no_baseline', 'the target document does not exist; the first write for a dataset is a manual, verified write');
-  if (existing.ui_data_level !== rule.level || existing.modal_label !== rule.label) {
-    return refuse('refuse_mismatch', `the stored document is labelled "${existing.modal_label}" / "${existing.ui_data_level}", expected "${rule.label}" / "${rule.level}"; refusing to mix the two datasets`);
+  if (existing.modal_label !== rule.label || (rule.ui && existing.ui_data_level !== rule.level)) {
+    return refuse('refuse_mismatch', `the stored document is labelled "${existing.modal_label}"${rule.ui ? ` / "${existing.ui_data_level}"` : ''}, expected "${rule.label}"${rule.ui ? ` / "${rule.level}"` : ''}; refusing to mix the two datasets`);
   }
-  const oldStart = fyStart(existing.fiscal_year);
-  const newStart = fyStart(doc.fiscal_year);
+  const parse = fyOf(rule);
+  const oldStart = parse(existing.fiscal_year);
+  const newStart = parse(doc.fiscal_year);
   const oldTotal = existing[rule.totalField];
   if (oldStart == null || !(oldTotal > 0)) return refuse('refuse_no_baseline', 'the stored document has no usable fiscal year or total to compare with');
-  out.previous = { fiscal_year: existing.fiscal_year, total: oldTotal, records_stored: existing.records_stored, total_in_source: existing.total_in_source };
+  const countField = rule.ui ? 'total_in_source' : rule.countField;
+  out.previous = { fiscal_year: existing.fiscal_year, total: oldTotal, records_stored: existing.records_stored, entries: existing[countField] };
   out.ratio = Math.round((doc[rule.totalField] / oldTotal) * 1000) / 1000;
 
   if (newStart < oldStart) return refuse('refuse_older', `the source's latest fiscal year ${doc.fiscal_year} is older than the stored ${existing.fiscal_year}; keeping the stored snapshot`);
@@ -179,8 +321,8 @@ function compareGrantsWithExisting(rule, existing, doc) {
   if (out.ratio < rule.sameFyBand[0] || out.ratio > rule.sameFyBand[1]) {
     return refuse('refuse_suspicious', `a revision of ${doc.fiscal_year} would change the total to ${out.ratio}x the stored value (allowed ${rule.sameFyBand.join(' to ')}x); the stored snapshot is kept`);
   }
-  if (Number.isFinite(existing.total_in_source) && doc.total_in_source < existing.total_in_source * 0.5) {
-    return refuse('refuse_incomplete', `the source now lists ${doc.total_in_source} entries, fewer than half of the stored ${existing.total_in_source}; it looks incomplete`);
+  if (Number.isFinite(existing[countField]) && doc[countField] < existing[countField] * 0.5) {
+    return refuse('refuse_incomplete', `the source now lists ${doc[countField]} entries, fewer than half of the stored ${existing[countField]}; it looks incomplete`);
   }
   if (Number.isFinite(existing.records_stored) && doc.records_stored < existing.records_stored * 0.5) {
     return refuse('refuse_incomplete', `${doc.records_stored} records, fewer than half of the stored ${existing.records_stored}`);
@@ -199,7 +341,7 @@ function grantsFieldsToStore(doc) {
 }
 
 /** Provenance for a scheduled write (no credentials, no user names). */
-function buildGrantsDataRefresh({ decision, previous, doc, changedFields, refreshedAt, env = process.env }) {
+function buildGrantsDataRefresh({ decision, previous, doc, changedFields, refreshedAt, countField, env = process.env }) {
   const event = env.GITHUB_EVENT_NAME;
   const out = {
     mode: event === 'schedule' ? 'scheduled' : event === 'workflow_dispatch' ? 'manual_dispatch' : 'script',
@@ -210,8 +352,9 @@ function buildGrantsDataRefresh({ decision, previous, doc, changedFields, refres
     source_url: doc.source_url,
     resource_url: doc.resource_url,
     records_stored: doc.records_stored,
-    total_in_source: doc.total_in_source,
   };
+  if (countField) out.entries_in_source = doc[countField];
+  else out.total_in_source = doc.total_in_source;
   if (changedFields && changedFields.length) out.changed_fields = changedFields;
   if (env.GITHUB_RUN_ID && env.GITHUB_REPOSITORY) {
     out.workflow_run_id = String(env.GITHUB_RUN_ID);
@@ -221,7 +364,7 @@ function buildGrantsDataRefresh({ decision, previous, doc, changedFields, refres
   return out;
 }
 
-/** Markdown for the GitHub Actions job summary and the downloadable report. */
+/** Markdown for the GitHub Actions job summary and the downloadable report (counts and labels only, no record contents). */
 function renderGrantsSummaryMarkdown(report) {
   const s = report.summary;
   const lines = [
@@ -237,10 +380,10 @@ function renderGrantsSummaryMarkdown(report) {
   for (const r of report.datasets) {
     const result = r.status === 'DRY_RUN' ? `would write (${r.decision})` : r.status === 'WRITTEN' ? `written (${r.decision})` : r.status === 'SKIPPED' ? 'unchanged' : 'FAILED';
     const notes = [r.error, ...(r.validation?.warnings || []), ...(r.warnings || [])].filter(Boolean).join('; ').replace(/\|/g, '/');
-    lines.push(`| ${r.jurisdiction_id} ${r.modal_label} | ${r.ui_data_level} | ${result} | ${r.fiscal_year || ''} | ${r.previous_fiscal_year || ''} | ${r.records_stored ?? ''} of ${r.total_in_source ?? ''} | ${notes} |`);
+    lines.push(`| ${r.jurisdiction_id} ${r.modal_label} | ${r.ui_data_level || r.level_label || ''} | ${result} | ${r.fiscal_year || ''} | ${r.previous_fiscal_year || ''} | ${r.records_stored ?? ''} of ${r.total_in_source ?? ''} | ${notes} |`);
   }
   if (s.failed) lines.push('', '**Failed datasets keep their last good Firestore snapshot.** See the run report artifact for details.');
   return `${lines.join('\n')}\n`;
 }
 
-module.exports = { RULES, fyStart, validateGrantsDoc, compareGrantsWithExisting, grantsFieldsToStore, buildGrantsDataRefresh, renderGrantsSummaryMarkdown };
+module.exports = { RULES, fyStart, fyStartSpaced, fyEndBc, fyYear, validateGrantsDoc, compareGrantsWithExisting, grantsFieldsToStore, buildGrantsDataRefresh, renderGrantsSummaryMarkdown };

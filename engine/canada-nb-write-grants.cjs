@@ -30,6 +30,7 @@ const path = require('path');
 const { tryGetFirestore, describeCredentialSource } = require('./firebase-admin-init.cjs');
 const caNb = require('./lib/subnational-transparency-ca-nb.cjs');
 const { mergeTransparencyDoc, hasGrantsPayload } = require('./lib/subnational-transparency-shared.cjs');
+const { decorateNbDoc } = require('./lib/grants-additional-targets.cjs');
 
 const REPORTS_DIR = path.join(__dirname, 'reports');
 const WRITE_AT = new Date().toISOString();
@@ -68,9 +69,8 @@ async function writeNbGrants(db) {
     }
 
     doc.verification_status = VERIFICATION_ID;
-    doc.licence_note = 'Government of New Brunswick Open Data Licence. Source: New Brunswick Combined Supplier and Grant Payments (gnb.socrata.com).';
+    decorateNbDoc(doc); // label, licence and filter wording: shared with the scheduled refresh (engine/lib/grants-additional-targets.cjs)
     doc.cv_data_id = 'CV-DATA-NB-003';
-    doc.modal_label = MODAL_LABEL;
     doc.fetched_at_write = WRITE_AT;
 
     console.log('[canada-nb-write-grants] CV-DATA-NB-003: writing to Firestore (merge)…');
