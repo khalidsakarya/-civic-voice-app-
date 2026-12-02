@@ -31,7 +31,8 @@
     "sync:subnational-leader-profiles": "node engine/sync-subnational-leader-profiles.cjs",
     "sync:subnational-leader-transparency": "node engine/sync-subnational-leader-transparency.cjs",
     "test": "react-scripts test",
-    "eject": "react-scripts eject"
+    "eject": "react-scripts eject",
+    "test:rules": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules.cjs\""
   },
   "eslintConfig": {
     "extends": [
@@ -52,6 +53,7 @@
     ]
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
     "@tailwindcss/postcss": "^4.1.18",
     "autoprefixer": "^10.4.24",
     "dotenv": "^17.3.1",

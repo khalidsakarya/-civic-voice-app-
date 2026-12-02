@@ -66,3 +66,31 @@ export function canVoteOnCanadianBill(billId, known) {
   if (!billId || SEEDED_CA_BILL_ID.test(String(billId))) return false;
   return Array.isArray(known) && known.some((b) => b && b.id === billId && isPublishableCanadianBill(b));
 }
+
+/**
+ * The Canadian bills query. It is constrained SERVER-SIDE to official LEGISinfo records, so legacy or seeded documents
+ * can never use up the result limit (the previous query was `country == 'CA'` with limit(30), which returned the ten
+ * seeded records first). Two equality filters need no composite index. The limit must stay above the number of bills in
+ * one parliamentary session (45-1 has 205) and is asserted by a test.
+ */
+export const CA_OFFICIAL_BILLS_FILTERS = [
+  ['country', '==', 'CA'],
+  ['officialSource', '==', OFFICIAL_CA_BILL_SOURCES[0]],
+];
+export const CA_OFFICIAL_BILLS_LIMIT = 500;
+
+/** Newest recorded activity first, then by bill number (C-2 before C-10). Pure. */
+export function sortCanadianBills(bills) {
+  const num = (b) => {
+    const m = /^([CS])-(\d+)$/.exec(String(b.billNumber || ''));
+    return m ? [m[1], Number(m[2])] : ['~', 0];
+  };
+  return [...bills].sort((a, b) => {
+    const da = String(a.latestStageDate || '');
+    const db = String(b.latestStageDate || '');
+    if (da !== db) return da < db ? 1 : -1;
+    const [pa, na] = num(a);
+    const [pb, nb] = num(b);
+    return pa === pb ? na - nb : pa < pb ? -1 : 1;
+  });
+}

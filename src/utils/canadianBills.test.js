@@ -5,6 +5,9 @@ import {
   canVoteOnCanadianBill,
   stripUnofficialBillFields,
   UNOFFICIAL_CA_BILL_FIELDS,
+  sortCanadianBills,
+  CA_OFFICIAL_BILLS_FILTERS,
+  CA_OFFICIAL_BILLS_LIMIT,
 } from './canadianBills';
 
 const SEEDED_IDS = ['c2', 'c3', 'c5', 'c7', 'c9', 'c11', 'c13', 'c15', 'c18', 'c21'].map((n) => `ca-bill-${n}-2025`);
@@ -57,5 +60,34 @@ describe('Canadian bill visibility', () => {
     expect(canVoteOnCanadianBill('45-1-c-2', [])).toBe(false);
     expect(canVoteOnCanadianBill('45-1-c-2', [{ id: '45-1-c-2' }])).toBe(false);
     expect(canVoteOnCanadianBill('45-1-c-2', [real])).toBe(true);
+  });
+});
+
+describe('official bills query', () => {
+  test('selects only official LEGISinfo records server-side, so legacy documents cannot crowd them out', () => {
+    expect(CA_OFFICIAL_BILLS_FILTERS).toEqual([['country', '==', 'CA'], ['officialSource', '==', 'legisinfo']]);
+  });
+
+  test('the limit exceeds a whole parliamentary session (45-1 has 205 bills) with room to grow', () => {
+    expect(CA_OFFICIAL_BILLS_LIMIT).toBeGreaterThanOrEqual(400);
+  });
+
+  test('legacy documents are dropped even if a query somehow returned them, and the official ones all survive', () => {
+    const official = Array.from({ length: 205 }, (_, i) => ({ id: `legisinfo-45-1-c-${i + 1}`, billNumber: `C-${i + 1}`, officialSource: 'legisinfo' }));
+    const legacy = [...SEEDED_IDS.map(seeded), { id: '13543613', jurisdiction: 'CA' }];
+    const out = filterPublishableCanadianBills([...legacy, ...official]);
+    expect(out).toHaveLength(205);
+  });
+
+  test('sorting: newest stage first, then C-2 before C-10, Commons before Senate on ties', () => {
+    const list = [
+      { id: 'a', billNumber: 'C-10', latestStageDate: '2025-06-03' },
+      { id: 'b', billNumber: 'C-2', latestStageDate: '2025-06-03' },
+      { id: 'c', billNumber: 'S-1', latestStageDate: '2025-06-03' },
+      { id: 'd', billNumber: 'C-5', latestStageDate: '2025-09-01' },
+      { id: 'e', billNumber: 'C-99', latestStageDate: null },
+    ];
+    expect(sortCanadianBills(list).map((b) => b.id)).toEqual(['d', 'b', 'a', 'c', 'e']);
+    expect(list.map((b) => b.id)).toEqual(['a', 'b', 'c', 'd', 'e']); // input untouched
   });
 });
