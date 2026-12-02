@@ -84,7 +84,7 @@ import { BarChart, Bar, AreaChart, Area, PieChart as RechartsPie, Pie, Cell, XAx
 import { HelmetProvider, Helmet } from 'react-helmet-async';
 import './App.css';
 import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
-import { filterPublishableCanadianBills, canVoteOnCanadianBill, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
+import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
 const CANADA_PROVINCE_TERRITORY_NAMES_REGION_GATE = [
@@ -5378,10 +5378,14 @@ function App() {
 
   const fetchBills = async () => {
     try {
-      const snap = await getDocs(query(collection(db, 'bills'), where('country', '==', 'CA'), limit(30)));
-      // Only bills that carry an official LEGISinfo marker are ever shown (the seeded ca-bill-* records are hidden,
-      // not deleted). See src/utils/canadianBills.js.
-      const data = filterPublishableCanadianBills(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      // The query itself selects only official LEGISinfo records, so legacy/seeded documents can never crowd them out of
+      // the limit; the filter below is a second, independent check. See src/utils/canadianBills.js.
+      const snap = await getDocs(query(
+        collection(db, 'bills'),
+        ...CA_OFFICIAL_BILLS_FILTERS.map(([field, op, value]) => where(field, op, value)),
+        limit(CA_OFFICIAL_BILLS_LIMIT),
+      ));
+      const data = sortCanadianBills(filterPublishableCanadianBills(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
       setBills(data);
     } catch (err) {
       console.error('Error fetching bills from Firestore:', err);
@@ -18940,18 +18944,23 @@ function App() {
 
   const mapFirestoreBillToCA = (fb) => ({
     id: fb.id || fb.sourceId,
-    billNumber: fb.sourceId?.split(':')[0] || fb.id,
+    billNumber: fb.billNumber || fb.sourceId?.split(':')[0] || fb.id,
     shortTitle: fb.title || 'Untitled Bill',
-    sponsor: null,
-    status: fb.status || 'In Committee',
-    summary: fb.plainLanguageSummary || fb.summary || '',
+    sponsor: fb.sponsor?.name || null,
+    sponsorTitle: fb.sponsor?.title || null,
+    status: fb.status || 'Status not available',
+    statusCategory: fb.statusCategory || null,
+    introducedDate: fb.introducedDate || null,
+    latestStageDate: fb.latestStageDate || null,
+    // Official LEGISinfo records carry no generated summary; nothing is invented here.
+    summary: fb.summary || '',
     supportVotes: 0,
     opposeVotes: 0,
     pros: fb.argumentsFor || [],
     cons: fb.argumentsAgainst || [],
     citizenImpactScore: fb.citizenImpactScore || null,
     predictedOutcome: fb.predictedOutcome || null,
-    url: fb.url || null,
+    url: fb.sourceUrl || fb.url || null,
   });
 
   const mapFirestoreBillToUS = (fb) => ({
@@ -31572,16 +31581,16 @@ function App() {
                 <p className="text-gray-600">Bills currently moving through Parliament — being debated, reviewed, or voted on</p>
                 <div className="flex flex-wrap gap-3 mt-4">
                   <div className="bg-white px-4 py-2 rounded-lg border-2 border-blue-200 shadow-sm">
-                    <p className="text-sm text-gray-600">Upcoming Bills</p>
-                    <p className="text-xl font-bold text-blue-600">{caBillSource.filter(b => b.status === 'In Committee' || b.status === 'Passed House' || b.status === 'Passed Senate').length}</p>
+                    <p className="text-sm text-gray-600">In Parliament</p>
+                    <p className="text-xl font-bold text-blue-600">{caBillSource.filter(b => b.statusCategory === 'in_progress').length}</p>
                   </div>
                   <div className="bg-white px-4 py-2 rounded-lg border-2 border-yellow-200 shadow-sm">
-                    <p className="text-sm text-gray-600">Proposed Bills</p>
-                    <p className="text-xl font-bold text-yellow-600">{caBillSource.filter(b => b.status === 'In Committee').length}</p>
+                    <p className="text-sm text-gray-600">Outside order of precedence</p>
+                    <p className="text-xl font-bold text-yellow-600">{caBillSource.filter(b => b.statusCategory === 'outside_order_of_precedence').length}</p>
                   </div>
                   <div className="bg-white px-4 py-2 rounded-lg border-2 border-green-200 shadow-sm">
-                    <p className="text-sm text-gray-600">Bills Voted (12mo)</p>
-                    <p className="text-xl font-bold text-green-600">{caBillSource.filter(b => b.status === 'Signed into Law' || b.status === 'Failed in Senate').length}</p>
+                    <p className="text-sm text-gray-600">Royal assent</p>
+                    <p className="text-xl font-bold text-green-600">{caBillSource.filter(b => b.statusCategory === 'royal_assent').length}</p>
                   </div>
                   {caLiveData && caFirestoreBills.length > 0 && (
                     <div className="bg-white px-4 py-2 rounded-lg border-2 border-green-300 shadow-sm">
@@ -31632,6 +31641,13 @@ function App() {
                             {bill.sponsor && <p className="text-sm sm:text-[13px] text-gray-500 font-bold sm:font-normal">Sponsor: <strong>{bill.sponsor}</strong></p>}
                             {bill.last_updated && liveBadge(bill.last_updated, 'Weekly', 'shrink-0')}
                           </div>
+                          {(bill.introducedDate || bill.url) && (
+                            <p className="text-xs text-gray-500 mt-2">
+                              {bill.introducedDate && <span>Introduced {bill.introducedDate}</span>}
+                              {bill.introducedDate && bill.url && <span> · </span>}
+                              {bill.url && <a href={bill.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-600 hover:underline">Official record on LEGISinfo ↗</a>}
+                            </p>
+                          )}
                         </div>
 
                         {/* Expanded details */}

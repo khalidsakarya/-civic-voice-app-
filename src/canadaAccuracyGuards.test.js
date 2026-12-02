@@ -21,6 +21,21 @@ describe('Canadian bills are filtered and cannot be voted on', () => {
     expect(body).not.toMatch(/setBills\(snap/);
   });
 
+  test('fetchBills uses the official-only query (server-side filter, large limit), not the old limit(30) query', () => {
+    const body = functionBody('fetchBills');
+    expect(body).toMatch(/CA_OFFICIAL_BILLS_FILTERS\.map/);
+    expect(body).toMatch(/limit\(CA_OFFICIAL_BILLS_LIMIT\)/);
+    expect(body).not.toMatch(/limit\(30\)/);
+  });
+
+  test('official bill fields (sponsor, status, source link) are mapped for display', () => {
+    const start = app.indexOf('const mapFirestoreBillToCA = ');
+    const body = app.slice(start, start + 1400);
+    expect(body).toMatch(/fb\.sponsor\?\.name/);
+    expect(body).toMatch(/fb\.sourceUrl \|\| fb\.url/);
+    expect(body).toMatch(/fb\.statusCategory/);
+  });
+
   test('voteBill refuses ids that are not publishable bills, before logging or writing anything', () => {
     const body = functionBody('voteBill');
     const guard = body.indexOf('canVoteOnCanadianBill(billId, bills)');

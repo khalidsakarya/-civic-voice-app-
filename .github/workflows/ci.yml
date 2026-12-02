@@ -60,6 +60,9 @@ jobs:
         run: node engine/test-leader-profile-content-safety.cjs
       - name: Subnational write safeguards
         run: node engine/test-subnational-write-safeguards.cjs
+      # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
+      - name: LEGISinfo pipeline
+        run: node engine/test-legisinfo.cjs
       # Private AI/provider credential safeguard: unit tests of the scanner, plus a scan of src/ and public/.
       # Firebase's intentionally public web API key is allowed; matched text is never printed.
       - name: Private credential safeguard (tests and source scan)
