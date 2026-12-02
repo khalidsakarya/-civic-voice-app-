@@ -64,8 +64,10 @@ test('a broken proposal that blocks the whole bills list or vote_counts is detec
   assert.strictEqual(byName(res)['vote_counts list (app start-up read) still works'], false);
 });
 test('live-ruleset comparison: baseline must match in pre; proposal must match in post (banner lines ignored)', async () => {
-  const baseline = fs.readFileSync(R.BASELINE, 'utf8');
-  const proposed = fs.readFileSync(R.PROPOSED, 'utf8');
+  // Normalise first: on a Windows checkout (autocrlf) these files already contain CRLF.
+  const lf = (t) => t.split('\r\n').join('\n');
+  const baseline = lf(fs.readFileSync(R.BASELINE, 'utf8'));
+  const proposed = lf(fs.readFileSync(R.PROPOSED, 'utf8'));
   const pre = await R.probe({ phase: 'pre', fetchImpl: fakeFirestore('baseline'), liveRules: { live: baseline.split('\n').join('\r\n'), name: 'abc' } });
   assert.ok(pre.every((r) => r.ok));
   const preDrift = await R.probe({ phase: 'pre', fetchImpl: fakeFirestore('baseline'), liveRules: { live: baseline + '\n// edited in the console\n', name: 'abc' } });
