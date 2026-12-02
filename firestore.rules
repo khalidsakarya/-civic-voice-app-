@@ -2,7 +2,8 @@ rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Civic Voice — Firestore Security Rules
-// Version: 1.0 (draft — pending Firebase console deployment)
+// Version: 1.1 (promoted 2026-12-01 from the reviewed proposal; see docs/firestore-rules-proposal/DEPLOYMENT.md)
+// Changes vs 1.0 are marked  PROPOSED (3 narrow changes: bills read, vote_counts write, citizen_votes create)
 // Created: 2026-08-15
 // See: compliance/records/CV-SEC-001 Firestore Rules Review.md
 //
@@ -66,7 +67,17 @@ service cloud.firestore {
 
     match /members/{docId}               { allow read: if true; allow write: if false; }
     match /congress_members/{docId}      { allow read: if true; allow write: if false; }
-    match /bills/{docId}                 { allow read: if true; allow write: if false; }
+    // PROPOSED: Canadian federal bills are readable only when they are official LEGISinfo records. Every other
+    // jurisdiction (US, UK, AU, ...) stays public exactly as before. This hides the ten seeded ca-bill-* documents and the
+    // legacy generated Canadian records from direct reads AND list queries. Queries must therefore carry the filter that
+    // proves it (the app's Canadian query does: country == 'CA' and officialSource == 'legisinfo'; the other bills queries
+    // filter jurisdiction to US/UK/AU). Nothing is deleted. Writes remain Admin-only.
+    match /bills/{billId} {
+      allow get:  if !billId.matches('ca-bill-.*')
+                  && (resource.data.officialSource == 'legisinfo' || resource.data.jurisdiction != 'CA');
+      allow list: if resource.data.officialSource == 'legisinfo' || resource.data.jurisdiction != 'CA';
+      allow write: if false;
+    }
     match /department_heads/{docId}      { allow read: if true; allow write: if false; }
     match /senior_advisors/{docId}       { allow read: if true; allow write: if false; }
     match /leader_profile_data/{docId}   { allow read: if true; allow write: if false; }
@@ -129,7 +140,9 @@ service cloud.firestore {
                       )
                     && request.resource.data.politicianId is string
                     && request.resource.data.voteType    is string
-                    && request.resource.data.country     is string;
+                    && request.resource.data.country     is string
+                    // PROPOSED: no new votes for the invalid seeded bills (their vote ids all start "ca-bill:cabill").
+                    && !request.resource.data.politicianId.matches('ca-bill:cabill.*');
       allow update: if false;
       allow delete: if false;
     }
@@ -137,10 +150,13 @@ service cloud.firestore {
     // Politician approval vote aggregates (incremented per vote)
     // Uses merge:true / increment() — needs update permission.
     // Doc id = politicianId; fields are dynamic vote-type keys + increments.
+    // PROPOSED: writes to the seeded bills' vote identifiers (ca-bill:cabill...) are refused. READ stays open on every
+    // document on purpose: the app lists the whole collection at start-up, and a per-document read restriction would make
+    // that list query fail for everyone.
     match /vote_counts/{docId} {
       allow read:   if true;
-      allow create: if true;
-      allow update: if true;
+      allow create: if !docId.matches('ca-bill:cabill.*');
+      allow update: if !docId.matches('ca-bill:cabill.*');
       allow delete: if false;
     }
 
