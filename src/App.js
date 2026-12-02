@@ -84,7 +84,7 @@ import { BarChart, Bar, AreaChart, Area, PieChart as RechartsPie, Pie, Cell, XAx
 import { HelmetProvider, Helmet } from 'react-helmet-async';
 import './App.css';
 import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
-import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
+import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, loadCachedCanadianBills, saveCachedCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
@@ -5378,6 +5378,9 @@ function App() {
   };
 
   const fetchBills = async () => {
+    // Reuse a recent copy (saves 205 Firestore reads per visit); fall back to a stale copy if Firestore cannot be read.
+    const fresh = loadCachedCanadianBills(window.localStorage);
+    if (fresh) { setBills(sortCanadianBills(fresh)); return; }
     try {
       // The query itself selects only official LEGISinfo records, so legacy/seeded documents can never crowd them out of
       // the limit; the filter below is a second, independent check. See src/utils/canadianBills.js.
@@ -5388,8 +5391,11 @@ function App() {
       ));
       const data = sortCanadianBills(filterPublishableCanadianBills(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
       setBills(data);
+      saveCachedCanadianBills(window.localStorage, data);
     } catch (err) {
       console.error('Error fetching bills from Firestore:', err);
+      const stale = loadCachedCanadianBills(window.localStorage, Date.now(), { allowStale: true });
+      if (stale) setBills(sortCanadianBills(stale));
     }
   };
 

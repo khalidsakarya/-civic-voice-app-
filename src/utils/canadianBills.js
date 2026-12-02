@@ -94,3 +94,33 @@ export function sortCanadianBills(bills) {
     return pa === pb ? na - nb : pa < pb ? -1 : 1;
   });
 }
+
+/**
+ * Browser cache for the official Canadian bills list. Every app start used to read all 205 bills from Firestore (the free
+ * plan allows about 50,000 reads a day), so a fresh copy is kept for a few hours and reused; when Firestore cannot be read
+ * (for example quota exhausted) a stale copy is shown instead of nothing. Cached data is passed through the same publish
+ * filter as live data, so a tampered cache can never show a seeded or unofficial bill. Storage failures are ignored.
+ */
+export const CA_BILLS_CACHE_KEY = 'cv_ca_official_bills_v1';
+export const CA_BILLS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+export function loadCachedCanadianBills(storage, now = Date.now(), { allowStale = false } = {}) {
+  try {
+    const raw = storage && storage.getItem(CA_BILLS_CACHE_KEY);
+    if (!raw) return null;
+    const { t, d } = JSON.parse(raw);
+    if (!Number.isFinite(t) || !Array.isArray(d)) return null;
+    if (!allowStale && now - t > CA_BILLS_CACHE_TTL_MS) return null;
+    if (t > now + 60 * 1000) return null; // a timestamp from the future is not trusted
+    const bills = filterPublishableCanadianBills(d);
+    return bills.length ? bills : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function saveCachedCanadianBills(storage, bills, now = Date.now()) {
+  try {
+    if (storage && Array.isArray(bills) && bills.length) storage.setItem(CA_BILLS_CACHE_KEY, JSON.stringify({ t: now, d: bills }));
+  } catch (_) { /* storage full or unavailable: the app works without the cache */ }
+}
