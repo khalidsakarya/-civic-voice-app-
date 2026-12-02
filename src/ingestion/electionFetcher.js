@@ -30,9 +30,9 @@
  *
  * Env vars required
  * ─────────────────
- *   REACT_APP_ANTHROPIC_API_KEY
- *   REACT_APP_NEWS_API_KEY      (optional — degrades gracefully)
- *   REACT_APP_GNEWS_API_KEY     (optional)
+ *   ANTHROPIC_API_KEY
+ *   NEWS_API_KEY      (optional — degrades gracefully)
+ *   GNEWS_API_KEY     (optional)
  *   REACT_APP_FEC_API_KEY       (optional — FEC allows anonymous with lower limits)
  */
 
@@ -49,9 +49,9 @@ import {
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const ANTHROPIC_KEY  = process.env.REACT_APP_ANTHROPIC_API_KEY;
-const NEWS_API_KEY   = process.env.REACT_APP_NEWS_API_KEY;
-const GNEWS_API_KEY  = process.env.REACT_APP_GNEWS_API_KEY;
+const ANTHROPIC_KEY  = process.env.ANTHROPIC_API_KEY;
+const NEWS_API_KEY   = process.env.NEWS_API_KEY;
+const GNEWS_API_KEY  = process.env.GNEWS_API_KEY;
 const FEC_API_KEY    = process.env.REACT_APP_FEC_API_KEY || 'DEMO_KEY';
 
 const ELECTION_PERIOD_DAYS = 30;  // days before election date = "election period"
@@ -609,7 +609,6 @@ Return ONLY valid JSON (no markdown):
         'Content-Type': 'application/json',
         'x-api-key': ANTHROPIC_KEY,
         'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-calls': 'true',
       },
       body: JSON.stringify({
         model: 'claude-haiku-4-5-20251001',
