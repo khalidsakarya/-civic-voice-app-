@@ -8,8 +8,8 @@
  *
  * News sources (tried in order per query)
  * ────────────────────────────────────────
- *   Primary   : NewsAPI.org            (REACT_APP_NEWS_API_KEY)
- *   Secondary  : GNews API             (REACT_APP_GNEWS_API_KEY)
+ *   Primary   : NewsAPI.org            (NEWS_API_KEY)
+ *   Secondary  : GNews API             (GNEWS_API_KEY)
  *   Free fallback: The Guardian API   (open access, no key required)
  *   RSS fallback : BBC / Reuters RSS   (parsed via rss2json public service)
  *
@@ -33,9 +33,9 @@
  *
  * Environment variables
  * ──────────────────────
- *   REACT_APP_NEWS_API_KEY     — NewsAPI.org key  (newsapi.org/register)
- *   REACT_APP_GNEWS_API_KEY    — GNews.io key     (gnews.io)
- *   REACT_APP_ANTHROPIC_API_KEY — Claude Haiku for AI analysis
+ *   NEWS_API_KEY     — NewsAPI.org key  (newsapi.org/register)
+ *   GNEWS_API_KEY    — GNews.io key     (gnews.io)
+ *   ANTHROPIC_API_KEY — Claude Haiku for AI analysis
  *
  * Usage
  * ─────
@@ -57,9 +57,9 @@ import {
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const NEWS_API_KEY   = process.env.REACT_APP_NEWS_API_KEY    || '';
-const GNEWS_API_KEY  = process.env.REACT_APP_GNEWS_API_KEY   || '';
-const ANTHROPIC_KEY  = process.env.REACT_APP_ANTHROPIC_API_KEY || '';
+const NEWS_API_KEY   = process.env.NEWS_API_KEY    || '';
+const GNEWS_API_KEY  = process.env.GNEWS_API_KEY   || '';
+const ANTHROPIC_KEY  = process.env.ANTHROPIC_API_KEY || '';
 const CLAUDE_MODEL   = 'claude-haiku-4-5-20251001';
 const CLAUDE_URL     = 'https://api.anthropic.com/v1/messages';
 
@@ -423,7 +423,6 @@ Respond with EXACTLY this JSON:
         'Content-Type': 'application/json',
         'x-api-key': ANTHROPIC_KEY,
         'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-calls': 'true',
       },
       body: JSON.stringify({
         model:      CLAUDE_MODEL,
@@ -613,7 +612,7 @@ export async function fetchAndSaveCountry(countryCode) {
   if (!NEWS_API_KEY && !GNEWS_API_KEY) {
     console.warn(
       `[controversy] No NEWS_API_KEY or GNEWS_API_KEY set — using Guardian API + RSS fallback only.\n` +
-      `             For best results add REACT_APP_NEWS_API_KEY to your .env file.`
+      `             For best results add NEWS_API_KEY to your .env file.`
     );
   }
 
@@ -733,9 +732,9 @@ export async function fetchAndSaveCountry(countryCode) {
  */
 export async function runControversyFetcher(countries = COUNTRY_CODES) {
   const missing = [];
-  if (!NEWS_API_KEY)  missing.push('REACT_APP_NEWS_API_KEY (newsapi.org)');
-  if (!GNEWS_API_KEY) missing.push('REACT_APP_GNEWS_API_KEY (gnews.io)');
-  if (!ANTHROPIC_KEY) missing.push('REACT_APP_ANTHROPIC_API_KEY (claude ai analysis)');
+  if (!NEWS_API_KEY)  missing.push('NEWS_API_KEY (newsapi.org)');
+  if (!GNEWS_API_KEY) missing.push('GNEWS_API_KEY (gnews.io)');
+  if (!ANTHROPIC_KEY) missing.push('ANTHROPIC_API_KEY (claude ai analysis)');
 
   if (missing.length) {
     console.warn(

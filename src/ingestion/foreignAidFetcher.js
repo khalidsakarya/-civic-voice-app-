@@ -21,7 +21,7 @@
  *
  * Environment variables required
  * ──────────────────────────────
- *   REACT_APP_ANTHROPIC_API_KEY — Anthropic API key for Claude AI calls
+ *   ANTHROPIC_API_KEY — Anthropic API key for Claude AI calls
  *   (REACT_APP_FIREBASE_API_KEY is already configured in .env)
  *
  * Usage
@@ -44,7 +44,7 @@ import {
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const ANTHROPIC_API_KEY = process.env.REACT_APP_ANTHROPIC_API_KEY || '';
+const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || '';
 const CLAUDE_MODEL      = 'claude-haiku-4-5-20251001'; // fast + cost-efficient for batch summarisation
 const CLAUDE_API_URL    = 'https://api.anthropic.com/v1/messages';
 
@@ -444,7 +444,6 @@ Respond with exactly this JSON structure:
         'Content-Type': 'application/json',
         'x-api-key': ANTHROPIC_API_KEY,
         'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-calls': 'true',
       },
       body: JSON.stringify({
         model: CLAUDE_MODEL,
@@ -650,7 +649,7 @@ export async function fetchAndSaveCountry(countryCode) {
 export async function runForeignAidFetcher(countries = Object.keys(COUNTRY_FETCHERS)) {
   if (!ANTHROPIC_API_KEY) {
     console.warn(
-      '[foreignAid] REACT_APP_ANTHROPIC_API_KEY not set — Claude analysis will use rule-based fallback.\n' +
+      '[foreignAid] ANTHROPIC_API_KEY not set — Claude analysis will use rule-based fallback.\n' +
       '             Add it to your .env file to enable AI-powered summaries.'
     );
   }

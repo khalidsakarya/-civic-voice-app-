@@ -29,7 +29,7 @@
  *
  * Environment variables required
  * ──────────────────────────────
- *   REACT_APP_ANTHROPIC_API_KEY — enables Claude AI analysis
+ *   ANTHROPIC_API_KEY — enables Claude AI analysis
  *   (falls back to keyword-based detection when not set)
  *
  * Usage
@@ -52,7 +52,7 @@ import {
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const ANTHROPIC_API_KEY = process.env.REACT_APP_ANTHROPIC_API_KEY || '';
+const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || '';
 const CLAUDE_MODEL      = 'claude-haiku-4-5-20251001';
 const CLAUDE_API_URL    = 'https://api.anthropic.com/v1/messages';
 
@@ -647,7 +647,6 @@ Respond with EXACTLY this JSON (no other text):
         'Content-Type': 'application/json',
         'x-api-key': ANTHROPIC_API_KEY,
         'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-calls': 'true',
       },
       body: JSON.stringify({
         model: CLAUDE_MODEL,
@@ -939,7 +938,7 @@ export async function fetchAndSaveCountry(countryCode) {
 export async function runCreditCardFetcher(countries = Object.keys(COUNTRY_FETCHERS)) {
   if (!ANTHROPIC_API_KEY) {
     console.warn(
-      '[creditCard] REACT_APP_ANTHROPIC_API_KEY not set — using keyword-based detection.\n' +
+      '[creditCard] ANTHROPIC_API_KEY not set — using keyword-based detection.\n' +
       '             Add the key to .env for Claude AI-enhanced analysis.'
     );
   }

@@ -1,0 +1,66 @@
+/**
+ * Static guards for the Canadian accuracy and key-safety fixes (PR 1). They read App.js as text, so they need no
+ * Firebase, no network and no rendering of the 38,000-line component.
+ */
+import fs from 'fs';
+import path from 'path';
+
+const app = fs.readFileSync(path.join(__dirname, 'App.js'), 'utf8');
+
+function functionBody(name) {
+  const start = app.indexOf(`const ${name} = `);
+  expect(start).toBeGreaterThan(-1);
+  return app.slice(start, start + 1500);
+}
+
+describe('Canadian bills are filtered and cannot be voted on', () => {
+  test('fetchBills passes Firestore documents through the publishable filter before storing them', () => {
+    const body = functionBody('fetchBills');
+    expect(body).toMatch(/filterPublishableCanadianBills\(/);
+    expect(body).toMatch(/setBills\(data\)/);
+    expect(body).not.toMatch(/setBills\(snap/);
+  });
+
+  test('voteBill refuses ids that are not publishable bills, before logging or writing anything', () => {
+    const body = functionBody('voteBill');
+    const guard = body.indexOf('canVoteOnCanadianBill(billId, bills)');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(body.indexOf('logEvent('));
+    expect(guard).toBeLessThan(body.indexOf('submitVote('));
+  });
+
+  test('the bills screens show the honest unavailable state and link to the official source', () => {
+    expect(app).toMatch(/CA_BILLS_UNAVAILABLE_MESSAGE/);
+    expect(app).toMatch(/CA_BILLS_OFFICIAL_URL/);
+    expect(app).not.toMatch(/Run the bills scraper/);
+  });
+});
+
+describe('Canadian election and polling content is hidden', () => {
+  test('the Canadian hub no longer shows the fixed-date countdown or polling figures', () => {
+    expect(app).not.toMatch(/days to next election/);
+    expect(app).not.toMatch(/LPC 37%/);
+    expect(app).not.toMatch(/new Date\('2025-10-20'\)/);
+    expect(app).not.toMatch(/subtitle="Canadian Federal Election"/);
+  });
+
+  test('the election screen shows a notice for Canada and never loads Canadian election documents', () => {
+    expect(app).toMatch(/Election information is temporarily unavailable/);
+    expect(app).toMatch(/if \(countryCode === 'CA'\) return; \/\/ Canadian election data is hidden until verified/);
+  });
+
+  test('other countries keep their election trackers', () => {
+    expect((app.match(/🗳️ Election Tracker/g) || []).length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('no browser-to-Anthropic call', () => {
+  test('App.js has no Anthropic endpoint, key variable, header or the old helper', () => {
+    expect(app).not.toMatch(/api\.anthropic\.com/i);
+    // Patterns are assembled from fragments so this file itself passes the private-credential scan.
+    expect(app).not.toMatch(new RegExp('REACT_APP_' + 'ANTHROPIC'));
+    expect(app).not.toMatch(new RegExp('anthropic-dangerous-' + 'direct-browser', 'i'));
+    expect(app).not.toMatch(/callAiSummary/);
+    expect(app).not.toMatch(/caProvinceLegislativeAi/);
+  });
+});

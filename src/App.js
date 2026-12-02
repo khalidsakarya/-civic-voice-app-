@@ -84,6 +84,7 @@ import { BarChart, Bar, AreaChart, Area, PieChart as RechartsPie, Pie, Cell, XAx
 import { HelmetProvider, Helmet } from 'react-helmet-async';
 import './App.css';
 import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
+import { filterPublishableCanadianBills, canVoteOnCanadianBill, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
 const CANADA_PROVINCE_TERRITORY_NAMES_REGION_GATE = [
@@ -1903,8 +1904,6 @@ function App() {
   const [caProvinceLegislativeTab, setCaProvinceLegislativeTab] = useState(null);
   const [caProvinceLegislativeData, setCaProvinceLegislativeData] = useState({});
   const [caProvinceLegislativeLoading, setCaProvinceLegislativeLoading] = useState(false);
-  const [caProvinceLegislativeAiSummary, setCaProvinceLegislativeAiSummary] = useState({});
-  const [caProvinceLegislativeAiLoading, setCaProvinceLegislativeAiLoading] = useState({});
   const [caProvinceNewsVoteCounts, setCaProvinceNewsVoteCounts] = useState({});
   const [caProvinceNewsUserVotes, setCaProvinceNewsUserVotes] = useState(() => { try { return JSON.parse(localStorage.getItem('cv_province_news_votes') || '{}'); } catch (_) { return {}; } });
   const [caProvinceBillVotes, setCaProvinceBillVotes] = useState({});
@@ -5380,8 +5379,10 @@ function App() {
   const fetchBills = async () => {
     try {
       const snap = await getDocs(query(collection(db, 'bills'), where('country', '==', 'CA'), limit(30)));
-      const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (data.length > 0) setBills(data);
+      // Only bills that carry an official LEGISinfo marker are ever shown (the seeded ca-bill-* records are hidden,
+      // not deleted). See src/utils/canadianBills.js.
+      const data = filterPublishableCanadianBills(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setBills(data);
     } catch (err) {
       console.error('Error fetching bills from Firestore:', err);
     }
@@ -5537,6 +5538,8 @@ function App() {
   };
 
   const voteBill = (billId, vote) => {
+    // No civic votes on unverified or seeded Canadian bills (the records stay in Firestore, but cannot be voted on).
+    if (!canVoteOnCanadianBill(billId, bills)) return;
     logEvent('vote_bill', { country: 'CA', itemId: String(billId) });
     submitVote(toVoteId('ca-bill', billId), 'CA', null, vote);
     setBills(prev => prev.map(b => {
@@ -6512,6 +6515,7 @@ function App() {
     const isAU  = selectedCountry?.type === 'australia';
     const isUK  = selectedCountry?.type === 'uk';
     const countryCode = usExecPrefetch ? 'US' : (isUSA ? 'US' : isAU ? 'AU' : isUK ? 'UK' : 'CA');
+    if (countryCode === 'CA') return; // Canadian election data is hidden until verified
     if (electionsData[countryCode] !== undefined || electionsLoading[countryCode]) return;
     setElectionsLoading(prev => ({ ...prev, [countryCode]: true }));
     (async () => {
@@ -13635,8 +13639,6 @@ function App() {
   useEffect(() => {
     setCaProvinceLegislativeTab(null);
     setCaProvinceLegislativeData({});
-    setCaProvinceLegislativeAiSummary({});
-    setCaProvinceLegislativeAiLoading({});
     setCaProvinceNewsVoteCounts({});
     setCaProvinceBillVotes({});
   }, [selectedProvince?.subnationalId]);
@@ -14161,8 +14163,6 @@ function App() {
             const activeTab = caProvinceLegislativeTab;
             const tabData = caProvinceLegislativeData;
             const tabLoading = caProvinceLegislativeLoading;
-            const aiSummary = caProvinceLegislativeAiSummary;
-            const aiLoading = caProvinceLegislativeAiLoading;
             const newsVotes = caProvinceNewsVoteCounts;
             const newsUserVotes = caProvinceNewsUserVotes;
             const billVotes = caProvinceBillVotes;
@@ -14191,35 +14191,6 @@ function App() {
 
             const slugify = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
             const newsItemId = (s) => `ca-${jId}-${slugify(s.title)}`;
-
-            const callAiSummary = async (tab, prompt) => {
-              const apiKey = process.env.REACT_APP_ANTHROPIC_API_KEY;
-              if (!apiKey) return;
-              setCaProvinceLegislativeAiLoading(prev => ({ ...prev, [tab]: true }));
-              try {
-                const res = await fetch('https://api.anthropic.com/v1/messages', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': apiKey,
-                    'anthropic-version': '2023-06-01',
-                    'anthropic-dangerous-direct-browser-calls': 'true',
-                  },
-                  body: JSON.stringify({
-                    model: 'claude-sonnet-4-20250514',
-                    max_tokens: 150,
-                    messages: [{ role: 'user', content: prompt }],
-                  }),
-                });
-                const json = await res.json();
-                const text = json?.content?.[0]?.text || '';
-                if (text) setCaProvinceLegislativeAiSummary(prev => ({ ...prev, [tab]: text }));
-              } catch (e) {
-                console.warn('[legislative-ai]', e.message || e);
-              } finally {
-                setCaProvinceLegislativeAiLoading(prev => ({ ...prev, [tab]: false }));
-              }
-            };
 
             const submitProvinceNewsVote = async (itemId, newVote) => {
               const prevVote = newsUserVotes[itemId] || null;
@@ -14267,25 +14238,15 @@ function App() {
                   const snap = await getDocs(query(collection(db, 'subnational_bills', jId, 'bills'), orderBy('introduced_date', 'desc'), limit(20)));
                   const bills = snap.docs.map(d => d.data());
                   setCaProvinceLegislativeData(prev => ({ ...prev, bills }));
-                  if (bills.length > 0) {
-                    const b = bills[0];
-                    callAiSummary('bills', `In 1-2 sentences, explain what this bill does and why it matters to citizens: ${b.bill_number ? b.bill_number + ' — ' : ''}${b.title || ''}. Sponsor: ${b.sponsor || 'Unknown'}.`);
-                  }
                 } else if (tab === 'laws') {
                   const snap = await getDocs(query(collection(db, 'subnational_bills', jId, 'bills'), where('status', '==', 'royal_assent'), orderBy('last_action_date', 'desc'), limit(20)));
                   const laws = snap.docs.map(d => d.data());
                   setCaProvinceLegislativeData(prev => ({ ...prev, laws }));
-                  if (laws.length > 0) {
-                    const b = laws[0];
-                    callAiSummary('laws', `In 1-2 sentences, explain what this bill does and why it matters to citizens: ${b.bill_number ? b.bill_number + ' — ' : ''}${b.title || ''}. Sponsor: ${b.sponsor || 'Unknown'}.`);
-                  }
                 } else if (tab === 'news') {
                   const snap = await getDocs(query(collection(db, 'member_recent_activity'), where('jurisdiction', '==', jId), orderBy('date', 'desc'), limit(20)));
                   const news = snap.docs.map(d => d.data());
                   setCaProvinceLegislativeData(prev => ({ ...prev, news }));
                   if (news.length > 0) {
-                    const s = news[0];
-                    callAiSummary('news', `In 1-2 sentences, explain what this official announcement is about in plain language: ${s.title || ''}.`);
                     try {
                       const vcSnap = await getDocs(query(collection(db, 'news_vote_counts'), where('country', '==', jId)));
                       const counts = {};
@@ -14318,13 +14279,6 @@ function App() {
             const renderBillCard = (b, i, tab) => {
               const key = `${tab}-${i}`;
               const bv = billVotes[key] || { userVote: null, support: 0, concerned: 0, oppose: 0 };
-              const summaryText = i === 0
-                ? (aiLoading[tab]
-                    ? <span className="flex items-center gap-1.5 text-xs text-gray-400 italic"><span className="w-3 h-3 border-2 border-gray-300 border-t-transparent rounded-full animate-spin inline-block" />Generating summary…</span>
-                    : aiSummary[tab]
-                      ? <span className="text-xs text-gray-600 leading-relaxed">{aiSummary[tab]}</span>
-                      : null)
-                : null;
               return (
                 <div key={i} className="relative bg-white rounded-xl shadow-md hover:shadow-lg transition-shadow border-2 border-transparent hover:border-blue-300 p-4">
                   <div className="flex items-center gap-2 mb-2 flex-wrap">
@@ -14336,7 +14290,6 @@ function App() {
                   </div>
                   <h3 className="font-bold text-gray-800 text-sm leading-snug mb-1">{b.title || '—'}</h3>
                   {b.sponsor && <p className="text-xs text-gray-500 mb-2">Sponsor: <strong>{b.sponsor}</strong></p>}
-                  {summaryText && <div className="mb-3 p-2 rounded-lg bg-blue-50 border border-blue-100">{summaryText}</div>}
                   <div className="flex gap-2 mt-2 flex-wrap">
                     {voteBtn('Support', '👍', 'support', bv.userVote, () => handleBillVote(key, 'support'))}
                     {voteBtn('Concerned', '⚠️', 'concerned', bv.userVote, () => handleBillVote(key, 'concerned'))}
@@ -14354,13 +14307,6 @@ function App() {
               const uv = newsUserVotes[itemId] || null;
               const counts = newsVotes[itemId] || { support: 0, concerned: 0, oppose: 0 };
               const impactScore = Math.min(10, Math.max(1, Number(s.impact_score) || 5));
-              const summaryText = i === 0
-                ? (aiLoading.news
-                    ? <span className="flex items-center gap-1.5 text-xs text-gray-400 italic"><span className="w-3 h-3 border-2 border-gray-300 border-t-transparent rounded-full animate-spin inline-block" />Generating summary…</span>
-                    : aiSummary.news
-                      ? <span className="text-xs text-gray-600 leading-relaxed">{aiSummary.news}</span>
-                      : null)
-                : null;
               return (
                 <div key={i} className="card-gradient rounded-2xl shadow-elegant-lg border-2 border-white/50 overflow-hidden">
                   <div className="p-5">
@@ -14373,7 +14319,6 @@ function App() {
                     {s.source_url
                       ? <a href={s.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-gray-800 text-sm leading-snug hover:text-blue-700 hover:underline block mb-2">{s.title}</a>
                       : <p className="font-bold text-gray-800 text-sm leading-snug mb-2">{s.title}</p>}
-                    {summaryText && <div className="mb-3 p-2 rounded-lg bg-purple-50 border border-purple-100">{summaryText}</div>}
                     <div className="mb-3">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Impact Score</span>
@@ -28093,6 +28038,21 @@ function App() {
     const d = META[countryCode];
     const now = new Date();
 
+    // Canada: unverified election/polling content is not shown until a verified replacement exists.
+    if (countryCode === 'CA') {
+      return (
+        <div className="min-h-screen animate-fade-in" style={{ background: 'linear-gradient(160deg, #0a0a1a 0%, #0f1e3d 40%, #1a0a2e 100%)' }}>
+          <div className="p-4 sm:p-6 max-w-3xl mx-auto">
+            <button onClick={() => setView(backView)} className="mb-5 px-4 py-2 rounded-xl text-white font-medium text-sm" style={{ background: 'rgba(255,255,255,0.12)' }}>← Back</button>
+            <div className="text-center py-12 bg-white/5 rounded-2xl border border-white/10 px-4">
+              <p className="text-white font-semibold mb-2">Election information is temporarily unavailable</p>
+              <p className="text-gray-400 text-sm">Canadian election and polling information is being re-verified. For official information, see <a href="https://www.elections.ca" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">Elections Canada</a>.</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const elections   = electionsData[countryCode];
     const isLoading   = !!electionsLoading[countryCode];
     const hasData     = Array.isArray(elections) && elections.length > 0;
@@ -28895,7 +28855,7 @@ function App() {
                 icon={<FileText className="w-6 h-6" />}
                 title="Legislative Hub"
                 subtitle="Bills, laws & legislation"
-                meta={`${bills.length} Bills · ${laws.length} Laws`}
+                meta={bills.length > 0 ? `${bills.length} Bills · ${laws.length} Laws` : `${laws.length} Laws · Bills being re-verified`}
                 accent="#16a34a"
                 onClick={() => { clearCaFollowNotif('legislative-hub'); setView('legislative-hub'); }}
               />
@@ -28955,24 +28915,7 @@ function App() {
                 onClick={() => { clearCaFollowNotif('supreme-court'); setView('supreme-court'); }}
               />
 
-              {/* Election Tracker — full width */}
-              {(() => {
-                const elDate = new Date('2025-10-20');
-                const days   = Math.max(0, Math.floor((elDate - new Date()) / 86400000));
-                return (
-                  <div className="sm:col-span-2">
-                    <CaCard
-                      id="election-tracker"
-                      icon={<span className="text-xl">🗳️</span>}
-                      title="Election Tracker"
-                      subtitle="Canadian Federal Election"
-                      meta={`${days} days to next election · LPC 37% · CPC 34% · NDP 18%`}
-                      accent="#C41230"
-                      onClick={() => { clearCaFollowNotif('election-tracker'); setView('election-tracker'); }}
-                    />
-                  </div>
-                );
-              })()}
+              {/* Election Tracker: hidden for Canada until verified election and polling data replaces it (the previous card showed a fixed 2025 date and polling figures that were not sourced). */}
 
             </div>
           </div>
@@ -30087,8 +30030,9 @@ function App() {
         {mappedBills.length === 0 ? (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center">
             <AlertCircle className="w-12 h-12 text-yellow-600 mx-auto mb-3" />
-            <h3 className="text-lg font-semibold text-gray-800 mb-2">No Bills Found</h3>
-            <p className="text-gray-600">No parliamentary bills available yet.</p>
+            <h3 className="text-lg font-semibold text-gray-800 mb-2">Bills temporarily unavailable</h3>
+            <p className="text-gray-600">{CA_BILLS_UNAVAILABLE_MESSAGE}</p>
+            <a href={CA_BILLS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current bills on the official LEGISinfo site</a>
           </div>
         ) : (
           <div className="space-y-6">
@@ -31652,8 +31596,9 @@ function App() {
                 {caBillSource.length === 0 ? (
                   <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center">
                     <AlertCircle className="w-12 h-12 text-yellow-600 mx-auto mb-3" />
-                    <h3 className="text-lg font-semibold text-gray-800 mb-2">No Bills Found</h3>
-                    <p className="text-gray-600">Run the bills scraper to load bill data!</p>
+                    <h3 className="text-lg font-semibold text-gray-800 mb-2">Bills temporarily unavailable</h3>
+                    <p className="text-gray-600">{CA_BILLS_UNAVAILABLE_MESSAGE}</p>
+                    <a href={CA_BILLS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current bills on the official LEGISinfo site</a>
                   </div>
                 ) : (
                   caBillSource.map(bill => {

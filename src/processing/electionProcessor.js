@@ -39,7 +39,7 @@
  *
  * Env vars required
  * ─────────────────
- *   REACT_APP_ANTHROPIC_API_KEY
+ *   ANTHROPIC_API_KEY
  */
 
 import { db } from '../firebase.js';
@@ -56,7 +56,7 @@ import { isElectionPeriod } from '../ingestion/electionFetcher.js';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const ANTHROPIC_KEY   = process.env.REACT_APP_ANTHROPIC_API_KEY;
+const ANTHROPIC_KEY   = process.env.ANTHROPIC_API_KEY;
 const CLAUDE_DELAY_MS = 300;
 
 // Polling accuracy assumptions: how many points off polls typically are
@@ -285,7 +285,6 @@ Return ONLY valid JSON — no markdown fences, no preamble:
         'Content-Type': 'application/json',
         'x-api-key': ANTHROPIC_KEY,
         'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-calls': 'true',
       },
       body: JSON.stringify({
         model: 'claude-haiku-4-5-20251001',

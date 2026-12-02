@@ -60,6 +60,12 @@ jobs:
         run: node engine/test-leader-profile-content-safety.cjs
       - name: Subnational write safeguards
         run: node engine/test-subnational-write-safeguards.cjs
+      # Private AI/provider credential safeguard: unit tests of the scanner, plus a scan of src/ and public/.
+      # Firebase's intentionally public web API key is allowed; matched text is never printed.
+      - name: Private credential safeguard (tests and source scan)
+        run: |
+          node engine/test-private-credential-scan.cjs
+          node engine/check-no-private-credentials.cjs
       # Guards against a test writing into the tracked engine/reports directory (see the file for why).
       - name: Tests never write tracked reports
         run: node engine/test-no-tracked-report-writes.cjs
@@ -101,6 +107,10 @@ jobs:
       # CI=true makes Create React App treat compiler warnings as errors, so a warning fails the build here.
       - name: Production build
         run: npm run build
+      # The shipped JavaScript must contain no private provider key, no direct Anthropic/OpenAI endpoint and no
+      # browser-direct AI header. Firebase's public web API key is allowed. Output is file:line + rule name only.
+      - name: Scan the production bundle for private credentials
+        run: node engine/check-no-private-credentials.cjs --bundle build
 
   required-checks:
     name: Required checks
