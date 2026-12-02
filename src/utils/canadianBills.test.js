@@ -8,6 +8,10 @@ import {
   sortCanadianBills,
   CA_OFFICIAL_BILLS_FILTERS,
   CA_OFFICIAL_BILLS_LIMIT,
+  loadCachedCanadianBills,
+  saveCachedCanadianBills,
+  CA_BILLS_CACHE_KEY,
+  CA_BILLS_CACHE_TTL_MS,
 } from './canadianBills';
 
 const SEEDED_IDS = ['c2', 'c3', 'c5', 'c7', 'c9', 'c11', 'c13', 'c15', 'c18', 'c21'].map((n) => `ca-bill-${n}-2025`);
@@ -89,5 +93,42 @@ describe('official bills query', () => {
     ];
     expect(sortCanadianBills(list).map((b) => b.id)).toEqual(['d', 'b', 'a', 'c', 'e']);
     expect(list.map((b) => b.id)).toEqual(['a', 'b', 'c', 'd', 'e']); // input untouched
+  });
+});
+
+describe("browser cache for the official bills list", () => {
+  const official = (n) => ({ id: `legisinfo-45-1-c-${n}`, billNumber: `C-${n}`, officialSource: "legisinfo" });
+  const mem = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = v; }, m }; };
+  const NOW = 1_800_000_000_000;
+
+  test("a fresh copy is reused; an old one is not (unless stale is allowed, e.g. when Firestore is unreachable)", () => {
+    const st = mem();
+    saveCachedCanadianBills(st, [official(1), official(2)], NOW);
+    expect(loadCachedCanadianBills(st, NOW + 1000)).toHaveLength(2);
+    expect(loadCachedCanadianBills(st, NOW + CA_BILLS_CACHE_TTL_MS + 1)).toBeNull();
+    expect(loadCachedCanadianBills(st, NOW + CA_BILLS_CACHE_TTL_MS + 1, { allowStale: true })).toHaveLength(2);
+  });
+
+  test("a tampered cache can never show a seeded or unofficial bill (same publish filter as live data)", () => {
+    const st = mem();
+    st.setItem(CA_BILLS_CACHE_KEY, JSON.stringify({ t: NOW, d: [seeded("ca-bill-c2-2025"), { id: "x", title: "unofficial" }, official(5)] }));
+    expect(loadCachedCanadianBills(st, NOW).map((b) => b.id)).toEqual(["legisinfo-45-1-c-5"]);
+    st.setItem(CA_BILLS_CACHE_KEY, JSON.stringify({ t: NOW, d: [seeded("ca-bill-c2-2025")] }));
+    expect(loadCachedCanadianBills(st, NOW)).toBeNull();
+  });
+
+  test("bad, missing, future-dated or unreadable cache is ignored; storage errors never throw", () => {
+    const st = mem();
+    expect(loadCachedCanadianBills(st, NOW)).toBeNull();
+    st.setItem(CA_BILLS_CACHE_KEY, "not json");
+    expect(loadCachedCanadianBills(st, NOW)).toBeNull();
+    st.setItem(CA_BILLS_CACHE_KEY, JSON.stringify({ t: NOW + 10 * 60 * 1000, d: [official(1)] }));
+    expect(loadCachedCanadianBills(st, NOW)).toBeNull();
+    expect(loadCachedCanadianBills(null, NOW)).toBeNull();
+    const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("full"); } };
+    expect(loadCachedCanadianBills(broken, NOW)).toBeNull();
+    expect(() => saveCachedCanadianBills(broken, [official(1)], NOW)).not.toThrow();
+    saveCachedCanadianBills(st, [], NOW);
+    expect(st.m[CA_BILLS_CACHE_KEY]).not.toContain("legisinfo-45-1-c-1\"]}");
   });
 });

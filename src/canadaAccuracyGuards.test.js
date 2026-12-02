@@ -28,6 +28,15 @@ describe('Canadian bills are filtered and cannot be voted on', () => {
     expect(body).not.toMatch(/limit\(30\)/);
   });
 
+  test('fetchBills reuses a recent browser copy before reading Firestore, and falls back to a stale copy if the read fails', () => {
+    const body = functionBody('fetchBills');
+    const fresh = body.indexOf('loadCachedCanadianBills(window.localStorage)');
+    expect(fresh).toBeGreaterThan(-1);
+    expect(fresh).toBeLessThan(body.indexOf('getDocs('));
+    expect(body).toMatch(/saveCachedCanadianBills\(window\.localStorage, data\)/);
+    expect(body).toMatch(/allowStale: true/);
+  });
+
   test('official bill fields (sponsor, status, source link) are mapped for display', () => {
     const start = app.indexOf('const mapFirestoreBillToCA = ');
     const body = app.slice(start, start + 1400);
