@@ -1,6 +1,6 @@
 /**
  * Firestore security-rules tests (Firebase Emulator). Runs the app's real access patterns against BOTH
- *   - the current rules (firestore.rules, what is deployed today), and
+ *   - the baseline rules (docs/firestore-rules-proposal/firestore.rules.baseline-deployed: the ruleset that was live), and
  *   - the proposal (docs/firestore-rules-proposal/firestore.rules.proposed),
  * and proves: (1) every legitimate civic-voting / read flow behaves identically under both, (2) the only differences are
  * the intended restrictions on the seeded Canadian bills and their voting identifiers.
@@ -25,7 +25,9 @@ const {
 } = require('firebase/firestore');
 
 const ROOT = path.resolve(__dirname, '..');
-const CURRENT = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+// The baseline is the frozen copy of the ruleset that was live when the proposal was prepared (not firestore.rules, which
+// becomes the proposal once it is promoted), so these tests stay meaningful before and after promotion.
+const CURRENT = fs.readFileSync(path.join(ROOT, 'docs', 'firestore-rules-proposal', 'firestore.rules.baseline-deployed'), 'utf8');
 // CV_RULES_PROPOSED_PATH exists only so the tests can be mutation-checked against deliberately broken rule files.
 const PROPOSED = fs.readFileSync(process.env.CV_RULES_PROPOSED_PATH || path.join(ROOT, 'docs', 'firestore-rules-proposal', 'firestore.rules.proposed'), 'utf8');
 

@@ -63,6 +63,9 @@ jobs:
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs
+      # Rules proposal integrity (frozen baseline, banner-only promotion, read-only readiness probe logic); fakes only.
+      - name: Rules readiness tooling
+        run: node engine/test-rules-readiness.cjs
       # Private AI/provider credential safeguard: unit tests of the scanner, plus a scan of src/ and public/.
       # Firebase's intentionally public web API key is allowed; matched text is never printed.
       - name: Private credential safeguard (tests and source scan)

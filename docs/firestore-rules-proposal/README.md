@@ -1,5 +1,7 @@
 # Firestore rules proposal (NOT DEPLOYED)
 
+**Decision package (deployed baseline, exact diff, readiness results, deploy and rollback steps): [DEPLOYMENT.md](DEPLOYMENT.md).**
+
 `firestore.rules.proposed` is `firestore.rules` plus three narrow changes (search for `PROPOSED`). **This PR does not change `firestore.rules`, `firebase.json` or anything deployed.** Deploying is a separate decision.
 
 ## The three changes
