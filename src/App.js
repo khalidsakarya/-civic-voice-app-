@@ -85,6 +85,7 @@ import { HelmetProvider, Helmet } from 'react-helmet-async';
 import './App.css';
 import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
 import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
+import CanadianBillBrowser from './components/CanadianBillBrowser';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
 const CANADA_PROVINCE_TERRITORY_NAMES_REGION_GATE = [
@@ -18946,6 +18947,7 @@ function App() {
     id: fb.id || fb.sourceId,
     billNumber: fb.billNumber || fb.sourceId?.split(':')[0] || fb.id,
     shortTitle: fb.title || 'Untitled Bill',
+    longTitle: fb.longTitle || null,
     sponsor: fb.sponsor?.name || null,
     sponsorTitle: fb.sponsor?.title || null,
     status: fb.status || 'Status not available',
@@ -28863,8 +28865,8 @@ function App() {
                 id="legislative-hub"
                 icon={<FileText className="w-6 h-6" />}
                 title="Legislative Hub"
-                subtitle="Bills, laws & legislation"
-                meta={bills.length > 0 ? `${bills.length} Bills · ${laws.length} Laws` : `${laws.length} Laws · Bills being re-verified`}
+                subtitle="Bills before Parliament & key federal Acts"
+                meta={bills.length > 0 ? `${bills.length} bills (45th Parliament) · ${laws.length} key federal Acts` : `${laws.length} key federal Acts · Bills being re-verified`}
                 accent="#16a34a"
                 onClick={() => { clearCaFollowNotif('legislative-hub'); setView('legislative-hub'); }}
               />
@@ -30045,7 +30047,7 @@ function App() {
           </div>
         ) : (
           <div className="space-y-6">
-            {mappedBills.map(bill => (
+            <CanadianBillBrowser bills={mappedBills} renderBill={(bill) => (
               <div
                 key={bill.id}
                 className="relative bg-white rounded-lg shadow-md hover:shadow-xl transition-shadow border-2 border-transparent hover:border-blue-500"
@@ -30148,7 +30150,7 @@ function App() {
                   </div>
                 </div>
               </div>
-            ))}
+            )} />
           </div>
         )}
       </div>
@@ -31610,7 +31612,7 @@ function App() {
                     <a href={CA_BILLS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current bills on the official LEGISinfo site</a>
                   </div>
                 ) : (
-                  caBillSource.map(bill => {
+                  <CanadianBillBrowser bills={caBillSource} renderBill={(bill) => {
                     const isExpanded = expandedCaBills[bill.id] || false;
                     const uv = caBillVotes[bill.id] || null;
                     return (
@@ -31700,7 +31702,7 @@ function App() {
                         </div>
                       </div>
                     );
-                  })
+                  }} />
                 )}
               </div>
               </>);
@@ -33036,7 +33038,7 @@ function App() {
             <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Government Levels</span>
           </button>
           
-          <h1 className="text-2xl font-bold text-gray-800">Latest Laws & Regulations</h1>
+          <h1 className="text-2xl font-bold text-gray-800">Key Federal Statutes</h1>
           
           <div className="w-20"></div>
         </div>
@@ -33044,8 +33046,8 @@ function App() {
 
       <div className="max-w-7xl mx-auto px-4 py-8">
         <div className="bg-gradient-to-r from-purple-50 to-blue-50 border border-purple-200 rounded-lg p-6 mb-8">
-          <h2 className="text-2xl font-bold text-gray-800 mb-2">📜 Recently Implemented Laws</h2>
-          <p className="text-gray-600">New legislation and regulations affecting Canadians</p>
+          <h2 className="text-2xl font-bold text-gray-800 mb-2">📜 Key Federal Statutes</h2>
+          <p className="text-gray-600">A reference list of foundational federal Acts with links to the official text. It is a separate dataset from the bills before Parliament; bills that have received royal assent are tracked in the Legislative Hub.</p>
         </div>
 
         {laws.length === 0 ? (
