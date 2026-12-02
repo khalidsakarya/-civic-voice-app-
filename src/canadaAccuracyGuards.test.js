@@ -51,6 +51,35 @@ describe('Canadian bills are filtered and cannot be voted on', () => {
   });
 });
 
+describe('Canadian bills browsing (search, filters, 20 per page)', () => {
+  test('both Canadian bills screens render through the shared browser, which receives the official sorted list', () => {
+    expect((app.match(/<CanadianBillBrowser /g) || []).length).toBe(2);
+    expect(app).toMatch(/<CanadianBillBrowser bills=\{mappedBills\}/);
+    expect(app).toMatch(/<CanadianBillBrowser bills=\{caBillSource\}/);
+    expect(app).not.toMatch(/caBillSource\.map\(bill/);
+    expect(app).not.toMatch(/mappedBills\.map\(bill/);
+  });
+
+  test('the official sort and query are unchanged by the browser (sorting happens once, in fetchBills)', () => {
+    const body = functionBody('fetchBills');
+    expect(body).toMatch(/sortCanadianBills\(filterPublishableCanadianBills\(/);
+  });
+});
+
+describe('the federal hub does not conflate bills with the separate statutes list', () => {
+  test('the hub card labels the two datasets distinctly', () => {
+    expect(app).toMatch(/bills \(45th Parliament\) · \$\{laws\.length\} key federal Acts/);
+    expect(app).not.toMatch(/\$\{bills\.length\} Bills · \$\{laws\.length\} Laws/);
+    expect(app).toMatch(/subtitle="Bills before Parliament & key federal Acts"/);
+  });
+
+  test('the Canadian laws screen is described as a reference list, not "recently implemented" laws', () => {
+    expect(app).not.toMatch(/Recently Implemented Laws/);
+    expect(app).toMatch(/Key Federal Statutes/);
+    expect(app).toMatch(/separate dataset from the bills before Parliament/);
+  });
+});
+
 describe('Canadian election and polling content is hidden', () => {
   test('the Canadian hub no longer shows the fixed-date countdown or polling figures', () => {
     expect(app).not.toMatch(/days to next election/);
