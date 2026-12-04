@@ -1,0 +1,542 @@
+[
+ {
+  "id": "amanpreet-gill",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Amanpreet S. Gill",
+  "district": "Calgary Skyview",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "blaine-calkins",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Blaine Calkins",
+  "district": "Ponoka—Didsbury",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "burton-bailey",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Burton Bailey",
+  "district": "Red Deer",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-amanpreet-gill",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Amanpreet S. Gill",
+  "district": "Calgary Skyview",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-blaine-calkins",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Blaine Calkins",
+  "district": "Ponoka—Didsbury",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-burton-bailey",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Burton Bailey",
+  "district": "Red Deer",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-corey-hogan",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Corey Hogan",
+  "district": "Calgary Confederation",
+  "party": "Liberal",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-dalwinder-gill",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Dalwinder Gill",
+  "district": "Calgary McKnight",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-dane-lloyd",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Dane Lloyd",
+  "district": "Parkland",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-david-bexte",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "David Bexte",
+  "district": "Bow River",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-garnett-genuis",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Garnett Genuis",
+  "district": "Sherwood Park—Fort Saskatchewan",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-jagsharan-singh-mahal",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Jagsharan Singh Mahal",
+  "district": "Edmonton Southeast",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-jasraj-singh-hallan",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Jasraj Singh Hallan",
+  "district": "Calgary East",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-john-barlow",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "John Barlow",
+  "district": "Foothills",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-kerry-diotte",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Kerry Diotte",
+  "district": "Edmonton Griesbach",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-laila-goodridge",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Laila Goodridge",
+  "district": "Fort McMurray—Cold Lake",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-legislator-amanpreet-gill",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Amanpreet S. Gill",
+  "district": "Calgary Skyview",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:amanpreet-gill"
+ },
+ {
+  "id": "ca-legislator-blaine-calkins",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Blaine Calkins",
+  "district": "Ponoka—Didsbury",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:blaine-calkins"
+ },
+ {
+  "id": "ca-legislator-burton-bailey",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Burton Bailey",
+  "district": "Red Deer",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:burton-bailey"
+ },
+ {
+  "id": "ca-legislator-corey-hogan",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Corey Hogan",
+  "district": "Calgary Confederation",
+  "party": "Liberal",
+  "sourceId": "canada_openparliament_legislators:corey-hogan"
+ },
+ {
+  "id": "ca-legislator-dalwinder-gill",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Dalwinder Gill",
+  "district": "Calgary McKnight",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:dalwinder-gill"
+ },
+ {
+  "id": "ca-legislator-dane-lloyd",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Dane Lloyd",
+  "district": "Parkland",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:dane-lloyd"
+ },
+ {
+  "id": "ca-legislator-david-bexte",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "David Bexte",
+  "district": "Bow River",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:david-bexte"
+ },
+ {
+  "id": "ca-legislator-garnett-genuis",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Garnett Genuis",
+  "district": "Sherwood Park—Fort Saskatchewan",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:garnett-genuis"
+ },
+ {
+  "id": "ca-legislator-jagsharan-singh-mahal",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Jagsharan Singh Mahal",
+  "district": "Edmonton Southeast",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:jagsharan-singh-mahal"
+ },
+ {
+  "id": "ca-legislator-jasraj-singh-hallan",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Jasraj Singh Hallan",
+  "district": "Calgary East",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:jasraj-singh-hallan"
+ },
+ {
+  "id": "ca-legislator-john-barlow",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "John Barlow",
+  "district": "Foothills",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:john-barlow"
+ },
+ {
+  "id": "ca-legislator-kerry-diotte",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Kerry Diotte",
+  "district": "Edmonton Griesbach",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:kerry-diotte"
+ },
+ {
+  "id": "ca-legislator-laila-goodridge",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Laila Goodridge",
+  "district": "Fort McMurray—Cold Lake",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:laila-goodridge"
+ },
+ {
+  "id": "ca-legislator-matt-jeneroux",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Matt Jeneroux",
+  "district": "Edmonton Riverbend",
+  "party": "Liberal",
+  "sourceId": "canada_openparliament_legislators:matt-jeneroux"
+ },
+ {
+  "id": "ca-legislator-michael-cooper",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Michael Cooper",
+  "district": "St. Albert—Sturgeon River",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:michael-cooper"
+ },
+ {
+  "id": "ca-legislator-mike-lake",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Mike Lake",
+  "district": "Leduc—Wetaskiwin",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:mike-lake"
+ },
+ {
+  "id": "ca-legislator-pat-kelly",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Pat Kelly",
+  "district": "Calgary Crowfoot",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:pat-kelly"
+ },
+ {
+  "id": "ca-legislator-stephanie-kusie",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Stephanie Kusie",
+  "district": "Calgary Midnapore",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:stephanie-kusie"
+ },
+ {
+  "id": "ca-legislator-tom-kmiec",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Tom Kmiec",
+  "district": "Calgary Shepard",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:tom-kmiec"
+ },
+ {
+  "id": "ca-legislator-ziad-aboultaif",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Ziad Aboultaif",
+  "district": "Edmonton Manning",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators:ziad-aboultaif"
+ },
+ {
+  "id": "ca-matt-jeneroux",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Matt Jeneroux",
+  "district": "Edmonton Riverbend",
+  "party": "Liberal",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-michael-cooper",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Michael Cooper",
+  "district": "St. Albert—Sturgeon River",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-mike-lake",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Mike Lake",
+  "district": "Leduc—Wetaskiwin",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-pat-kelly",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Pat Kelly",
+  "district": "Calgary Crowfoot",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-stephanie-kusie",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Stephanie Kusie",
+  "district": "Calgary Midnapore",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-tom-kmiec",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Tom Kmiec",
+  "district": "Calgary Shepard",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ca-ziad-aboultaif",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Ziad Aboultaif",
+  "district": "Edmonton Manning",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "corey-hogan",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Corey Hogan",
+  "district": "Calgary Confederation",
+  "party": "Liberal",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "dalwinder-gill",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Dalwinder Gill",
+  "district": "Calgary McKnight",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "dane-lloyd",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Dane Lloyd",
+  "district": "Parkland",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "david-bexte",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "David Bexte",
+  "district": "Bow River",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "garnett-genuis",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Garnett Genuis",
+  "district": "Sherwood Park—Fort Saskatchewan",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "jagsharan-singh-mahal",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Jagsharan Singh Mahal",
+  "district": "Edmonton Southeast",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "jasraj-singh-hallan",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Jasraj Singh Hallan",
+  "district": "Calgary East",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "john-barlow",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "John Barlow",
+  "district": "Foothills",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "kerry-diotte",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Kerry Diotte",
+  "district": "Edmonton Griesbach",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "laila-goodridge",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Laila Goodridge",
+  "district": "Fort McMurray—Cold Lake",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "matt-jeneroux",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Matt Jeneroux",
+  "district": "Edmonton Riverbend",
+  "party": "Liberal",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "michael-cooper",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Michael Cooper",
+  "district": "St. Albert—Sturgeon River",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "mike-lake",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Mike Lake",
+  "district": "Leduc—Wetaskiwin",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "pat-kelly",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Pat Kelly",
+  "district": "Calgary Crowfoot",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "stephanie-kusie",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Stephanie Kusie",
+  "district": "Calgary Midnapore",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "tom-kmiec",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Tom Kmiec",
+  "district": "Calgary Shepard",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ },
+ {
+  "id": "ziad-aboultaif",
+  "jurisdiction": "CA",
+  "chamber": "House of Commons",
+  "name": "Ziad Aboultaif",
+  "district": "Edmonton Manning",
+  "party": "Conservative",
+  "sourceId": "canada_openparliament_legislators"
+ }
+]
