@@ -73,3 +73,14 @@ describe('seats', () => {
     expect(commonsLabel([])).toBe('House of Commons · 343 seats');
   });
 });
+
+describe('idempotent preparation (the cached list is prepared again on load)', () => {
+  test('preparing an already prepared roster keeps every MP', () => {
+    const roster = Array.from({ length: 336 }, (_, i) => official(2000 + i));
+    const once = prepareOfficialMps(roster);
+    const twice = prepareOfficialMps(once);
+    expect(twice).toHaveLength(336);
+    expect(twice).toEqual(once);
+    expect(prepareOfficialMps(JSON.parse(JSON.stringify(once)))).toEqual(once); // through the JSON cache
+  });
+});

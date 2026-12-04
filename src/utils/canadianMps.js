@@ -12,7 +12,8 @@ export const CA_MP_FILTERS = [
 ];
 export const CA_MP_LIMIT = 400; // above the 343 seats of the House of Commons
 export const CA_COMMONS_SEATS = 343; // 2023 Representation Order (45th Parliament)
-export const CA_MP_CACHE_KEY = 'members:CA:ourcommons';
+// v2: entries written by the first release held mapped records that the publish filter rejected; they are ignored.
+export const CA_MP_CACHE_KEY = 'members:CA:ourcommons:v2';
 export const CA_MP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const CA_MPS_OFFICIAL_URL = 'https://www.ourcommons.ca/members/en';
 
@@ -33,10 +34,13 @@ export function isOfficialMp(doc) {
   return !!doc && doc.officialSource === 'ourcommons' && doc.jurisdiction === 'CA' && OFFICIAL_ID.test(String(doc.id)) && !!doc.name;
 }
 
-/** Plain-JSON shape the screens use (no photo fields). */
+/** Plain-JSON shape the screens use (no photo fields). Keeps the official markers so mapping is idempotent (cache). */
 export function mapOfficialMp(doc) {
   return {
     id: doc.id,
+    jurisdiction: 'CA',
+    officialSource: 'ourcommons',
+    chamber: 'House of Commons',
     personId: doc.personId,
     name: doc.name,
     firstName: doc.firstName || '',
