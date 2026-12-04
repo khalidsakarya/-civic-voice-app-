@@ -86,6 +86,7 @@ import './App.css';
 import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
 import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, loadCachedCanadianBills, saveCachedCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
+import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
 const CANADA_PROVINCE_TERRITORY_NAMES_REGION_GATE = [
@@ -1985,7 +1986,7 @@ function App() {
   const pendingVoteRef = useRef(null);
   /** Avoid repeating Firestore reads when the location gate is opened multiple times per session. */
   const locationGateSubnationalFetchDoneRef = useRef(false);
-  const provincialExplorerFirestoreFetchDoneRef = useRef(false);
+  const provincialExplorerFirestoreFetchDoneRef = useRef({}); // per country: { CA: true, US: true }
   const provincialExplorerMapsAppliedRef = useRef(null);
   /** Australian states/territories explorer: map keyed by abbreviation (`null` = hardcoded only). */
   const [auExplorerFirestoreByAbbr, setAuExplorerFirestoreByAbbr] = useState(null);
@@ -3261,46 +3262,41 @@ function App() {
   }, [caLiveData, caFollows, caMpFollows]);
   // ────────────────────────────────────────────────────────────────────────────
 
+  // Public jurisdiction records change rarely: reuse a copy for 24 h; fall back to a stale copy if Firestore is unreadable.
+  const loadSubnationalJurisdictionsCached = async (cc) => (await cachedFetch({
+    storage: browserStorage(),
+    key: `subnational_jurisdictions:${cc}`,
+    ttlMs: 24 * 60 * 60 * 1000,
+    fetcher: () => fetchSubnationalJurisdictions(cc),
+    validate: (rows) => Array.isArray(rows) && rows.length > 0,
+  })).value;
+
   // Provincial / state explorer: Firestore identity + enriched fields overlaid on hardcoded rows.
+  // Read only for the selected country (Canada or US), at most once per session, through the 24 h browser cache.
+  // Until (or unless) a complete set arrives, the hardcoded rows are shown, as before.
   useEffect(() => {
-    if (provincialExplorerFirestoreFetchDoneRef.current) return;
-    let cancelled = false;
+    const cc = selectedCountry?.type === 'canada' ? 'CA' : selectedCountry?.type === 'usa' ? 'US' : null;
+    if (!cc || provincialExplorerFirestoreFetchDoneRef.current[cc]) return;
+    provincialExplorerFirestoreFetchDoneRef.current[cc] = true;
     (async () => {
-      const [usRows, caRows] = await Promise.all([
-        fetchSubnationalJurisdictions('US'),
-        fetchSubnationalJurisdictions('CA'),
-      ]);
-      if (cancelled) return;
-      const usStatesOnly = usRows.filter((r) => String(r.abbreviation).toUpperCase() !== 'DC');
-      if (usStatesOnly.length !== 50 || caRows.length !== 13) {
-        if (!cancelled) setProvincialExplorerFirestoreByAbbr(null);
-        provincialExplorerFirestoreFetchDoneRef.current = true;
-        return;
-      }
-      const usMap = {};
-      usStatesOnly.forEach((r) => {
-        usMap[String(r.abbreviation).toUpperCase()] = r;
+      const rows = (await loadSubnationalJurisdictionsCached(cc)) || [];
+      const usable = cc === 'US' ? rows.filter((r) => String(r.abbreviation).toUpperCase() !== 'DC') : rows;
+      if (usable.length !== (cc === 'US' ? 50 : 13)) return;
+      const map = {};
+      usable.forEach((r) => {
+        map[String(r.abbreviation).toUpperCase()] = r;
       });
-      const caMap = {};
-      caRows.forEach((r) => {
-        caMap[String(r.abbreviation).toUpperCase()] = r;
-      });
-      if (!cancelled) {
-        setProvincialExplorerFirestoreByAbbr({ us: usMap, ca: caMap });
-      }
-      provincialExplorerFirestoreFetchDoneRef.current = true;
+      setProvincialExplorerFirestoreByAbbr((prev) => ({ ...(prev || {}), [cc === 'US' ? 'us' : 'ca']: map }));
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [selectedCountry?.type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Australian state/territory explorer: Firestore overlay (8 jurisdictions by abbreviation).
   useEffect(() => {
-    if (auExplorerFirestoreFetchDoneRef.current) return;
+    if (selectedCountry?.type !== 'australia') return undefined; // read only when Australia is opened
+    if (auExplorerFirestoreFetchDoneRef.current) return undefined;
     let cancelled = false;
     (async () => {
-      const auRows = await fetchSubnationalJurisdictions('AU');
+      const auRows = (await loadSubnationalJurisdictionsCached('AU')) || [];
       if (cancelled) return;
       if (auRows.length !== 8) {
         if (!cancelled) setAuExplorerFirestoreByAbbr(null);
@@ -3325,14 +3321,15 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [selectedCountry?.type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // UK England regions explorer: overlay when Firestore has exactly 13 UK jurisdictions (4 nations + 9 regions).
   useEffect(() => {
-    if (ukExplorerFirestoreFetchDoneRef.current) return;
+    if (selectedCountry?.type !== 'uk') return undefined; // read only when the UK is opened
+    if (ukExplorerFirestoreFetchDoneRef.current) return undefined;
     let cancelled = false;
     (async () => {
-      const ukRows = await fetchSubnationalJurisdictions('UK');
+      const ukRows = (await loadSubnationalJurisdictionsCached('UK')) || [];
       if (cancelled) return;
       if (!Array.isArray(ukRows) || ukRows.length !== 13) {
         if (!cancelled) setUkExplorerFirestoreRows(null);
@@ -3353,7 +3350,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [selectedCountry?.type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Global keyboard shortcut: Cmd/Ctrl+K to open search
   useEffect(() => {
@@ -3373,16 +3370,19 @@ function App() {
     fetchMPs();
     fetchBills();
     fetchLaws();
-    fetchCongressMembers();
     initializeUSDepartments();
     initializeUSBills();
     initializeUSLaws();
     initializeAuBills();
     initializeCanadaLaws();
-    // Load live CA notifications from Firestore
-    getDocs(query(collection(db, 'news_alerts'), where('country', '==', 'CA'), orderBy('timestamp', 'desc'), limit(20)))
-      .then(snap => {
-        const notifs = snap.docs.map(d => {
+    // Load live CA notifications from Firestore (reused for 15 min; stale copy if Firestore is unreadable)
+    cachedFetch({
+      storage: browserStorage(),
+      key: 'news_alerts:CA',
+      ttlMs: 15 * 60 * 1000,
+      validate: Array.isArray,
+      fetcher: () => getDocs(query(collection(db, 'news_alerts'), where('country', '==', 'CA'), orderBy('timestamp', 'desc'), limit(20))).then(snap => {
+        return snap.docs.map(d => {
           const data = d.data();
           return {
             id: d.id,
@@ -3393,21 +3393,38 @@ function App() {
             timestamp: data.timestamp?.toDate?.()?.toISOString?.() || data.timestamp || new Date().toISOString(),
           };
         });
-        setLiveCANotifs(notifs);
-      })
-      .catch(e => console.warn('[CA:notifs] Firestore load failed:', e.message));
+      }).catch((e) => { console.warn('[CA:notifs] Firestore load failed:', e.message); throw e; }),
+    }).then(({ value }) => { if (Array.isArray(value)) setLiveCANotifs(value); });
   }, []);
 
-  // Load Firestore vote counts on mount
+  // US Congress members (the whole collection) are read only once the US section is used; the US is not part of the
+  // Canadian v1 launch, so Canadian visitors no longer pay for these reads at start-up.
+  const congressFetchStartedRef = useRef(false);
+  useEffect(() => {
+    if (congressFetchStartedRef.current) return;
+    if (selectedCountry?.type !== 'usa' && !String(view || '').startsWith('us-')) return;
+    congressFetchStartedRef.current = true;
+    fetchCongressMembers();
+  }, [selectedCountry?.type, view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load Firestore vote counts on mount. The aggregates are reused for 10 minutes (other visitors' new votes can appear up
+  // to 10 minutes later); the copy is dropped as soon as this visitor votes, so their own vote is never served stale.
+  // Vote identifiers, the aggregates in Firestore and the voting writes are unchanged.
   useEffect(() => {
     const loadVoteCounts = async () => {
-      try {
-        const snap = await getDocs(collection(db, 'vote_counts'));
-        if (snap.empty) return;
-        const counts = {};
-        snap.forEach(d => { counts[d.id] = d.data(); });
-        setFirestoreVoteCounts(counts);
-      } catch (_) {}
+      const { value } = await cachedFetch({
+        storage: browserStorage(),
+        key: 'vote_counts',
+        ttlMs: 10 * 60 * 1000,
+        validate: (v) => !!v && typeof v === 'object' && !Array.isArray(v),
+        fetcher: async () => {
+          const snap = await getDocs(collection(db, 'vote_counts'));
+          const counts = {};
+          snap.forEach(d => { counts[d.id] = d.data(); });
+          return counts;
+        },
+      });
+      if (value && Object.keys(value).length > 0) setFirestoreVoteCounts(value);
     };
     loadVoteCounts();
   }, []);
@@ -5880,6 +5897,7 @@ function App() {
       if (newVote) updates[newVote] = increment(1);
       if (Object.keys(updates).length > 0) {
         await setDoc(doc(db, 'vote_counts', politicianId), updates, { merge: true });
+        removeCache(browserStorage(), 'vote_counts'); // the next visit reads fresh aggregates including this vote
       }
       if (newVote) {
         await addDoc(collection(db, 'citizen_votes'), {
