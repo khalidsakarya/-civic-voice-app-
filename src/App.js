@@ -87,6 +87,7 @@ import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
 import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, loadCachedCanadianBills, saveCachedCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
 import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
+import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './utils/mpVoteDisplay';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
@@ -2181,6 +2182,7 @@ function App() {
     } catch { return {}; }
   });
   const [firestoreVoteCounts, setFirestoreVoteCounts] = useState({});
+  const [voteCountsStatus, setVoteCountsStatus] = useState('loading'); // loading | ready | unavailable (shared totals)
   const [newsItems, setNewsItems] = useState({});           // keyed by cc: 'CA'|'US'|'UK'|'AU'
   const [newsLoading, setNewsLoading] = useState({});       // keyed by cc
   const [newsUserVotes, setNewsUserVotes] = useState(() => {
@@ -3433,7 +3435,12 @@ function App() {
           return counts;
         },
       });
-      if (value && Object.keys(value).length > 0) setFirestoreVoteCounts(value);
+      if (value && typeof value === 'object') {
+        if (Object.keys(value).length > 0) setFirestoreVoteCounts(value);
+        setVoteCountsStatus('ready');
+      } else {
+        setVoteCountsStatus('unavailable'); // no cache and Firestore unreadable: show "–", not 0
+      }
     };
     loadVoteCounts();
   }, []);
@@ -29662,10 +29669,12 @@ function App() {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
                 {filtered.map((member, i) => {
-                  const _caMpVc = caMemberVotes[member.name] || { support: 0, oppose: 0, concerned: 0, userVote: null };
-                  const support = _caMpVc.support || 0;
-                  const oppose = _caMpVc.oppose || 0;
-                  const concerned = _caMpVc.concerned || 0;
+                  // Shared totals (vote_counts, by the MP's voteId); the visitor's own selection stays browser-local.
+                  const _caMpVc = caMemberVotes[member.name] || { userVote: null };
+                  const _shared = sharedVoteCounts(firestoreVoteCounts, voteCountsStatus, mpVoteId(member));
+                  const support = _shared.support;
+                  const oppose = _shared.oppose;
+                  const concerned = _shared.concerned;
                   const userVote = _caMpVc.userVote || null;
                   const initials = (member.name || '').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
                   const color = getPartyColor(member.party);
@@ -29733,21 +29742,21 @@ function App() {
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'support' ? 'bg-green-100 text-green-700 ring-1 ring-green-400' : 'text-green-600 hover:bg-green-50'}`}
                         >
                           <ThumbsUp className="w-3 h-3" />
-                          <span>{support.toLocaleString()}</span>
+                          <span title={_shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(support)}</span>
                         </button>
                         <button
                           onClick={() => voteCaMember(member.name, 'concerned', mpVoteId(member))}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'concerned' ? 'bg-amber-100 text-amber-600 ring-1 ring-amber-400' : 'text-amber-500 hover:bg-amber-50'}`}
                         >
                           <AlertCircle className="w-3 h-3" />
-                          <span>{concerned.toLocaleString()}</span>
+                          <span title={_shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(concerned)}</span>
                         </button>
                         <button
                           onClick={() => voteCaMember(member.name, 'oppose', mpVoteId(member))}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'oppose' ? 'bg-red-100 text-red-700 ring-1 ring-red-400' : 'text-red-600 hover:bg-red-50'}`}
                         >
                           <ThumbsDown className="w-3 h-3" />
-                          <span>{oppose.toLocaleString()}</span>
+                          <span title={_shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(oppose)}</span>
                         </button>
                       </div>
 
@@ -33329,7 +33338,9 @@ function App() {
 
           {/* MP Voting Section */}
           {(() => {
-            const _mpVc = caMemberVotes[selectedMember.name] || { support: 0, oppose: 0, concerned: 0, userVote: null };
+            // Shared totals (vote_counts, by the MP's voteId); the visitor's own selection stays browser-local.
+            const _mpVc = caMemberVotes[selectedMember.name] || { userVote: null };
+            const _mpShared = sharedVoteCounts(firestoreVoteCounts, voteCountsStatus, mpVoteId(selectedMember));
             const mpUserVote = _mpVc.userVote || null;
             return (
               <div className="border-t pt-6 mt-6">
@@ -33339,21 +33350,21 @@ function App() {
                     <div className="flex items-center gap-3">
                       <ThumbsUp className="w-6 h-6 text-green-600" />
                       <div>
-                        <div className="text-2xl font-bold text-gray-800">{(_mpVc.support || 0).toLocaleString()}</div>
+                        <div className="text-2xl font-bold text-gray-800" title={_mpShared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(_mpShared.support)}</div>
                         <div className="text-sm text-gray-600">Support</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
                       <AlertCircle className="w-6 h-6 text-amber-500" />
                       <div>
-                        <div className="text-2xl font-bold text-gray-800">{(_mpVc.concerned || 0).toLocaleString()}</div>
+                        <div className="text-2xl font-bold text-gray-800" title={_mpShared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(_mpShared.concerned)}</div>
                         <div className="text-sm text-gray-600">Concerned</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
                       <ThumbsDown className="w-6 h-6 text-red-600" />
                       <div>
-                        <div className="text-2xl font-bold text-gray-800">{(_mpVc.oppose || 0).toLocaleString()}</div>
+                        <div className="text-2xl font-bold text-gray-800" title={_mpShared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(_mpShared.oppose)}</div>
                         <div className="text-sm text-gray-600">Oppose</div>
                       </div>
                     </div>
