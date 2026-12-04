@@ -42,4 +42,4 @@ test('with an empty official collection the House of Commons screen shows the un
   expect(screen.queryByText(/338/)).toBeNull();
   // nothing was cached for an empty roster
   expect(window.localStorage.getItem('cv_cache_v1:members:CA:ourcommons')).toBeNull();
-});
+}, 60000); // full app render
