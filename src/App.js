@@ -87,6 +87,7 @@ import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
 import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, loadCachedCanadianBills, saveCachedCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
 import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
+import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
 const CANADA_PROVINCE_TERRITORY_NAMES_REGION_GATE = [
@@ -2295,6 +2296,7 @@ function App() {
   const [mps, setMps] = useState([]);
   const [bills, setBills] = useState([]);
   const [laws, setLaws] = useState([]);
+  const [mpsStatus, setMpsStatus] = useState('idle'); // idle | loading | ready | empty | error (official roster)
   const [liveCANotifs, setLiveCANotifs] = useState([]);
   
   // US data
@@ -3367,7 +3369,6 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetchMPs();
     fetchBills();
     fetchLaws();
     initializeUSDepartments();
@@ -3396,6 +3397,14 @@ function App() {
       }).catch((e) => { console.warn('[CA:notifs] Firestore load failed:', e.message); throw e; }),
     }).then(({ value }) => { if (Array.isArray(value)) setLiveCANotifs(value); });
   }, []);
+
+  // The official MP roster is read when the Canadian section is entered (24 h browser cache), not at start-up.
+  const mpsFetchStartedRef = useRef(false);
+  useEffect(() => {
+    if (mpsFetchStartedRef.current || selectedCountry?.type !== 'canada') return;
+    mpsFetchStartedRef.current = true;
+    fetchMPs();
+  }, [selectedCountry?.type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // US Congress members (the whole collection) are read only once the US section is used; the US is not part of the
   // Canadian v1 launch, so Canadian visitors no longer pay for these reads at start-up.
@@ -5370,25 +5379,33 @@ function App() {
     setLaws(canadaLawsData);
   };
   
+  // Official House of Commons roster only (jurisdiction CA, officialSource ourcommons): the legacy documents are never
+  // selected, and the limit covers all 343 seats. Reused for 24 h through the browser cache; an empty collection (before the
+  // roster is imported) leaves the list empty and is not cached.
   const fetchMPs = async () => {
+    setMpsStatus('loading');
+    setLoading(true);
     try {
-      setLoading(true);
-      const snap = await getDocs(query(collection(db, 'members'), where('jurisdiction', '==', 'CA'), limit(50)));
-      const data = snap.docs.map(d => {
-        const r = d.data();
-        return {
-          id: d.id,
-          name: r.name || r.member_name || '',
-          riding: r.riding || r.constituency || r.electoral_district || '',
-          party: r.party || '',
-          province: r.province || '',
-          photo_url: r.photo_url || r.photo || null,
-          ...r,
-        };
+      const { value } = await cachedFetch({
+        storage: browserStorage(),
+        key: CA_MP_CACHE_KEY,
+        ttlMs: CA_MP_CACHE_TTL_MS,
+        validate: (v) => Array.isArray(v) && v.length > 0,
+        fetcher: async () => {
+          const snap = await getDocs(query(
+            collection(db, 'members'),
+            ...CA_MP_FILTERS.map(([field, op, val]) => where(field, op, val)),
+            limit(CA_MP_LIMIT),
+          ));
+          return prepareOfficialMps(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        },
       });
-      setMps(data);
+      const list = prepareOfficialMps(Array.isArray(value) ? value : []);
+      setMps(list);
+      setMpsStatus(list.length ? 'ready' : 'empty');
     } catch (err) {
       console.error('Error fetching MPs from Firestore:', err);
+      setMpsStatus('error');
     } finally {
       setLoading(false);
     }
@@ -6915,7 +6932,8 @@ function App() {
     sumDash?.memberCACommons != null && sumDash?.memberCASenate != null
       ? sumDash.memberCACommons + sumDash.memberCASenate
       : sumDash?.memberCAParliament ?? null;
-  const canadaMembersHub = caParliamentCardCount ?? (mps.length || 338);
+  const canadaMembersHub = caParliamentCardCount ?? (mps.length || null);
+  const canadaMembersLabel = caParliamentCardCount != null ? null : commonsLabel(mps); // e.g. "336 MPs · 7 vacant seats"
   const usMembersHub = sumDash?.memberUSCongress ?? (congressMembers.length || 535);
   const auMembersHub = sumDash?.memberAUTotal ?? sumDash?.memberAUHouse ?? 227;
   const ukMembersHub = sumDash?.memberUK ?? 650;
@@ -6937,7 +6955,7 @@ function App() {
   };
 
   const countries = [
-    { id: 1, name: 'Canada',        flag: '🇨🇦', members: canadaMembersHub, type: 'canada'    },
+    { id: 1, name: 'Canada',        flag: '🇨🇦', members: canadaMembersHub, membersLabel: canadaMembersLabel, type: 'canada'    },
     { id: 2, name: 'United States', flag: '🇺🇸', members: usMembersHub,     type: 'usa'       },
     { id: 3, name: 'Australia',     flag: '🇦🇺', members: auMembersHub,     type: 'australia' },
     { id: 4, name: 'United Kingdom',flag: '🇬🇧', members: ukMembersHub,     type: 'uk'        },
@@ -8964,7 +8982,7 @@ function App() {
                       <p className="text-xl font-black leading-tight" style={{ color: meta.textColor }}>{country.name}</p>
                       <p className="text-sm mt-0.5 leading-snug" style={{ color: meta.subColor }}>{meta.desc}</p>
                       <p className="text-xs mt-1.5 font-semibold uppercase tracking-wide" style={{ color: meta.arrowColor }}>
-                        {country.members.toLocaleString()} elected members
+                        {country.membersLabel || `${country.members.toLocaleString()} elected members`}
                       </p>
                     </div>
                     {/* Arrow */}
@@ -8986,7 +9004,7 @@ function App() {
               >
                 <div className="text-7xl mb-6 text-center animate-pulse-slow">{country.flag}</div>
                 <h2 className="text-3xl font-bold text-gray-800 mb-3 text-center text-shadow">{country.name}</h2>
-                <p className="text-gray-600 text-center text-lg mb-4">{country.members} elected members</p>
+                <p className="text-gray-600 text-center text-lg mb-4">{country.membersLabel || `${country.members} elected members`}</p>
                 <div className="flex items-center justify-center gap-2 text-blue-600 font-semibold mt-4">
                   <span>Explore Government</span>
                   <ChevronRight className="w-5 h-5" />
@@ -28761,12 +28779,12 @@ function App() {
 
     // ── Canada: dedicated mobile-first unified theme ─────────────────────────
     if (!isUSA) {
-      const caCommonsForLabel = sumDash?.memberCACommons ?? 338;
+      const caCommonsForLabel = sumDash?.memberCACommons != null ? `${sumDash.memberCACommons} MPs` : commonsLabel(mps);
       const caSenateForLabel  = sumDash?.memberCASenate  ?? 105;
       const caBicameralFootnote =
         sumDash?.memberCAParliament != null && (sumDash.memberCACommons == null || sumDash.memberCASenate == null)
           ? `${sumDash.memberCAParliament} Parliamentarians`
-          : `${caCommonsForLabel} MPs · ${caSenateForLabel} Senators`;
+          : `${caCommonsForLabel} · ${caSenateForLabel} Senators`;
 
       // Helper: individual CA card
       const CaCard = ({ id, icon, title, subtitle, meta, onClick, accent = '#C41230', noFollow = false, children }) => {
@@ -29460,7 +29478,8 @@ function App() {
     );
   };
 
-  const voteCaMember = (name, vote) => {
+  // voteId: the MP's explicit identifier (mpVoteId); the name-based identifier is only the fallback for older records.
+  const voteCaMember = (name, vote, voteId) => {
     requireRegion(() => {
       logEvent('vote_politician', { country: 'CA', itemId: name });
       setCaMemberVotes(prev => {
@@ -29476,7 +29495,7 @@ function App() {
         const next = { ...prev, [name]: { support, oppose, concerned, userVote: newVote } };
         try { localStorage.setItem('cvCaMemberVotes', JSON.stringify(next)); } catch (_) {}
         if (newVote === 'concerned') storeConcernedRegion('ca-member', name);
-        submitVote(toVoteId('ca-mp', name), 'CA', cur.userVote, newVote);
+        submitVote(voteId || toVoteId('ca-mp', name), 'CA', cur.userVote, newVote);
         return next;
       });
     });
@@ -29486,7 +29505,8 @@ function App() {
     const CA_SENATE_PARTIES = ['ISG', 'Conservative', 'CSG', 'PSG', 'Non-affiliated'];
     const CA_MP_PARTIES = [...new Set(mps.map(m => m.party))].sort();
 
-    const caHoCHeadline = summaryStatsDashboard?.memberCACommons ?? (mps.length || 338);
+    const caSeats = commonsSeatSummary(mps);
+    const caHoCHeadline = caSeats ? `${caSeats.sitting} sitting MPs, ${caSeats.vacant} vacant seat${caSeats.vacant === 1 ? '' : 's'}` : '343 seats';
     const caSenateHeadline = summaryStatsDashboard?.memberCASenate ?? 105;
 
     const isSenate = caChamber === 'Senate';
@@ -29531,7 +29551,7 @@ function App() {
               <span className="text-4xl">🏛️</span>
               <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 text-shadow">Federal Parliament</h1>
             </div>
-            <p className="text-gray-600 text-base sm:text-lg">Senate ({caSenateHeadline} senators) · House of Commons ({caHoCHeadline} MPs)</p>
+            <p className="text-gray-600 text-base sm:text-lg">Senate ({caSenateHeadline} senators) · House of Commons ({caHoCHeadline})</p>
             <div className="w-24 h-1 bg-gradient-to-r from-red-500 to-rose-500 mt-3 rounded-full" />
           </div>
 
@@ -29617,6 +29637,18 @@ function App() {
             );
           })()}
 
+          {/* House of Commons: official roster not available yet (before the import, or Firestore unreadable) */}
+          {!isSenate && (mpsStatus === 'empty' || mpsStatus === 'error') && (
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center mb-6" data-testid="ca-mp-roster-unavailable">
+              <h3 className="text-lg font-semibold text-gray-800 mb-2">House of Commons roster temporarily unavailable</h3>
+              <p className="text-gray-600">The official list of Members of Parliament is being loaded from the House of Commons. Please check back soon.</p>
+              <a href={CA_MPS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current MPs on ourcommons.ca</a>
+            </div>
+          )}
+          {!isSenate && mpsStatus === 'loading' && (
+            <p className="text-sm text-gray-500 mb-4">Loading the official House of Commons roster…</p>
+          )}
+
           {/* Results count */}
           {(!(!isSenate && loading)) && (
             <p className="text-sm text-gray-500 mb-4">
@@ -29680,8 +29712,13 @@ function App() {
                         </div>
                         <div className="flex items-center gap-2 text-gray-600">
                           <Calendar className="w-4 h-4 flex-shrink-0" />
-                          <span>{yearsInOffice} {yearsInOffice === 1 ? 'year' : 'years'} in office</span>
+                          <span>{!isSenate && member.startDate ? `Current term since ${member.startDate}` : `${yearsInOffice} ${yearsInOffice === 1 ? 'year' : 'years'} in office`}</span>
                         </div>
+                        {!isSenate && member.sourceUrl && (
+                          <a href={member.sourceUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="inline-block text-blue-700 hover:underline text-sm">
+                            Official House of Commons page ↗
+                          </a>
+                        )}
                       </div>
 
                       {/* View profile link */}
@@ -29692,21 +29729,21 @@ function App() {
                       {/* Vote buttons */}
                       <div className="flex items-center gap-2 mt-3 flex-wrap" onClick={e => e.stopPropagation()}>
                         <button
-                          onClick={() => voteCaMember(member.name, 'support')}
+                          onClick={() => voteCaMember(member.name, 'support', mpVoteId(member))}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'support' ? 'bg-green-100 text-green-700 ring-1 ring-green-400' : 'text-green-600 hover:bg-green-50'}`}
                         >
                           <ThumbsUp className="w-3 h-3" />
                           <span>{support.toLocaleString()}</span>
                         </button>
                         <button
-                          onClick={() => voteCaMember(member.name, 'concerned')}
+                          onClick={() => voteCaMember(member.name, 'concerned', mpVoteId(member))}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'concerned' ? 'bg-amber-100 text-amber-600 ring-1 ring-amber-400' : 'text-amber-500 hover:bg-amber-50'}`}
                         >
                           <AlertCircle className="w-3 h-3" />
                           <span>{concerned.toLocaleString()}</span>
                         </button>
                         <button
-                          onClick={() => voteCaMember(member.name, 'oppose')}
+                          onClick={() => voteCaMember(member.name, 'oppose', mpVoteId(member))}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'oppose' ? 'bg-red-100 text-red-700 ring-1 ring-red-400' : 'text-red-600 hover:bg-red-50'}`}
                         >
                           <ThumbsDown className="w-3 h-3" />
@@ -33281,6 +33318,11 @@ function App() {
                   <Globe className="w-4 h-4" />
                   <span>{selectedMember.province}</span>
                 </div>
+                {selectedMember.sourceUrl && (
+                  <a href={selectedMember.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline font-medium">
+                    Official House of Commons page ↗
+                  </a>
+                )}
               </div>
             </div>
           </div>
@@ -33319,7 +33361,7 @@ function App() {
 
                   <div className="flex flex-col sm:flex-row gap-3">
                     <button
-                      onClick={() => voteCaMember(selectedMember.name, 'support')}
+                      onClick={() => voteCaMember(selectedMember.name, 'support', mpVoteId(selectedMember))}
                       className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
                         mpUserVote === 'support' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 hover:bg-green-100'
                       }`}
@@ -33328,7 +33370,7 @@ function App() {
                       <span className="text-sm sm:text-base">{mpUserVote === 'support' ? 'Supporting' : 'Support'}</span>
                     </button>
                     <button
-                      onClick={() => voteCaMember(selectedMember.name, 'concerned')}
+                      onClick={() => voteCaMember(selectedMember.name, 'concerned', mpVoteId(selectedMember))}
                       className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
                         mpUserVote === 'concerned' ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
                       }`}
@@ -33337,7 +33379,7 @@ function App() {
                       <span className="text-sm sm:text-base">{mpUserVote === 'concerned' ? 'Concerned' : 'Concerned'}</span>
                     </button>
                     <button
-                      onClick={() => voteCaMember(selectedMember.name, 'oppose')}
+                      onClick={() => voteCaMember(selectedMember.name, 'oppose', mpVoteId(selectedMember))}
                       className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
                         mpUserVote === 'oppose' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'
                       }`}

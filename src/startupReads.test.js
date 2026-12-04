@@ -16,7 +16,7 @@ const effectContaining = (marker) => {
 
 describe('start-up reads', () => {
   test('the mount effect no longer reads US Congress members', () => {
-    const { body, deps } = effectContaining('fetchMPs();');
+    const { body, deps } = effectContaining('fetchBills();\n    fetchLaws();');
     expect(deps).toBe('[]');
     expect(body).not.toMatch(/fetchCongressMembers\(\)/);
   });
