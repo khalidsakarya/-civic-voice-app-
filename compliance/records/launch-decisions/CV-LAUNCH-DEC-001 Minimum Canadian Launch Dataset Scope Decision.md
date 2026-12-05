@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-LAUNCH-DEC-001 |
-| **Version** | 0.1 |
-| **Status** | Draft |
+| **Version** | 0.2 (revision 2026-12-04; see "Revision 2026-12-04" below) |
+| **Status** | Draft. The 2026-12-04 revision is proposed for Founder approval with the accuracy-quarantine PR. |
 | **Decision Type** | Launch Scope — Minimum Dataset Selection |
 | **Owner** | Founder / Product Lead · Founder / Data Lead |
 | **Decision Date** | 2026-08-02 |
@@ -22,6 +22,47 @@
 >
 > **Selected does not mean ready to display.** It means the dataset is confirmed in
 > scope for the first launch and should proceed through the verification pipeline.
+
+---
+
+## Revision 2026-12-04: current Canadian v1 scope (supersedes the dataset lists below where they conflict)
+
+The original decision (2026-08-02) covered five Ontario-centric datasets. The application now also shows federal datasets and data for all 13 provinces and territories, and it still contained legacy engine-generated content. This revision records what is approved, what is retained pending re-verification, and what is quarantined from public display. **Quarantined data is not deleted**: the Firestore documents remain, and the display gates live in `src/utils/caQuarantine.js`.
+
+### A. Approved official datasets (verified, publicly displayed)
+| Dataset | Source | Firestore | Record |
+|---|---|---|---|
+| House of Commons MP roster (336 sitting MPs, 343 seats) | House of Commons open data | `members/ca-mp-<PersonId>` | CV-REC-001-2026-12-04-MP-ROSTER-IMPORT-CA |
+| Federal bills, 45th Parliament 1st session (205) | LEGISinfo (Library of Parliament) | `bills/legisinfo-45-1-*` | Plan-hash import and read-back of 2026-12-01 (change record to be added) |
+| Unemployment, 13 provinces and territories (monthly, automated) | Statistics Canada LFS | `subnational_economic_social_stats/CA-*` | CV-REC-001 per jurisdiction |
+| Registered charities, 13 provinces and territories | CRA List of Charities (2024) | `subnational_tax_exempt_entities/CA-*` | CV-REC-001 per jurisdiction |
+| Grants / public payments: AB, BC, NB, NS, QC; ON (FY 2024-25; licence review pending) | Provincial open data | `subnational_grants/CA-*` | CV-REC-001 per jurisdiction |
+| Federal unemployment rate | Statistics Canada LFS | `social_stats/CA_unemploymentRate` | Written 2026-10-25 (manual) |
+
+### B. Retained, official source but not yet re-verified (shown; re-verification or automation pending)
+MP votes, attendance and committees (`member_votes`, `member_attendance`, `member_committees`; House of Commons, last engine update June 2026); cabinet (`department_heads`, canada.ca, May 2026); ministries and departmental spending (`federal_departments`, `department_expenses`; Treasury Board); federal contracts (`government_contracts`; proactive disclosure); Supreme Court justices and decisions (`supreme_court_*`; scc-csc.ca); government news releases (`news_alerts`); social and economic indicators that carry an official source URL (`social_stats`); provincial premiers' statutory salary and recent official activity (`subnational_leader_transparency`); MP and PM official expenses (`member_expenses`; open.canada.ca).
+
+### C. Quarantined from public display (Canada only; data retained)
+| Content | Where it appeared | Reason |
+|---|---|---|
+| Controversies (`controversies`) | PM profile; hub card counter | Media-sourced, not an official source |
+| Promise tracker (`promise_tracker`) | PM profile; promise page | Fragments extracted from a party platform and scored Kept/Broken without an official source |
+| Lobbying records (`member_lobbying`) | PM profile, MP pages, Senator panel | CV-DATA-009 deferred (high-risk); not reviewed per record |
+| "Corporate connections" (`member_corporate_affiliations`) | PM profile, MP pages | Inferred from lobbying registrations, incl. "lobbying connection" flags; deferred |
+| Ethics disclosures, declared assets, stock holdings, gifts (`member_disclosures`, premier transparency sections) | PM profile, MP pages, premier panels | CV-DATA-012 / CV-DATA-016 category; deferred, second review required |
+| Premier campaign finance (named contributors) | Premier panels | CV-DATA-011 category (named donors); deferred |
+| Engine "national fiscal snapshot" (`government_stats`) | Government Stats page | World Bank % GDP converted to USD with a generated summary; not an official Canadian figure |
+| "Where the Money Goes" dashboard (hard-coded figures and `budget_data`) | Federal spending page | Hard-coded efficiency score, spending split and program results without sources; a USD total shown as CA$. Official spending sources are linked instead |
+| Waste tracker (`waste_reports`, `expense_anomalies`, `flagged_expenses`) | (already disabled) | Generated "anomaly" findings; remains disabled |
+| Election tracker (`elections`) | (already hidden) | CV-DATA-010 deferred; remains hidden |
+
+### D. Public officials' roster information vs. named-person disclosures
+- **Allowed (factual roster information about public office holders):** name, office or title, constituency, province or territory, party or caucus, term dates, links to official pages, statutory salary of the office, official votes, attendance and committee membership, official government announcements. This replaces the original control "No named individual data at launch", which is superseded for public office holders.
+- **Deferred (named-person disclosures; second review and a separate decision required):** lobbying meetings, campaign contributors, ethics or integrity-commissioner disclosures, declared assets, stock holdings, gifts, salary lists of non-elected individuals (e.g. Sunshine List), and any inferred relationship ("connection") between a person and an organization.
+- **Not shown at all:** media allegations, generated assessments or scores, and predictions about officials or legislation.
+
+### E. Next decisions
+Re-verify or automate section B; record the LEGISinfo import; decide whether federal spending (CV-DATA-004/006) returns from official sources; resolve the House of Commons roster reuse clarification (pending).
 
 ---
 

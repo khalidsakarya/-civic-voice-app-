@@ -1,0 +1,118 @@
+/**
+ * Canadian v1 accuracy quarantine: focused regression checks for the gated display and read paths.
+ * App.js is read as text (no Firebase); the premier component is rendered.
+ */
+import fs from 'fs';
+import path from 'path';
+import { render, screen } from '@testing-library/react';
+import { CA_QUARANTINE, CA_PREMIER_SECTIONS_RETAINED, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
+import CaOnLeaderTransparencySections from './components/CaOnLeaderTransparencySections';
+
+const app = fs.readFileSync(path.join(__dirname, 'App.js'), 'utf8').split('\r\n').join('\n');
+const fnBody = (name, len = 200000) => { const i = app.indexOf(`const ${name} = `); expect(i).toBeGreaterThan(-1); const j = app.indexOf('\n  const render', i + 30); return app.slice(i, j > i ? j : i + len); };
+
+describe('helpers', () => {
+  test('all Canadian quarantine flags are on', () => {
+    expect(Object.values(CA_QUARANTINE).every(Boolean)).toBe(true);
+    expect(CA_PREMIER_SECTIONS_RETAINED).toEqual(['salary', 'recent_official_activity']);
+  });
+  test('Canadian members are recognised by section, official id or jurisdiction; US members are not', () => {
+    expect(isCanadianMember({ id: 'x' }, 'canada')).toBe(true);
+    expect(isCanadianMember({ id: 'ca-mp-89156' }, null)).toBe(true);
+    expect(isCanadianMember({ id: 'y', jurisdiction: 'CA' }, undefined)).toBe(true);
+    expect(isCanadianMember({ id: 'S000033', bioguide_id: 'S000033' }, 'usa')).toBe(false);
+  });
+  test('disclosure reads are blocked for the Canadian PM, Canadian MPs and the Senate panel only', () => {
+    expect(isCaDisclosureRead({ view: 'canada-pm-detail' })).toBe(true);
+    expect(isCaDisclosureRead({ view: 'member-detail', member: { id: 'ca-mp-1' } })).toBe(true);
+    expect(isCaDisclosureRead({ view: 'member-detail', member: { id: 'S1' }, countryType: 'usa' })).toBe(false);
+    expect(isCaDisclosureRead({ view: 'president-detail' })).toBe(false);
+    expect(isCaDisclosureRead({ view: 'uk-pm-detail' })).toBe(false);
+    expect(isCaDisclosureRead({ view: 'x', senatorPanel: true })).toBe(true);
+  });
+});
+
+describe('Canadian PM profile', () => {
+  const body = fnBody('renderCarneyDetail');
+  test('controversies, promises, lobbying, corporate affiliations and financial disclosures are gated', () => {
+    expect(body).toContain("{!CA_QUARANTINE.controversies && renderControversiesSection('Mark Carney'");
+    expect(body).toContain("{!CA_QUARANTINE.promiseTracker && renderPromiseTrackerSection('Mark Carney'");
+    expect(body).toContain('{!CA_QUARANTINE.lobbying && (() => {');
+    expect(body).toContain('{!CA_QUARANTINE.corporateAffiliations && (() => {');
+    expect(body).toContain('{!CA_QUARANTINE.financialDisclosures && (() => {');
+  });
+  test('the federal hub card no longer shows a controversy counter', () => {
+    expect(app).toContain('meta="24th PM · Mark Carney"');
+    expect(app).not.toMatch(/Mark Carney\$\{\(controversiesData\['Mark Carney'\]/);
+  });
+  test('the quarantined Canadian reads are skipped', () => {
+    expect(app).toContain("if (CA_QUARANTINE.financialDisclosures && view === 'canada-pm-detail') return;");
+    expect(app).toContain("if (CA_QUARANTINE.promiseTracker && leader === 'Mark Carney') return;");
+    expect(app).toMatch(/if \(CA_QUARANTINE\.corporateAffiliations && isCaDisclosureRead\(/);
+    expect(app).toMatch(/if \(CA_QUARANTINE\.lobbying && isCaDisclosureRead\(/);
+  });
+});
+
+describe('Canadian MP detail and Senate panel', () => {
+  const body = fnBody('renderMemberDetail');
+  test('financial disclosures, lobbying, corporate connections and stock sections are hidden for Canadian members only', () => {
+    expect((body.match(/!\(CA_QUARANTINE\.(financialDisclosures|lobbying|corporateAffiliations) && isCanadianMember\(selectedMember, selectedCountry\?\.type\)\)/g) || []).length).toBe(4);
+  });
+  test('official sections stay (votes, attendance, committees, biography, shared vote totals)', () => {
+    expect(body).toContain('memberVotesData[selectedMember.name]');
+    expect(body).toContain('memberAttendanceData[selectedMember.name]');
+    expect(body).toContain('memberCommitteeData[selectedMember.name]');
+    expect(body).toContain('sharedVoteCounts(firestoreVoteCounts, voteCountsStatus, mpVoteId(selectedMember))');
+  });
+  test('the Senate panel lobbying block is gated', () => {
+    expect(fnBody('renderSenatorPanel')).toContain('{!CA_QUARANTINE.lobbying && (() => {');
+  });
+});
+
+describe('Canadian financial pages', () => {
+  test('the engine fiscal snapshot is hidden for Canada and not fetched', () => {
+    const body = fnBody('renderGovernmentStatsPage');
+    expect(body).toContain("!(CA_QUARANTINE.fiscalSnapshot && d.cc === 'CA') && !macroLoading && macro");
+    expect(app).toContain("if (!(CA_QUARANTINE.fiscalSnapshot && cc === 'CA')) fetchMacroGovernmentStats(cc);");
+  });
+  test('Where the Money Goes shows official links for Canada and its budget reads are skipped', () => {
+    const body = fnBody('renderFinancialDashboard');
+    expect(body).toContain("if (CA_QUARANTINE.spendingDashboard && view === 'money-canada') {");
+    expect(body).toContain('data-testid="ca-quarantine-spending"');
+    expect(app).toContain("if (CA_QUARANTINE.spendingDashboard && cc === 'CA') return;");
+    expect(app).toContain('meta="Being rebuilt from official sources"');
+  });
+  test('the promise page shows a notice for Canada', () => {
+    expect(fnBody('renderPromiseTrackerPage')).toContain("if (CA_QUARANTINE.promiseTracker && leaderName === 'Mark Carney') {");
+  });
+});
+
+describe('US, UK and Australia are untouched', () => {
+  test('other leaders keep their sections ungated', () => {
+    expect(app).toContain("{renderControversiesSection('Donald Trump', togglePresidentSection");
+    expect(app).toContain("{renderControversiesSection('Keir Starmer', toggleStarmerSection");
+    expect(app).toContain("{renderControversiesSection('Anthony Albanese', toggleAlbaneseSection");
+    expect(app).toContain("{renderPromiseTrackerSection('Donald Trump', togglePresidentSection");
+  });
+});
+
+describe('Canadian premier transparency', () => {
+  test('only salary and recent official activity are shown; donors, lobbying and disclosures are not', () => {
+    const row = {
+      jurisdiction_id: 'CA-ON', leader_name: 'Doug Ford',
+      salary: { amount: '208974', amount_text: '$208,974.00', year: '2024', source_url: 'https://www.ontario.ca/x' },
+      campaign_finance: { summary: '1,692 contributions to Ford, Doug filed with Elections Ontario', items: [{ contributor: 'A Donor', amount: '1,650' }] },
+      lobbying_records: { status: 'no_official_records_found' },
+      conflict_of_interest_filings: { items: [{ title: 'Report' }] },
+      recent_official_activity: { items: [{ title: 'Official announcement', date: '2026-05-01', url: 'https://news.ontario.ca/x' }] },
+      sections_available: ['salary', 'campaign_finance', 'recent_official_activity'],
+    };
+    render(<CaOnLeaderTransparencySections transparencyRow={row} loading={false} />);
+    expect(screen.queryByText(/Campaign finance/i)).toBeNull();
+    expect(screen.queryByText(/1,692 contributions/)).toBeNull();
+    expect(screen.queryByText(/Lobbying/i)).toBeNull();
+    expect(screen.queryByText(/Conflict of interest/i)).toBeNull();
+    expect(screen.getAllByText(/Salary/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Recent official activity/i).length).toBeGreaterThan(0);
+  });
+});

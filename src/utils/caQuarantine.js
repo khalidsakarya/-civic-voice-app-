@@ -1,0 +1,54 @@
+/**
+ * Canadian v1 accuracy quarantine (CV-LAUNCH-DEC-001 rev. 2026-12-04).
+ *
+ * Canada-only display gates for content that is not backed by an accurate official source, or that the launch decision
+ * explicitly defers as high-risk named-person disclosure. Nothing is deleted: the Firestore documents stay as they are and
+ * these sections can be restored by flipping a flag once a source is verified and the decision record is updated.
+ * US, UK and Australian screens are not affected (every gate is applied only on Canadian paths).
+ */
+
+export const CA_QUARANTINE = Object.freeze({
+  /** PM profile: media-sourced "controversies" (not an official source). */
+  controversies: true,
+  /** PM profile + promise page: fragments extracted from a party platform, scored "Kept/Broken" without an official source. */
+  promiseTracker: true,
+  /** Lobbying registry records on PM, MP and Senator pages (CV-DATA-009, deferred, high-risk). */
+  lobbying: true,
+  /** "Corporate connections" inferred from lobbying registrations, incl. "lobbying connection" flags (deferred, high-risk). */
+  corporateAffiliations: true,
+  /** Ethics-commissioner disclosures, declared assets, stock holdings, gifts (CV-DATA-012/016 category, deferred). */
+  financialDisclosures: true,
+  /** Government Stats: engine "national fiscal snapshot" (World Bank % GDP converted to USD + generated summary). */
+  fiscalSnapshot: true,
+  /** "Where the Money Goes": hard-coded efficiency score, spending split and program results; USD totals shown as CA$. */
+  spendingDashboard: true,
+});
+
+/** Premier transparency sections that remain visible for Canadian provinces/territories (public-office facts). */
+export const CA_PREMIER_SECTIONS_RETAINED = Object.freeze(['salary', 'recent_official_activity']);
+
+export const isRetainedPremierSection = (key) => CA_PREMIER_SECTIONS_RETAINED.includes(key);
+
+/** True for a Canadian House of Commons member (official roster record) or any member viewed in the Canadian section. */
+export function isCanadianMember(member, countryType) {
+  if (countryType === 'canada') return true;
+  if (!member) return false;
+  return member.jurisdiction === 'CA' || /^ca-mp-\d+$/.test(String(member.id || ''));
+}
+
+/**
+ * Whether a lobbying / corporate-affiliation / disclosure read for the current screen is quarantined (Canadian PM profile,
+ * Canadian MP detail, or the Canadian Senator panel). Used to skip the Firestore reads, not only the display.
+ */
+export function isCaDisclosureRead({ view, member, countryType, senatorPanel = false }) {
+  if (view === 'canada-pm-detail') return true;
+  if (view === 'member-detail' && isCanadianMember(member, countryType)) return true;
+  return !!senatorPanel;
+}
+
+/** Official places to read federal spending while the Canadian dashboard is quarantined. */
+export const CA_OFFICIAL_SPENDING_LINKS = Object.freeze([
+  { label: 'Government Expenditure Plan and Main Estimates (Treasury Board of Canada Secretariat)', url: 'https://www.canada.ca/en/treasury-board-secretariat/services/planned-government-spending/government-expenditure-plan-main-estimates.html' },
+  { label: 'Public Accounts of Canada', url: 'https://www.canada.ca/en/public-services-procurement/services/payments-accounting/public-accounts.html' },
+  { label: 'Office of the Auditor General of Canada', url: 'https://www.canada.ca/en/auditor-general.html' },
+]);
