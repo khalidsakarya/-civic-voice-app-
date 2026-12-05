@@ -88,6 +88,7 @@ import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBill
 import CanadianBillBrowser from './components/CanadianBillBrowser';
 import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
 import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './utils/mpVoteDisplay';
+import { CA_QUARANTINE, CA_OFFICIAL_SPENDING_LINKS, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
@@ -3543,9 +3544,10 @@ function App() {
       fetchAnalyticsData(cc);
       fetchBudgetData(cc);
       fetchGovStatsData(cc);
-      fetchMacroGovernmentStats(cc);
+      if (!(CA_QUARANTINE.fiscalSnapshot && cc === 'CA')) fetchMacroGovernmentStats(cc);
     } else if (budgetViews[view]) {
       const cc = budgetViews[view];
+      if (CA_QUARANTINE.spendingDashboard && cc === 'CA') return; // Canadian v1 quarantine: dashboard not shown
       fetchBudgetData(cc);
       fetchAnalyticsData(cc);
       fetchMacroGovernmentStats(cc);
@@ -3620,6 +3622,7 @@ function App() {
   useEffect(() => {
     const leaderNames = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
     const name = leaderNames[view];
+    if (CA_QUARANTINE.financialDisclosures && view === 'canada-pm-detail') return; // Canadian v1 quarantine
     if (!name || memberDisclosureData[name] !== undefined || memberDisclosureLoading[name]) return;
     setMemberDisclosureLoading(prev => ({ ...prev, [name]: true }));
     (async () => {
@@ -3723,6 +3726,7 @@ function App() {
     const leaderNames = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
     const name = leaderNames[view] ?? (view === 'member-detail' ? selectedMember?.name : null);
     if (!name) return;
+    if (CA_QUARANTINE.corporateAffiliations && isCaDisclosureRead({ view, member: selectedMember, countryType: selectedCountry?.type })) return; // Canadian v1 quarantine
     fetchMemberCorporate(name);
   }, [view, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -3750,6 +3754,7 @@ function App() {
     const leaderNames = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
     const name = leaderNames[view] ?? (view === 'member-detail' ? selectedMember?.name : null) ?? (showSenatorPanel ? selectedSenator?.name : null);
     if (!name) return;
+    if (CA_QUARANTINE.lobbying && isCaDisclosureRead({ view, member: selectedMember, countryType: selectedCountry?.type, senatorPanel: showSenatorPanel && !leaderNames[view] && view !== 'member-detail' })) return; // Canadian v1 quarantine
     if (memberLobbyingData[name] !== undefined || memberLobbyingLoading[name]) return;
     setMemberLobbyingLoading(prev => ({ ...prev, [name]: true }));
     (async () => {
@@ -7621,13 +7626,13 @@ function App() {
             </div>
           )}
 
-          {macroLoading && (
+          {macroLoading && !(CA_QUARANTINE.fiscalSnapshot && d.cc === 'CA') && (
             <div className="flex items-center gap-2 text-xs text-indigo-600 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 mb-4">
               <div className="w-3 h-3 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
               Loading quarterly fiscal snapshot…
             </div>
           )}
-          {!macroLoading && macro && (macro.revenue?.totalUSD != null || macro.spending?.totalUSD != null || macro.deficitSurplus?.cashBalanceUSD != null || macro.nationalDebt?.totalUSD != null) && (
+          {!(CA_QUARANTINE.fiscalSnapshot && d.cc === 'CA') && !macroLoading && macro && (macro.revenue?.totalUSD != null || macro.spending?.totalUSD != null || macro.deficitSurplus?.cashBalanceUSD != null || macro.nationalDebt?.totalUSD != null) && (
             <div className="mb-4 rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <h2 className="text-sm font-bold text-indigo-950">National fiscal snapshot</h2>
@@ -16026,6 +16031,17 @@ function App() {
     const accentColor  = isUSA ? '#1d4ed8'         : isAU ? '#006833'          : isUK ? '#E4003B'        : '#EF4444';
     const backView     = isUSA ? 'categories'      : isAU ? 'au-categories'    : isUK ? 'uk-national'    : 'categories';
 
+    if (CA_QUARANTINE.promiseTracker && leaderName === 'Mark Carney') {
+      return (
+        <div className="min-h-screen bg-gray-50 p-4" data-testid="ca-quarantine-promises">
+          <button onClick={() => setView(backView)} className="text-blue-600 hover:text-blue-800 mb-4">← Back</button>
+          <div className="max-w-3xl mx-auto bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center">
+            <h2 className="text-lg font-semibold text-gray-800 mb-2">Promise tracking is not available</h2>
+            <p className="text-gray-600">Platform commitments are not shown until they can be tracked against official government sources.</p>
+          </div>
+        </div>
+      );
+    }
     const liveData = promiseTrackerData[leaderName];
     const allPromises = (liveData && liveData.length > 0) ? liveData : [];
 
@@ -16765,10 +16781,10 @@ function App() {
           <div className="space-y-4">
 
               {/* Controversies */}
-              {renderControversiesSection('Mark Carney', toggleCarneySection, expandedCarneySections, '#EF4444')}
+              {!CA_QUARANTINE.controversies && renderControversiesSection('Mark Carney', toggleCarneySection, expandedCarneySections, '#EF4444')}
 
               {/* Promise Tracker */}
-              {renderPromiseTrackerSection('Mark Carney', toggleCarneySection, expandedCarneySections, '#EF4444')}
+              {!CA_QUARANTINE.promiseTracker && renderPromiseTrackerSection('Mark Carney', toggleCarneySection, expandedCarneySections, '#EF4444')}
 
               {/* Expenses */}
               {(() => {
@@ -16820,8 +16836,8 @@ function App() {
                 );
               })()}
 
-              {/* Lobbying Activity */}
-              {(() => {
+              {/* Lobbying Activity — Canadian v1 quarantine (CV-DATA-009 deferred) */}
+              {!CA_QUARANTINE.lobbying && (() => {
                 const liveLobby = memberLobbyingData['Mark Carney'] || [];
                 const isLoadingLobby = !!memberLobbyingLoading['Mark Carney'];
                 const count = liveLobby.length;
@@ -16890,8 +16906,8 @@ function App() {
                 );
               })()}
 
-              {/* Corporate Affiliations */}
-              {(() => {
+              {/* Corporate Affiliations — Canadian v1 quarantine */}
+              {!CA_QUARANTINE.corporateAffiliations && (() => {
                 const liveCorp = memberCorporateData['Mark Carney'];
                 const isLoadingCorp = !!memberCorporateLoading['Mark Carney'];
                 return (
@@ -16922,8 +16938,8 @@ function App() {
                 );
               })()}
 
-              {/* Financial Disclosures */}
-              {(() => {
+              {/* Financial Disclosures — Canadian v1 quarantine (ethics disclosures deferred) */}
+              {!CA_QUARANTINE.financialDisclosures && (() => {
                 const discDocs = memberDisclosureData['Mark Carney'];
                 const isLoadingDisc = !!memberDisclosureLoading['Mark Carney'];
                 const disc = discDocs?.[0] ?? null;
@@ -18649,6 +18665,7 @@ function App() {
     };
     const leader = leaderForView[view];
     if (!leader) return;
+    if (CA_QUARANTINE.promiseTracker && leader === 'Mark Carney') return; // Canadian v1 quarantine
     if (promiseTrackerData[leader] !== undefined || promiseTrackerLoading[leader]) return;
     fetchPromiseTracker(leader);
   }, [view, selectedCountry]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -23289,6 +23306,24 @@ function App() {
     const isAustralia = view === 'money-australia';
     const isUK = view === 'money-uk';
     const isWide = isAustralia || isUK;
+    if (CA_QUARANTINE.spendingDashboard && view === 'money-canada') {
+      // Canadian v1 quarantine: the dashboard's efficiency score, spending split and program results were hard-coded without
+      // sources, and the engine total was a USD value shown as CA$. Official sources are linked until it is rebuilt.
+      return (
+        <div className="min-h-screen bg-gray-50 p-4" data-testid="ca-quarantine-spending">
+          <button onClick={() => setView('categories')} className="text-blue-600 hover:text-blue-800 mb-4">← Back</button>
+          <div className="max-w-3xl mx-auto bg-yellow-50 border border-yellow-200 rounded-lg p-6">
+            <h2 className="text-lg font-semibold text-gray-800 mb-2">Federal spending breakdown is being rebuilt</h2>
+            <p className="text-gray-600 mb-3">This page will return once its figures come directly from official federal sources. Until then, see:</p>
+            <ul className="space-y-2">
+              {CA_OFFICIAL_SPENDING_LINKS.map((l) => (
+                <li key={l.url}><a href={l.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">{l.label} ↗</a></li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      );
+    }
 
     const data = isUSA
       ? {
@@ -28892,7 +28927,7 @@ function App() {
                 icon={<Crown className="w-6 h-6" />}
                 title="Prime Minister & Executive"
                 subtitle="PMO, Cabinet & Executive Branch"
-                meta={`24th PM · Mark Carney${(controversiesData['Mark Carney']?.length ?? 0) > 0 ? ` · ⚡${controversiesData['Mark Carney'].length}` : ''}`}
+                meta="24th PM · Mark Carney"
                 accent="#C41230"
                 onClick={() => { clearCaFollowNotif('pm-executive'); setView('canada-pm-detail'); }}
               />
@@ -28948,7 +28983,7 @@ function App() {
                 icon={<PieChart className="w-6 h-6" />}
                 title="Where the Money Goes"
                 subtitle="Federal spending breakdown"
-                meta="FY 2024-25 · $534.8B"
+                meta="Being rebuilt from official sources"
                 accent="#059669"
                 onClick={() => { clearCaFollowNotif('money-canada'); setView('money-canada'); }}
               />
@@ -33791,6 +33826,8 @@ function App() {
           );
         })()}
 
+        {/* Financial Disclosures — hidden for Canadian MPs (Canadian v1 quarantine) */}
+        {!(CA_QUARANTINE.financialDisclosures && isCanadianMember(selectedMember, selectedCountry?.type)) && (
         <div className="bg-white rounded-lg shadow-md mb-6">
           <div onClick={() => toggleSection('financial')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
             <div className="flex items-center gap-3">
@@ -33869,8 +33906,10 @@ function App() {
             </div>
           )}
         </div>
+        )}
 
-        {(() => {
+        {/* Lobbying — hidden for Canadian MPs (CV-DATA-009 deferred) */}
+        {!(CA_QUARANTINE.lobbying && isCanadianMember(selectedMember, selectedCountry?.type)) && (() => {
           const liveLobbyDocs = memberLobbyingData[selectedMember.name];
           const isLiveLobby = liveLobbyDocs && liveLobbyDocs.length > 0;
           const isLoadingLobby = !!memberLobbyingLoading[selectedMember.name];
@@ -33982,6 +34021,8 @@ function App() {
           );
         })()}
 
+        {/* Corporate connections — hidden for Canadian MPs (inferred from lobbying registrations) */}
+        {!(CA_QUARANTINE.corporateAffiliations && isCanadianMember(selectedMember, selectedCountry?.type)) && (
         <div className="bg-white rounded-lg shadow-md mb-6">
           <div onClick={() => toggleSection('corporate')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
             <div className="flex items-center gap-3">
@@ -34055,8 +34096,10 @@ function App() {
             </div>
           )}
         </div>
+        )}
 
         {/* Stock Trading Activity */}
+        {!(CA_QUARANTINE.financialDisclosures && isCanadianMember(selectedMember, selectedCountry?.type)) && (
         <div className="bg-white rounded-lg shadow-md mb-6">
           <div onClick={() => toggleSection('stockTrades')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
             <div className="flex items-center gap-3">
@@ -34140,6 +34183,7 @@ function App() {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );
@@ -37296,8 +37340,8 @@ function App() {
             )}
           </div>
 
-          {/* Lobbying Activity */}
-          {(() => {
+          {/* Lobbying Activity — Canadian v1 quarantine (CV-DATA-009 deferred) */}
+          {!CA_QUARANTINE.lobbying && (() => {
             const lobbyDocs = memberLobbyingData[s.name] || [];
             const isLoadingLobby = !!memberLobbyingLoading[s.name];
             const fetchDone = memberLobbyingData[s.name] !== undefined;

@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import { isRetainedPremierSection } from '../utils/caQuarantine';
 import { ChevronDown } from 'lucide-react';
 import {
   CA_ON_TRANSPARENCY_SECTIONS,
@@ -511,7 +512,9 @@ export default function CaOnLeaderTransparencySections({ transparencyRow, loadin
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const summaryCards = !loading && transparencyRow ? buildCaOnTransparencySummaryCards(transparencyRow) : [];
+  // Canadian v1 quarantine: only public-office facts (salary, recent official activity) are shown. Campaign finance (named
+  // donors), lobbying, conflict-of-interest, financial disclosure, assets, stock holdings and gifts are deferred.
+  const summaryCards = !loading && transparencyRow ? buildCaOnTransparencySummaryCards(transparencyRow).filter((c) => isRetainedPremierSection(c.id)) : [];
 
   return (
     <section className="ca-on-leader-transparency">
@@ -559,7 +562,7 @@ export default function CaOnLeaderTransparencySections({ transparencyRow, loadin
             Details
           </p>
           <div className="space-y-2">
-            {CA_ON_TRANSPARENCY_SECTIONS.map(({ key, label }) => {
+            {CA_ON_TRANSPARENCY_SECTIONS.filter(({ key }) => isRetainedPremierSection(key)).map(({ key, label }) => {
               const loaded = caOnTransparencySectionLoaded(key, transparencyRow);
               const Detail = DETAIL_COMPONENTS[key];
               const accordionTitle = ACCORDION_LABELS[key] || label;
