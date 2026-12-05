@@ -27,6 +27,11 @@ export const CA_QUARANTINE = Object.freeze({
    * `member_committees`, `member_expenses` (incl. "waste" flags) and a guessed e-mail address. Neither shown nor read.
    */
   senateLegacyRecords: true,
+  /**
+   * PM profile "Senior Advisors": the stored names and titles stay visible, but the advisor biographies are not shown
+   * (unsourced summaries; the cited source is a March 2025 PMO staff backgrounder). The Firestore record is unchanged.
+   */
+  seniorAdvisorBios: true,
 });
 
 /** Premier transparency sections that remain visible for Canadian provinces/territories (public-office facts). */

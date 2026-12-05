@@ -24,4 +24,6 @@
 > Thank you,
 > [name, role, contact]
 
+**Also cover the Current Ministry dataset (added 2026-12-05).** Before sending, add to the request: "We would also like to display the current ministry from your Current Ministry feed (ourcommons.ca/members/en/ministries/xml): each minister's and Secretary of State's name, province, title and the date that title started, with a link to the Member's official page." Civic Voice uses it for the Prime Minister screen's Cabinet list (`docs/ministry-roster-activation.md`); the fuller titles come from pm.gc.ca under its own non-commercial reproduction terms.
+
 When the answer arrives, record it in `compliance/` (as for the other datasets) and update `data_source.note` in `engine/lib/mp-roster.cjs` if specific attribution is required.
