@@ -90,6 +90,7 @@ import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
 import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './utils/mpVoteDisplay';
 import { CA_QUARANTINE, CA_OFFICIAL_SPENDING_LINKS, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
+import { CA_CABINET_ACTIVATION, CA_MINISTRY_COLLECTION, CA_MINISTRY_FILTERS, CA_MINISTRY_LIMIT, CA_CABINET_OFFICIAL_URL, CA_SECRETARIES_OFFICIAL_URL, CA_MINISTRY_HOC_URL, prepareMinistry, caPmHeaderFields } from './utils/canadianCabinet';
 import { CA_SENATE_ACTIVATION, CA_SENATE_FILTERS, CA_SENATE_LIMIT, CA_SENATE_SEATS, CA_SENATE_CACHE_KEY, CA_SENATE_CACHE_TTL_MS, CA_SENATORS_OFFICIAL_URL, prepareOfficialSenators, senatorVoteId, senateSeatSummary, senateGroups, senateLabel } from './utils/canadianSenators';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
@@ -3982,18 +3983,18 @@ function App() {
     fetchMemberBio({ name: 'Mark Carney' });
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fetch Carney cabinet from department_heads where jurisdiction == 'CA'
+  // Official federal ministry (ministers/ca-min-<PersonId>). No read while the display is pending; the obsolete Canadian
+  // department_heads records are never read for Canada (they stay in Firestore, unchanged).
   useEffect(() => {
-    if (view !== 'canada-pm-detail' || carneyCabinetData !== null || carneyCabinetLoading) return;
+    if (view !== 'canada-pm-detail' || CA_CABINET_ACTIVATION !== 'official' || carneyCabinetData !== null || carneyCabinetLoading) return;
     setCarneyCabinetLoading(true);
     (async () => {
       try {
-        const snap = await getDocs(query(collection(db, 'department_heads'), where('jurisdiction', '==', 'CA')));
-        const docs = snap.docs.map(d => d.data()).sort((a, b) => (a.role ?? a.title ?? '').localeCompare(b.role ?? b.title ?? ''));
-        setCarneyCabinetData(docs);
+        const snap = await getDocs(query(collection(db, CA_MINISTRY_COLLECTION), ...CA_MINISTRY_FILTERS.map(([f, op, v]) => where(f, op, v)), limit(CA_MINISTRY_LIMIT)));
+        setCarneyCabinetData(prepareMinistry(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
       } catch (err) {
-        console.warn('[CarneyCabinet] fetch failed:', err.message);
-        setCarneyCabinetData([]);
+        console.warn('[CaMinistry] fetch failed:', err.message);
+        setCarneyCabinetData(prepareMinistry([]));
       } finally {
         setCarneyCabinetLoading(false);
       }
@@ -16575,14 +16576,15 @@ function App() {
 
     const cpd = leaderProfileData['Mark Carney'] ?? {};
     const ti = cpd.term_information ?? {};
-    // Read profile constants from Firestore leader_profile_data; fall back to known values
+    // Verified fields only: the House of Commons official name, and riding/province/party/term start from the
+    // term_information record (sourced from the House member profile). No default location and no biography line.
+    const verified = caPmHeaderFields(ti);
     const carney = {
-      name:      ti.name       || 'Mark J. Carney',
-      party:     ti.party      || 'Liberal',
+      name:      verified.name,
+      party:     verified.party,
       title:     ti.pm_number  ? `${ti.pm_number}${['th','st','nd','rd'][((ti.pm_number % 100 - 20) % 10)] || 'th'} Prime Minister` : '24th Prime Minister',
-      termStart: ti.term_start || 'March 14, 2025',
-      priorRole: ti.prior_role || 'Former Bank of Canada & Bank of England Governor',
-      location:  ti.location   || 'Ottawa, ON',
+      termStart: verified.termStart,
+      riding:    verified.riding,
     };
     const cpdLoading = !!leaderProfileLoading['Mark Carney'];
 
@@ -16625,25 +16627,27 @@ function App() {
                     </span>
                     <span className="text-sm text-gray-600 font-medium">Canada</span>
                   </div>
-                  <p className="text-sm text-gray-500 mt-1">{carney.party} · {carney.location}</p>
-                  <p className="text-sm text-gray-500">In office since {carney.termStart}</p>
+                  {(carney.party || carney.riding) && <p className="text-sm text-gray-500 mt-1">{[carney.party, carney.riding && `MP for ${carney.riding}`].filter(Boolean).join(' · ')}</p>}
+                  {carney.termStart && <p className="text-sm text-gray-500">In office since {carney.termStart}</p>}
                   <div className="hidden md:grid md:grid-cols-2 gap-4 mt-4">
-                    <div className="flex items-center gap-2 text-gray-600">
-                      <span className="w-4 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: partyColor }}></span>
-                      <span className="font-medium">{carney.party} Party</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600">
-                      <MapPin className="w-4 h-4" />
-                      <span>{carney.location}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600">
-                      <Calendar className="w-4 h-4" />
-                      <span>In office since {carney.termStart}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600">
-                      <Clock className="w-4 h-4" />
-                      <span>{carney.priorRole}</span>
-                    </div>
+                    {carney.party && (
+                      <div className="flex items-center gap-2 text-gray-600">
+                        <span className="w-4 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: partyColor }}></span>
+                        <span className="font-medium">{carney.party} Party</span>
+                      </div>
+                    )}
+                    {carney.riding && (
+                      <div className="flex items-center gap-2 text-gray-600" data-testid="ca-pm-riding">
+                        <MapPin className="w-4 h-4" />
+                        <span>{carney.riding}</span>
+                      </div>
+                    )}
+                    {carney.termStart && (
+                      <div className="flex items-center gap-2 text-gray-600">
+                        <Calendar className="w-4 h-4" />
+                        <span>In office since {carney.termStart}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -16998,32 +17002,69 @@ function App() {
                 );
               })()}
 
-              {/* Cabinet Members */}
-              <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                <div onClick={() => toggleCarneySection('cabinet')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xl font-bold text-gray-800">🏛️ Cabinet Members</h3>
-                    {carneyCabinetLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                    {carneyCabinetData?.length > 0 && !carneyCabinetLoading && liveBadge(null, 'Live')}
-                  </div>
-                  <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 ${expandedCarneySections.cabinet ? 'rotate-0' : '-rotate-90'}`} />
-                </div>
-                <div className={`px-6 pb-6 ${expandedCarneySections.cabinet ? '' : 'hidden'}`}>
-                  {carneyCabinetData?.length > 0 ? (
-                    <div className="space-y-2">
-                      {carneyCabinetData.map((c, i) => (
-                        <div key={i} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
-                          <h4 className="font-bold text-gray-800">{c.name}</h4>
-                          <p className="text-sm text-red-600 font-medium">{c.role ?? c.title}</p>
-                          {c.department && <p className="text-xs text-gray-500 mt-0.5">{c.department}</p>}
-                        </div>
-                      ))}
+              {/* Cabinet and ministry — official records only (ministers/ca-min-<PersonId>); staged by CA_CABINET_ACTIVATION */}
+              {(() => {
+                const ministry = carneyCabinetData;
+                const hasMinistry = !!ministry && ministry.cabinet.length > 0;
+                const officialLinks = (
+                  <span className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
+                    <a href={CA_CABINET_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline not-italic">View the Cabinet on pm.gc.ca ↗</a>
+                    <a href={CA_SECRETARIES_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline not-italic">Secretaries of State on pm.gc.ca ↗</a>
+                  </span>
+                );
+                const card = (m) => (
+                  <div key={m.id} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
+                    <h4 className="font-bold text-gray-800">{m.honorific ? `${m.honorific} ` : ''}{m.name}</h4>
+                    <p className="text-sm text-red-600 font-medium">{m.title}</p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
+                      {m.province && <span className="text-xs text-gray-500">{m.province}</span>}
+                      {m.sourceUrl && <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">House of Commons profile ↗</a>}
                     </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{carneyCabinetLoading ? 'Loading…' : 'No cabinet data available yet.'}</p>
-                  )}
-                </div>
-              </div>
+                  </div>
+                );
+                return (
+                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
+                    <div onClick={() => toggleCarneySection('cabinet')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-xl font-bold text-gray-800">🏛️ Cabinet Members</h3>
+                        {carneyCabinetLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
+                      </div>
+                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 ${expandedCarneySections.cabinet ? 'rotate-0' : '-rotate-90'}`} />
+                    </div>
+                    <div className={`px-6 pb-6 ${expandedCarneySections.cabinet ? '' : 'hidden'}`}>
+                      {CA_CABINET_ACTIVATION !== 'official' ? (
+                        <div data-testid="ca-cabinet-pending" className="text-sm text-gray-600 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                          <p className="font-semibold text-gray-700">Cabinet roster pending official data</p>
+                          <p className="mt-1">The current Cabinet and Secretaries of State are published by the Office of the Prime Minister.</p>
+                          {officialLinks}
+                        </div>
+                      ) : hasMinistry ? (
+                        <div data-testid="ca-cabinet-official" className="space-y-5">
+                          <div>
+                            <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide mb-2">Cabinet ({ministry.cabinet.length})</h4>
+                            <div className="space-y-2">{ministry.cabinet.map(card)}</div>
+                          </div>
+                          {ministry.secretaries.length > 0 && (
+                            <div>
+                              <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide mb-1">Secretaries of State ({ministry.secretaries.length})</h4>
+                              <p className="text-xs text-gray-500 mb-2">Members of the ministry who are not members of Cabinet.</p>
+                              <div className="space-y-2">{ministry.secretaries.map(card)}</div>
+                            </div>
+                          )}
+                          <p className="text-xs text-gray-400 leading-relaxed">
+                            Source: House of Commons of Canada, <a href={CA_MINISTRY_HOC_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Current Ministry</a> (ourcommons.ca); titles: Office of the Prime Minister, <a href={CA_CABINET_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Cabinet</a> and <a href={CA_SECRETARIES_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Secretaries of State</a> (pm.gc.ca){ministry.retrievedAt ? `, retrieved ${ministry.retrievedAt.slice(0, 10)}` : ''}. Not an official version.
+                          </p>
+                        </div>
+                      ) : (
+                        <div data-testid="ca-cabinet-unavailable" className="text-sm text-gray-500 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                          <p>{carneyCabinetLoading ? 'Loading…' : 'The official cabinet roster is not available right now.'}</p>
+                          {!carneyCabinetLoading && officialLinks}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Contact Information */}
               {(() => {
@@ -17202,7 +17243,8 @@ function App() {
                             <div key={i} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
                               <h4 className="font-bold text-gray-800">{advisor.name}</h4>
                               <p className="text-sm text-red-600 font-medium mb-1">{advisor.title ?? advisor.role}</p>
-                              {advisor.bio && <p className="text-sm text-gray-600 leading-relaxed">{advisor.bio}</p>}
+                              {/* Canadian v1 quarantine: unsourced advisor biographies are not shown (the records are kept). */}
+                              {!CA_QUARANTINE.seniorAdvisorBios && advisor.bio && <p className="text-sm text-gray-600 leading-relaxed">{advisor.bio}</p>}
                             </div>
                           ))}
                         </div>

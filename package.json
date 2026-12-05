@@ -32,7 +32,8 @@
     "sync:subnational-leader-transparency": "node engine/sync-subnational-leader-transparency.cjs",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
-    "test:rules": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules.cjs\""
+    "test:rules": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules.cjs\"",
+    "test:rules:ministers": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-ministers.cjs\""
   },
   "eslintConfig": {
     "extends": [
