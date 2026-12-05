@@ -383,7 +383,8 @@ describe('static guards', () => {
     expect(reg).not.toMatch(/scope/);
     const sw = read('service-worker.js');
     expect(sw).not.toMatch(/firebase|messaging|fcm/i);
-    expect(sw).toMatch(/precacheAndRoute\(self\.__WB_MANIFEST\)/);
+    expect(sw).toMatch(/const PRECACHE_MANIFEST = self\.__WB_MANIFEST;/);
+    expect(sw).toMatch(/precacheAndRoute\(PRECACHE_MANIFEST\)/);
   });
 
   test('the Firebase SDK imported by the push worker matches the installed firebase package (no version skew)', () => {

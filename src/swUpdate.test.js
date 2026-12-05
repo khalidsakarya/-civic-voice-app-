@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import {
   APPLY_TIMEOUT_MS,
+  BUILD_QUERY_TIMEOUT_MS,
   CHECK_INTERVAL_MS,
   INTENT_WINDOW_MS,
   RELOAD_GUARD_KEY,
@@ -536,7 +537,7 @@ describe('Refresh intent window (late activation)', () => {
   });
 });
 
-describe('update checks (visibility only, throttled, no polling)', () => {
+describe('update checks (on return to the tab, throttled, no polling)', () => {
   test('a tab becoming visible checks for an update at most once per interval; hidden tabs and early returns do not', async () => {
     const { registration, doc, clock } = waitingSetup();
     doc.show();
@@ -549,7 +550,7 @@ describe('update checks (visibility only, throttled, no polling)', () => {
     expect(registration.update).not.toHaveBeenCalled(); // hiding never checks
     doc.show();
     expect(registration.update).toHaveBeenCalledTimes(1);
-    clock.t += 5 * MIN;
+    clock.t += CHECK_INTERVAL_MS - MIN;
     doc.hide(); doc.show();
     expect(registration.update).toHaveBeenCalledTimes(1);
     clock.t += CHECK_INTERVAL_MS;
@@ -627,6 +628,109 @@ describe('update checks (visibility only, throttled, no polling)', () => {
   });
 });
 
+describe('returning to the tab', () => {
+  const makeWin = () => {
+    const w = new EventTarget();
+    w.fire = (type, props = {}) => { const e = new Event(type); Object.assign(e, props); w.dispatchEvent(e); };
+    return w;
+  };
+
+  test('focus, coming back online and a back/forward-cache restore each check for an update (throttled); a normal pageshow does not', () => {
+    const win = makeWin();
+    const { controller, clock } = setup({ opts: { window: win } });
+    const registration = makeRegistration();
+    controller.attach(registration);
+    clock.t += CHECK_INTERVAL_MS + 1;
+    win.fire('focus');
+    expect(registration.update).toHaveBeenCalledTimes(1);
+    win.fire('online');
+    expect(registration.update).toHaveBeenCalledTimes(1); // throttled
+    clock.t += CHECK_INTERVAL_MS + 1;
+    win.fire('pageshow', { persisted: false });
+    expect(registration.update).toHaveBeenCalledTimes(1);
+    win.fire('pageshow', { persisted: true });
+    expect(registration.update).toHaveBeenCalledTimes(2);
+    clock.t += CHECK_INTERVAL_MS + 1;
+    win.fire('online');
+    expect(registration.update).toHaveBeenCalledTimes(3);
+  });
+
+  test('a dismissed notice is shown again when the visitor returns to the tab, and returning activates nothing', () => {
+    const { controller, doc, waiting, reload } = waitingSetup();
+    controller.dismiss();
+    expect(controller.getState().dismissed).toBe(true);
+    doc.hide(); doc.show();
+    expect(controller.getState()).toMatchObject({ status: S.AVAILABLE, dismissed: false });
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('build query (no notice when the page already runs the new build)', () => {
+  const flush = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+  // a MessageChannel stand-in: what is posted on port2 (the worker's end) arrives at port1 (the page's end)
+  const createChannel = () => {
+    const port1 = { onmessage: null, close: jest.fn() };
+    const port2 = { postMessage: (data) => { if (port1.onmessage) port1.onmessage({ data }); } };
+    return { port1, port2 };
+  };
+  // a worker that answers GET_BUILD_ID with `buildId`; undefined = never answers (a worker from an older build)
+  const buildWorker = (buildId) => {
+    const w = makeWorker('installed');
+    w.postMessage = jest.fn((msg, ports) => {
+      if (msg && msg.type === 'GET_BUILD_ID' && buildId !== undefined) ports[0].postMessage({ buildId });
+    });
+    return w;
+  };
+  const run = (waiting) => {
+    const ctx = setup({ opts: { currentBuildId: 'main.bbbb.js', createChannel } });
+    const registration = makeRegistration({ waiting });
+    ctx.controller.attach(registration);
+    return { ...ctx, registration };
+  };
+
+  test('the waiting worker holds the build this page already runs: no notice, and nothing is activated', async () => {
+    const worker = buildWorker('main.bbbb.js');
+    const { controller } = run(worker);
+    await flush();
+    expect(controller.getState().status).toBe(S.IDLE);
+    expect(worker.postMessage).toHaveBeenCalledTimes(1);
+    expect(worker.postMessage.mock.calls[0][0]).toEqual({ type: 'GET_BUILD_ID' }); // never SKIP_WAITING
+  });
+
+  test('the waiting worker holds a NEWER build: the notice is shown', async () => {
+    const { controller } = run(buildWorker('main.cccc.js'));
+    await flush();
+    expect(controller.getState().status).toBe(S.AVAILABLE);
+  });
+
+  test('a worker that never answers (an older build) is treated as a real update after the query timeout', async () => {
+    const { controller } = run(buildWorker(undefined));
+    await flush();
+    expect(controller.getState().status).toBe(S.IDLE); // still asking
+    jest.advanceTimersByTime(BUILD_QUERY_TIMEOUT_MS + 1);
+    await flush();
+    expect(controller.getState().status).toBe(S.AVAILABLE);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('another tab activated a worker with this page\'s build: no "refresh" notice; a different build still asks this visitor; never a reload', async () => {
+    const same = run(null);
+    same.container.controller = buildWorker('main.bbbb.js');
+    same.container.dispatchEvent(new Event('controllerchange'));
+    await flush();
+    expect(same.controller.getState().status).toBe(S.IDLE);
+
+    const other = run(null);
+    other.container.controller = buildWorker('main.dddd.js');
+    other.container.dispatchEvent(new Event('controllerchange'));
+    await flush();
+    expect(other.controller.getState().status).toBe(S.STALE);
+    expect(same.reload).not.toHaveBeenCalled();
+    expect(other.reload).not.toHaveBeenCalled();
+  });
+});
+
 describe('wiring and safety (static)', () => {
   const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8').replace(/\r\n/g, '\n');
   const code = (rel) => read(rel).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
@@ -647,12 +751,23 @@ describe('wiring and safety (static)', () => {
     expect(/addEventListener\('message',[\s\S]*SKIP_WAITING[\s\S]*self\.skipWaiting\(\)/.test(sw)).toBe(true);
   });
 
-  test('Workbox precaching, navigation routing and the offline image cache are untouched by the update logic', () => {
+  test('page loads are network-first with the precached shell as fallback, registered BEFORE the precache route; precache and image cache kept', () => {
     const sw = code('service-worker.js');
-    expect(sw.includes('precacheAndRoute(self.__WB_MANIFEST);')).toBe(true);
-    expect(sw.includes('createHandlerBoundToURL')).toBe(true);
+    expect(sw.includes('const PRECACHE_MANIFEST = self.__WB_MANIFEST;')).toBe(true);
+    expect(sw.includes('precacheAndRoute(PRECACHE_MANIFEST);')).toBe(true);
+    expect(sw.includes('matchShell: () => matchPrecache(SHELL_URL)')).toBe(true);
+    expect(sw.includes('createHandlerBoundToURL')).toBe(false); // the precache-first page handler is gone
+    const navRoute = sw.indexOf("request.mode !== 'navigate'");
+    expect(navRoute).toBeGreaterThan(-1);
+    expect(navRoute).toBeLessThan(sw.indexOf('precacheAndRoute(PRECACHE_MANIFEST);'));
     expect(sw.includes("cacheName: 'civic-voice-images'")).toBe(true);
-    expect(/update\(\)|swUpdate/.test(sw)).toBe(false);
+    expect(/update\(\)|swUpdate|firestore|googleapis/i.test(sw)).toBe(false); // no data requests are routed or cached
+  });
+
+  test('the worker answers GET_BUILD_ID only on the port the page supplied, with the build from its precache manifest', () => {
+    const sw = code('service-worker.js');
+    expect(sw.includes('const BUILD_ID = buildIdFromManifest(PRECACHE_MANIFEST);')).toBe(true);
+    expect(/GET_BUILD_ID' && event\.ports && event\.ports\[0\]\)\s*\{\s*event\.ports\[0\]\.postMessage\(\{ buildId: BUILD_ID \}\);/.test(sw)).toBe(true);
   });
 
   test('the push-notification worker and registration code are not touched by this change', () => {
