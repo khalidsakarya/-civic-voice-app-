@@ -14,7 +14,7 @@
  */
 
 /** 'pending' | 'official' */
-export const CA_SENATE_ACTIVATION = 'pending';
+export const CA_SENATE_ACTIVATION = 'official';
 
 export const CA_SENATE_FILTERS = [
   ['jurisdiction', '==', 'CA'],

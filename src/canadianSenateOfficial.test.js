@@ -1,13 +1,11 @@
 /**
- * After activation (CA_SENATE_ACTIVATION = 'official', simulated here): the Senate tab lists only official records, derives
+ * Activated display (CA_SENATE_ACTIVATION = 'official', the shipped value): the Senate tab lists only official records, derives
  * sitting/vacant counts and groups from them, votes under ca-senator:<senatorId> with country CA (one shared selection for
  * card and panel), and the senator panel shows the official profile link without reading legacy senator collections.
  * Firestore is mocked per collection (no network); reads and writes are recorded.
  */
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import App from './App';
-
-jest.mock('./utils/canadianSenators', () => ({ ...jest.requireActual('./utils/canadianSenators'), CA_SENATE_ACTIVATION: 'official' }));
 
 const mockState = { reads: [], writes: [] };
 const mockSenator = (id, name, sortName, province, affiliation, affiliationName) => ({

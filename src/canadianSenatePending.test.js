@@ -1,10 +1,13 @@
 /**
- * Staged activation, before the official Senate import: the Senate screen shows a "pending official data" notice with a link
- * to sencanada.ca, lists no senator (the former hard-coded roster is gone), shows no invented count and makes no Firestore
- * read for the Senate roster. Firestore is mocked (no network); every query is recorded.
+ * Rollback state (CA_SENATE_ACTIVATION = 'pending', simulated here; see docs/senate-roster-activation.md, step 8): the Senate
+ * screen shows a "pending official data" notice with a link to sencanada.ca, lists no senator (the former hard-coded roster
+ * is gone), shows no invented count and makes no Firestore read for the Senate roster. Firestore is mocked (no network);
+ * every query is recorded.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import App from './App';
+
+jest.mock('./utils/canadianSenators', () => ({ ...jest.requireActual('./utils/canadianSenators'), CA_SENATE_ACTIVATION: 'pending' }));
 
 const mockQueries = [];
 jest.mock('firebase/firestore', () => {
