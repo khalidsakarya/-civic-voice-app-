@@ -109,6 +109,9 @@ async function readViaAdmin({ getDb, verifyProject }) {
 
 // ── Comparison ───────────────────────────────────────────────────────────────────────────────────────
 
+/** Fields whose old and new values are shown in change reports. voteId is not listed: it never changes. */
+const REPORTED_MP_FIELDS = ['name', 'riding', 'province', 'party', 'honorific', 'startDate', 'status'];
+
 function compare({ docs, members, voteCountIds, citizenVoteIds, legacy }) {
   const byId = new Map(members.map((m) => [m.id, m]));
   const proposed = { create: [], update: [], unchanged: [], conflicts: [] };
@@ -118,10 +121,18 @@ function compare({ docs, members, voteCountIds, citizenVoteIds, legacy }) {
     else if (ex.officialSource !== R.OFFICIAL_SOURCE) proposed.conflicts.push({ id: d.id, reason: 'existing document is not an official roster record' });
     else {
       const changed = R.changedFields(ex, d);
-      if (changed.length) proposed.update.push({ id: d.id, changedFields: changed });
-      else proposed.unchanged.push(d.id);
+      if (changed.length) {
+        const fieldChanges = Object.fromEntries(changed.filter((f) => REPORTED_MP_FIELDS.includes(f)).map((f) => [f, { from: ex[f] ?? null, to: d[f] ?? null }]));
+        proposed.update.push({ id: d.id, name: d.name, changedFields: changed, fieldChanges });
+      } else proposed.unchanged.push(d.id);
     }
   }
+  // Official records already stored but no longer on the roster (resignation, death, appointment): reported only, never
+  // deleted; their voteId and votes stay untouched.
+  const rosterIds = new Set(docs.map((x) => x.id));
+  proposed.removedFromRoster = members
+    .filter((m) => m.officialSource === R.OFFICIAL_SOURCE && !rosterIds.has(m.id))
+    .map((m) => ({ id: m.id, name: m.name || null, riding: m.riding || null, voteId: m.voteId || null }));
   const legacyDocs = members.filter((m) => m.officialSource !== R.OFFICIAL_SOURCE);
   const docByKey = new Map(docs.map((d) => [`${R.nameKey(d.name)}#${R.fold(d.riding)}`, d]));
   const legacyRows = legacyDocs.map((m) => {

@@ -66,6 +66,9 @@ jobs:
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs
+      # Read-only federal freshness check (change report, removal detection, workflow guarantees); fakes only.
+      - name: Federal freshness check
+        run: node engine/test-federal-freshness.cjs
       # Rules proposal integrity (frozen baseline, banner-only promotion, read-only readiness probe logic); fakes only.
       - name: Rules readiness tooling
         run: node engine/test-rules-readiness.cjs

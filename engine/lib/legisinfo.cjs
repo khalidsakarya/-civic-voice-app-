@@ -39,6 +39,9 @@ const STATUS_CATEGORY = new Map([
   ['senate bill awaiting first reading in the house of commons', 'in_progress'],
 ]);
 const STATUS_PREFIX_IN_PROGRESS = /^at (second reading|third reading|report stage|consideration in committee) in the (house of commons|senate)$/i;
+// Inter-chamber stages (seen in LEGISinfo 2026-12): a bill waiting for first reading in the other chamber, or the first
+// chamber considering the other chamber's amendments. Both mean the bill is still before Parliament.
+const STATUS_INTERCHAMBER_IN_PROGRESS = /^((house of commons|senate) bill awaiting first reading in the (house of commons|senate)|at consideration in the (house of commons|senate) of amendments made by the (house of commons|senate))$/i;
 
 function parseSession(session) {
   const m = SESSION_RE.exec(String(session || ''));
@@ -62,6 +65,7 @@ function statusCategory(statusName) {
   const s = String(statusName || '').trim().toLowerCase();
   if (STATUS_CATEGORY.has(s)) return { category: STATUS_CATEGORY.get(s), known: true };
   if (STATUS_PREFIX_IN_PROGRESS.test(s)) return { category: 'in_progress', known: true };
+  if (STATUS_INTERCHAMBER_IN_PROGRESS.test(s)) return { category: 'in_progress', known: true };
   return { category: 'other', known: false };
 }
 

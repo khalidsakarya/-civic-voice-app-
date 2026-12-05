@@ -1,0 +1,88 @@
+# Weekly READ-ONLY freshness check of the official federal datasets:
+#   - House of Commons roster (members/ca-mp-<PersonId>)
+#   - LEGISinfo bills (bills/legisinfo-<session>-*)
+# Setup and how to act on a report: docs/federal-freshness-check.md
+#
+# - It never writes to Firestore and never deletes anything. It downloads the official sources, compares them with Firestore
+#   using read-only Admin credentials, and publishes a change report (additions, removals, changed fields, bill status
+#   updates) plus each source's review package with the plan SHA-256.
+# - Applying changes is NOT automated: it stays a separate, approved step with the existing guarded writers and the exact
+#   plan hash from the report.
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment (no new key). They are written to a private temp file for the run and deleted at the end; never printed.
+
+name: Federal freshness check (read-only)
+
+on:
+  schedule:
+    # Mondays 13:00 UTC. Bills change most weeks while Parliament sits; the roster rarely (by-elections, resignations).
+    - cron: '0 13 * * 1'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: federal-freshness-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check MP roster and LEGISinfo bills (read-only)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      # The runner context is not available in job-level env, so the report directory is set here for the later steps.
+      - name: Set the report directory
+        run: echo "REPORT_DIR=$RUNNER_TEMP/federal-freshness" >> "$GITHUB_ENV"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the read-only freshness check (no writes)
+        run: node engine/canada-federal-freshness-check.cjs --report-dir="$REPORT_DIR"
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/federal-freshness-summary.md" ]; then
+            cat "$REPORT_DIR/federal-freshness-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced: the check stopped early. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the change report and review packages
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: federal-freshness-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/federal-freshness
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
