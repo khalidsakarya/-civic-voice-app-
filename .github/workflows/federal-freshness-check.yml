@@ -1,11 +1,15 @@
 # Weekly READ-ONLY freshness check of the official federal datasets:
 #   - House of Commons roster (members/ca-mp-<PersonId>)
+#   - Senate of Canada roster (members/ca-sen-<senatorId>)
 #   - LEGISinfo bills (bills/legisinfo-<session>-*)
+#   - Federal ministry: Cabinet and Secretaries of State (ministers/ca-min-<PersonId>)
 # Setup and how to act on a report: docs/federal-freshness-check.md
 #
 # - It never writes to Firestore and never deletes anything. It downloads the official sources, compares them with Firestore
 #   using read-only Admin credentials, and publishes a change report (additions, removals, changed fields, bill status
-#   updates) plus each source's review package with the plan SHA-256.
+#   updates, departures) plus each source's review package with the plan SHA-256.
+# - Low read cost: the four checks share one per-run query cache (about 1.3k document reads per run, stated in the
+#   summary). On a Firestore quota error the run stops at once, reports the remaining sources as not run, and fails.
 # - Applying changes is NOT automated: it stays a separate, approved step with the existing guarded writers and the exact
 #   plan hash from the report.
 # - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
@@ -28,7 +32,7 @@ concurrency:
 
 jobs:
   check:
-    name: Check MP roster and LEGISinfo bills (read-only)
+    name: Check MP and Senate rosters, LEGISinfo bills and the ministry (read-only)
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
