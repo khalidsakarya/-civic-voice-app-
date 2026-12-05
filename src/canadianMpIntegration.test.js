@@ -36,8 +36,11 @@ describe('official MP roster in the app', () => {
 
   test('civic votes use the explicit voteId, with the name-based identifier only as fallback', () => {
     expect(app).toMatch(/submitVote\(voteId \|\| toVoteId\('ca-mp', name\), 'CA', cur\.userVote, newVote\)/);
+    // Parliament cards (shared by both chambers): MPs keep the name key and mpVoteId; senators use ca-senator:<senatorId>.
+    expect(app).toContain('const _voteKey = isSenate ? senatorVoteId(member) : member.name;');
+    expect(app).toContain('const _voteId = isSenate ? senatorVoteId(member) : mpVoteId(member);');
     for (const v of ['support', 'concerned', 'oppose']) {
-      expect(app).toContain(`voteCaMember(member.name, '${v}', mpVoteId(member))`);
+      expect(app).toContain(`voteCaMember(_voteKey, '${v}', _voteId)`);
       expect(app).toContain(`voteCaMember(selectedMember.name, '${v}', mpVoteId(selectedMember))`);
     }
     expect(app).not.toMatch(/voteCaMember\([a-zA-Z.]+, '(support|concerned|oppose)'\)/);

@@ -142,6 +142,24 @@ test('existing official docs are classified unchanged/update, a non-official doc
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('official Senate records in members are not counted or matched as legacy MPs', async () => {
+  const dir = tmp();
+  try {
+    const senators = [
+      { id: 'ca-sen-235185', jurisdiction: 'CA', chamber: 'Senate', officialSource: 'sencanada', name: 'Charles S. Adler', province: 'Manitoba', voteId: 'ca-senator:235185' },
+      { id: 'ca-sen-2798', jurisdiction: 'CA', chamber: 'Senate', officialSource: 'sencanada', name: 'Ziad Aboultaif', voteId: 'ca-senator:2798' }, // same name as an MP
+    ];
+    const r = await ingest.run({ reportDir: dir, fetchImpl: fakeFetch({ members: [...LEGACY, ...senators] }), now: () => new Date(T), log: silent });
+    const base = proposal();
+    assert.strictEqual(r.comparison.legacy.documents, 60);
+    assert.strictEqual(r.comparison.legacy.unmatched.length, 0);
+    assert.strictEqual(r.planSha, R.planHash(base.docs));
+    assert.deepStrictEqual(r.comparison.proposed.removedFromRoster, []);
+    assert.ok(!R.isLegacyMemberDoc(senators[0]) && R.isLegacyMemberDoc(LEGACY[0]));
+    assert.strictEqual(R.legacyNameIndex(senators).size, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the plan hash is stable across runs at different times', async () => {
   const a = tmp(); const b = tmp();
   try {

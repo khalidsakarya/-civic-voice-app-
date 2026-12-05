@@ -22,6 +22,11 @@ export const CA_QUARANTINE = Object.freeze({
   fiscalSnapshot: true,
   /** "Where the Money Goes": hard-coded efficiency score, spending split and program results; USD totals shown as CA$. */
   spendingDashboard: true,
+  /**
+   * Senator panel records of unverified origin: legacy `member_votes` / `member_attendance` (CA-SEN-<name>), `member_bios`,
+   * `member_committees`, `member_expenses` (incl. "waste" flags) and a guessed e-mail address. Neither shown nor read.
+   */
+  senateLegacyRecords: true,
 });
 
 /** Premier transparency sections that remain visible for Canadian provinces/territories (public-office facts). */

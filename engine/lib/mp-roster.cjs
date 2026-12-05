@@ -60,10 +60,15 @@ const nameKey = (fullName) => { const p = fold(fullName).split(' ').filter(Boole
  * Index of legacy (non-official) Firestore member records for Canada: name key + riding -> the legacy display name.
  * Several legacy copies of the same MP must agree on the name; otherwise the MP is reported as ambiguous.
  */
+/** Official records of other Canadian pipelines stored in `members` (never legacy MP records). */
+const OTHER_OFFICIAL_SOURCES = Object.freeze(['sencanada']);
+/** A Canadian `members` document that is neither an official MP record nor another pipeline's official record. */
+const isLegacyMemberDoc = (d) => !!d && d.officialSource !== OFFICIAL_SOURCE && !OTHER_OFFICIAL_SOURCES.includes(d.officialSource);
+
 function legacyNameIndex(legacyDocs) {
   const idx = new Map();
   for (const d of legacyDocs || []) {
-    if (!d || d.officialSource === OFFICIAL_SOURCE || d.jurisdiction !== 'CA' || !d.name) continue;
+    if (!isLegacyMemberDoc(d) || d.jurisdiction !== 'CA' || !d.name) continue;
     const key = `${nameKey(d.name)}#${fold(d.district || d.riding)}`;
     const cur = idx.get(key);
     if (!cur) idx.set(key, { name: d.name, ids: [d.id], ambiguous: false });
@@ -173,7 +178,7 @@ function seatSummary(docs) {
 }
 
 module.exports = {
-  ROSTER_URL, MEMBER_PAGE, OFFICIAL_SOURCE, DOC_ID_RE, TOTAL_SEATS, SEATS_BY_PROVINCE, MIN_MEMBERS,
-  parseRosterXml, decodeXml, fold, nameKey, legacyNameIndex, normalizeMember, validateMemberDoc, validateRoster, seatSummary,
+  ROSTER_URL, MEMBER_PAGE, OFFICIAL_SOURCE, OTHER_OFFICIAL_SOURCES, DOC_ID_RE, TOTAL_SEATS, SEATS_BY_PROVINCE, MIN_MEMBERS,
+  parseRosterXml, decodeXml, fold, nameKey, isLegacyMemberDoc, legacyNameIndex, normalizeMember, validateMemberDoc, validateRoster, seatSummary,
   fingerprint: L.fingerprint, planHash: L.planHash, changedFields: L.changedFields, toVoteId: L.toVoteId,
 };
