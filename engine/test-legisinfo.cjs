@@ -133,6 +133,9 @@ test('status mapping is closed and deterministic', () => {
   assert.strictEqual(L.statusCategory('At report stage in the Senate').category, 'in_progress');
   assert.strictEqual(L.statusCategory('Bill defeated').category, 'ended');
   assert.strictEqual(L.statusCategory('Totally new').known, false);
+  // inter-chamber stages observed in LEGISinfo (2026-12)
+  assert.strictEqual(L.statusCategory('At consideration in the House of Commons of amendments made by the Senate').category, 'in_progress');
+  assert.strictEqual(L.statusCategory('House of Commons bill awaiting first reading in the Senate').category, 'in_progress');
 });
 
 // ── fingerprints and the plan hash ────────────────────────────────────────────────────────────────────
@@ -208,7 +211,8 @@ test('the comparison classifies unchanged, changed, conflicting and colliding do
     const conflict = { id: 'legisinfo-45-1-s-1', jurisdiction: 'CA', officialSource: 'openparliament' };
     const cmp = ingest.compare({ docs: first.docs, rows, storedBills: [{ ...same, last_updated: 'older' }, changed, conflict], voteCounts: [{ id: 'ca-bill:legisinfo451c2' }] });
     assert.ok(cmp.proposed.unchanged.includes('legisinfo-45-1-c-2'));
-    assert.deepStrictEqual(cmp.proposed.update, [{ id: 'legisinfo-45-1-c-5', changedFields: ['status'] }]);
+    assert.deepStrictEqual(cmp.proposed.update, [{ id: 'legisinfo-45-1-c-5', billNumber: 'C-5', changedFields: ['status'], fieldChanges: { status: { from: 'At report stage in the Senate', to: 'Royal assent received' } } }]);
+    assert.deepStrictEqual(cmp.proposed.removedFromSource, []);
     assert.strictEqual(cmp.proposed.conflicts.length, 1);
     assert.deepStrictEqual(cmp.votes.proposedVoteIdCollisions, ['ca-bill:legisinfo451c2']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

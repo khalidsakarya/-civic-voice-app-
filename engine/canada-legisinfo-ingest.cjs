@@ -148,6 +148,9 @@ async function readVoteCounts(fetchImpl = fetch) {
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** Fields whose old and new values are shown in change reports. */
+const REPORTED_BILL_FIELDS = ['status', 'statusCategory', 'latestStage', 'latestStageDate', 'royalAssentDate', 'title', 'sponsor'];
+
 function compare({ docs, rows, storedBills, voteCounts }) {
   const byId = new Map(storedBills.map((b) => [b.id, b]));
   const officialByNumber = new Map(rows.map((r) => [r.NumberCode, r]));
@@ -160,10 +163,18 @@ function compare({ docs, rows, storedBills, voteCounts }) {
     else if (existing.officialSource !== L.OFFICIAL_SOURCE) proposed.conflicts.push({ id: doc.id, reason: 'a document with this id already exists and is not a LEGISinfo record' });
     else {
       const changed = L.changedFields(existing, doc);
-      if (changed.length) proposed.update.push({ id: doc.id, changedFields: changed });
-      else proposed.unchanged.push(doc.id);
+      if (changed.length) {
+        // old -> new values for the fields a reader cares about (status updates in particular)
+        const fieldChanges = Object.fromEntries(changed.filter((f) => REPORTED_BILL_FIELDS.includes(f)).map((f) => [f, { from: existing[f] ?? null, to: doc[f] ?? null }]));
+        proposed.update.push({ id: doc.id, billNumber: doc.billNumber, changedFields: changed, fieldChanges });
+      } else proposed.unchanged.push(doc.id);
     }
   }
+  // Official records already stored but no longer in the source feed: reported only, never deleted.
+  const proposedIds = new Set(docs.map((d) => d.id));
+  proposed.removedFromSource = storedBills
+    .filter((b) => b.officialSource === L.OFFICIAL_SOURCE && !proposedIds.has(b.id))
+    .map((b) => ({ id: b.id, billNumber: b.billNumber || null, title: b.title || null }));
 
   const seeded = storedBills.filter((b) => /^ca-bill-/i.test(b.id)).map((b) => {
     const official = officialByNumber.get(b.sourceId);
