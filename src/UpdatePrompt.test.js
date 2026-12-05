@@ -22,13 +22,13 @@ test('nothing is rendered while there is no update', () => {
   expect(screen.queryByTestId('sw-update-prompt')).toBeNull();
 });
 
-test('an available update shows an accessible polite status with "New version available —" and a Refresh button', () => {
+test('an available update shows an accessible polite status saying what to do, and a Refresh button', () => {
   const { controller, registration } = make();
   render(<UpdatePrompt controller={controller} />);
   act(() => controller.attach(registration));
   const box = screen.getByRole('status');
   expect(box).toHaveAttribute('aria-live', 'polite');
-  expect(box).toHaveTextContent('New version available —');
+  expect(box).toHaveTextContent('New version available. Refresh to load the latest version of Civic Voice.');
   expect(box.textContent).not.toMatch(/focus-visible|outline|@media/); // the stylesheet is not part of the live region (found in a real-browser run)
   expect(box.querySelector('style')).toBeNull();
   const refresh = screen.getByRole('button', { name: 'Refresh' });

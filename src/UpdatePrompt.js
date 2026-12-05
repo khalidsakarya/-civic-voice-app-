@@ -2,7 +2,7 @@ import React, { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SW_UPDATE_STATUS } from './swUpdate';
 
-// Small, non-blocking "New version available — Refresh" prompt. It is a polite live region (announced by screen
+// Non-blocking "New version available. Refresh to load the latest version of Civic Voice." prompt. It is a polite live region (announced by screen
 // readers without stealing focus), uses real <button>s (keyboard reachable, visible focus ring), never auto-closes
 // and never reloads by itself: only the Refresh button does.
 
@@ -22,17 +22,17 @@ const box = {
   display: 'flex',
   flexWrap: 'wrap',
   alignItems: 'center',
-  gap: 8,
-  padding: '10px 14px',
+  gap: 10,
+  padding: '12px 16px',
   borderRadius: 12,
   background: '#111827',
   color: '#ffffff',
-  fontSize: 14,
-  lineHeight: 1.3,
+  fontSize: 15,
+  lineHeight: 1.35,
   boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
 };
-const primary = { background: '#ffffff', color: '#111827', border: 'none', borderRadius: 8, padding: '6px 12px', fontWeight: 600, fontSize: 14, cursor: 'pointer' };
-const ghost = { background: 'transparent', color: '#ffffff', border: 'none', borderRadius: 8, padding: '4px 8px', fontSize: 16, cursor: 'pointer' };
+const primary = { background: '#ffffff', color: '#111827', border: 'none', borderRadius: 8, padding: '10px 18px', minHeight: 44, fontWeight: 700, fontSize: 15, cursor: 'pointer' };
+const ghost = { background: 'transparent', color: '#ffffff', border: 'none', borderRadius: 8, padding: '4px 8px', minWidth: 44, minHeight: 44, fontSize: 16, cursor: 'pointer' };
 
 /** @param {{ controller: ReturnType<typeof import('./swUpdate').createUpdateController> }} props */
 export function UpdatePrompt({ controller }) {
@@ -44,7 +44,9 @@ export function UpdatePrompt({ controller }) {
       {/* kept outside the live region so only the message and buttons are part of it */}
       <style>{STYLE}</style>
       <div className="cv-update-prompt" role="status" aria-live="polite" data-testid="sw-update-prompt" style={box}>
-        <span>New version available —</span>
+        <span>
+          <strong>New version available.</strong> Refresh to load the latest version of Civic Voice.
+        </span>
         <button type="button" style={primary} disabled={applying} onClick={controller.refresh}>
           {applying ? 'Updating…' : 'Refresh'}
         </button>

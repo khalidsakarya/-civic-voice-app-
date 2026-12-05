@@ -19,12 +19,20 @@
  *     "update available" state is removed when the worker no longer exists.
  *   - Another tab that sees the controller change it did not ask for does not reload (it could hold unsaved input);
  *     it shows the same prompt and reloads only when its own visitor clicks.
- *   - Update checks happen only when a tab becomes visible, at most once per interval (default 30 minutes), never on
- *     a timer, never while offline, and never while an update is being applied. A failing check is swallowed and backs
- *     off, so offline use and flaky networks stay quiet.
+ *   - Update checks happen when the visitor returns to the tab (it becomes visible, the window regains focus, the page
+ *     is restored from the back/forward cache) or the connection comes back, at most once per interval (default
+ *     5 minutes), never on a timer, never while offline, and never while an update is being applied. A failing check
+ *     is swallowed and backs off, so offline use and flaky networks stay quiet.
+ *   - A dismissed notice is shown again when the visitor returns to the tab while the update is still pending.
+ *   - Page loads are network-first in the worker (src/service-worker.js), so a reopened app usually already runs the
+ *     newest build while the new worker is still waiting. The waiting worker is asked which build it holds
+ *     (GET_BUILD_ID); if the page already runs that build, no notice is shown. A worker that does not answer (an older
+ *     worker without that message, or no reply within BUILD_QUERY_TIMEOUT_MS) is treated as a real update.
  *
- * Nothing here touches the Workbox caching, the push-notification worker, Firebase or any data.
+ * Nothing here touches the Workbox caching, the push-notification worker, Firebase or any data (the app's cached
+ * Firestore data lives in localStorage and survives the reload).
  */
+import { buildIdFromDocument } from './swShared';
 
 export const SW_UPDATE_STATUS = Object.freeze({
   IDLE: 'idle',
@@ -34,7 +42,8 @@ export const SW_UPDATE_STATUS = Object.freeze({
   ERROR: 'error',
 });
 
-export const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+export const CHECK_INTERVAL_MS = 5 * 60 * 1000;
+export const BUILD_QUERY_TIMEOUT_MS = 3000;
 export const MAX_BACKOFF_MS = 4 * 60 * 60 * 1000;
 export const APPLY_TIMEOUT_MS = 8000;
 export const INTENT_WINDOW_MS = 60 * 1000;
@@ -69,10 +78,18 @@ const safeStorage = () => {
  * @param {number} [deps.intentMs]
  * @param {number} [deps.guardMs]
  * @param {{ debug: Function }} [deps.logger]
+ * @param {Window|EventTarget|null} [deps.window] focus / online / pageshow events
+ * @param {string|null} [deps.currentBuildId] the build this page runs ("main.<hash>.js"); null disables the build query
+ * @param {() => MessageChannel|null} [deps.createChannel]
+ * @param {number} [deps.buildQueryMs]
  */
 export function createUpdateController({
   serviceWorker = typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null,
   document: doc = typeof document !== 'undefined' ? document : null,
+  window: win = typeof window !== 'undefined' ? window : null,
+  currentBuildId = buildIdFromDocument(doc),
+  createChannel = () => (typeof MessageChannel === 'function' ? new MessageChannel() : null),
+  buildQueryMs = BUILD_QUERY_TIMEOUT_MS,
   storage = safeStorage(),
   reload = () => window.location.reload(),
   now = () => Date.now(),
@@ -103,6 +120,11 @@ export function createUpdateController({
   let failures = 0;
   let destroyed = false;
   const cleanups = [];
+  // Build query: the worker we already asked (and whether it holds the build this page runs), and the one being asked.
+  let checkedWorker = null;
+  let checkedIsCurrent = false;
+  let askingWorker = null;
+  const queryTimers = new Set();
 
   const set = (patch) => {
     state = { ...state, ...patch };
@@ -120,8 +142,63 @@ export function createUpdateController({
     cleanups.push(() => target.removeEventListener(type, handler));
   };
 
+  /** Which build does this worker hold? Resolves to "main.<hash>.js", or null (no answer, no channel, timed out). */
+  const askBuildId = (worker) =>
+    new Promise((resolve) => {
+      let channel = null;
+      try {
+        channel = createChannel();
+      } catch {
+        channel = null;
+      }
+      if (!channel || !worker || typeof worker.postMessage !== 'function') {
+        resolve(null);
+        return;
+      }
+      let done = false;
+      let timer = null;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        queryTimers.delete(timer);
+        try {
+          channel.port1.close();
+        } catch {
+          /* already closed */
+        }
+        resolve(value);
+      };
+      timer = setTimeout(() => finish(null), buildQueryMs);
+      queryTimers.add(timer);
+      channel.port1.onmessage = (event) => {
+        const id = event && event.data && event.data.buildId;
+        finish(typeof id === 'string' ? id : null);
+      };
+      try {
+        worker.postMessage({ type: 'GET_BUILD_ID' }, [channel.port2]);
+      } catch {
+        finish(null);
+      }
+    });
+
   const markAvailable = (worker) => {
     if (destroyed || !hadController) return; // the first install is not an update
+    if (currentBuildId && worker) {
+      if (worker !== checkedWorker) {
+        if (askingWorker === worker) return; // already asking
+        askingWorker = worker;
+        askBuildId(worker).then((id) => {
+          if (askingWorker === worker) askingWorker = null;
+          if (destroyed) return;
+          checkedWorker = worker;
+          checkedIsCurrent = id !== null && id === currentBuildId;
+          if (worker.state !== 'redundant') markAvailable(worker);
+        });
+        return;
+      }
+      if (checkedIsCurrent) return; // this page already runs the waiting worker's build: nothing to offer
+    }
     const isNew = candidate !== worker;
     candidate = worker;
     if (state.status === SW_UPDATE_STATUS.APPLYING || state.status === SW_UPDATE_STATUS.STALE) return;
@@ -315,7 +392,22 @@ export function createUpdateController({
     // not this tab's click (another tab's, or its window is over): reloading here could drop unsaved input, so never
     // reload by itself; ask this tab's visitor (with a plain instruction if this tab's own click had already timed out)
     candidate = null;
-    set({ status: SW_UPDATE_STATUS.STALE, message: intentExpired ? MSG_RELOAD_MANUAL : null, dismissed: false });
+    const showStale = () =>
+      set({ status: SW_UPDATE_STATUS.STALE, message: intentExpired ? MSG_RELOAD_MANUAL : null, dismissed: false });
+    const controllerNow = serviceWorker ? serviceWorker.controller : null;
+    if (!currentBuildId || !controllerNow) {
+      showStale();
+      return;
+    }
+    // the page may already run the new build (it was loaded from the network): then there is nothing to refresh
+    askBuildId(controllerNow).then((id) => {
+      if (destroyed || reloading || applying || intentOpen()) return;
+      if (id !== null && id === currentBuildId) {
+        if (state.status === SW_UPDATE_STATUS.AVAILABLE) set({ status: SW_UPDATE_STATUS.IDLE, message: null });
+        return;
+      }
+      showStale();
+    });
   };
 
   /** Update check when the tab becomes visible: throttled, offline-aware, failure-tolerant. Never throws. */
@@ -345,15 +437,30 @@ export function createUpdateController({
     );
   };
 
+  /** The visitor came back to this tab: a notice they dismissed earlier is shown again, and an update check is due. */
+  const onReturn = () => {
+    if (destroyed) return;
+    const pending = state.status === SW_UPDATE_STATUS.AVAILABLE || state.status === SW_UPDATE_STATUS.STALE;
+    if (pending && state.dismissed) set({ dismissed: false });
+    checkForUpdate();
+  };
+
   listen(serviceWorker, 'controllerchange', onControllerChange);
   listen(doc, 'visibilitychange', () => {
-    if (doc && doc.visibilityState === 'visible') checkForUpdate();
+    if (doc && doc.visibilityState === 'visible') onReturn();
   });
+  listen(win, 'pageshow', (event) => {
+    if (event && event.persisted) onReturn(); // restored from the back/forward cache
+  });
+  listen(win, 'focus', () => checkForUpdate());
+  listen(win, 'online', () => checkForUpdate());
 
   const destroy = () => {
     destroyed = true;
     clearApplyTimer();
     endIntent();
+    queryTimers.forEach((t) => clearTimeout(t));
+    queryTimers.clear();
     cleanups.splice(0).forEach((fn) => fn());
     listeners.clear();
   };
