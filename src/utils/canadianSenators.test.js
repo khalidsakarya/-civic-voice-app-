@@ -18,8 +18,8 @@ const legacy = [
   { id: 'ca-legislator-x', jurisdiction: 'CA', name: 'Frances Lankin', province: 'Ontario', party: 'ISG', bio: 'generated' },
 ];
 
-test('the official display is pending until the import is approved and verified', () => {
-  expect(CA_SENATE_ACTIVATION).toBe('pending');
+test('the official display is active: the import was approved, applied and verified (CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA)', () => {
+  expect(CA_SENATE_ACTIVATION).toBe('official');
 });
 
 test('the query selects only official Senate records, with a limit above the 105 seats', () => {
