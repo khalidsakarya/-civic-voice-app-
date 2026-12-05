@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.3 |
+| **Version** | 0.4 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -116,6 +116,35 @@ to display factual data.
 | **Manual Review Flag Needed?** | TBD | TBD | Yes — PDF extraction may require manual review | Yes — PDF extraction may require manual review | TBD | TBD | Yes — PDF / manual extraction required |
 | **Notes** | **Step 23 (2026-08-02):** Licence Approved (Statistics Canada Open Licence). Source owner confirmed. Attribution: "Source: Statistics Canada, [Dataset name], [reporting period]. Adapted from Statistics Canada under the Statistics Canada Open Licence." **Blocking:** Specific dataset(s)/indicators not yet defined — source URL at dataset level, reporting period, and fetch method are TBD. See CV-SRC-REV-001 v0.2. | **Step 24 (2026-08-02):** Licence Approved (OGL-Canada 2.0 — open.canada.ca path). Source owner confirmed (CRA). open.canada.ca registered charities dataset is preferred path — confirm exact dataset ID at fetch. Attribution: "Source: Canada Revenue Agency — Registered Charities database, Government of Canada (open.canada.ca). Contains information licensed under the Open Government Licence – Canada. Data reflects T3010 filings for [fiscal year]. Fetched [date]." Display rules: factual status, registration number, name, and category only; do not display director names without separate privacy assessment; no charity effectiveness ratings. See CV-SRC-REV-002 v0.2. | **Step 23 (2026-08-02):** Licence Approved (OGL-Canada 2.0). Source URLs confirmed. Preferred path: Fiscal Reference Tables XLSX. Attribution: "Source: Department of Finance Canada — Federal Budget [year], Government of Canada. Contains information licensed under the Open Government Licence – Canada. Fetched [date]." Reporting year and fetch date TBD. See CV-SRC-REV-003 v0.2. | **Step 23 (2026-08-02):** Licence Approved (OGL-Canada 2.0). Source URLs confirmed. Preferred path: proactive disclosure grants/contributions CSV on open.canada.ca (confirm dataset ID). Attribution: "Source: Receiver General for Canada — Public Accounts of Canada [fiscal year], Government of Canada. Contains information licensed under the Open Government Licence – Canada. Fetched [date]." Reporting year and fetch date TBD. See CV-SRC-REV-004 v0.2. | **Step 24 (2026-08-02):** Licence Approved (OGL-Canada 2.0). Source owner confirmed (Office of the Commissioner of Lobbying of Canada). Bulk CSV download available at lobbycanada.gc.ca/en/open-data/ — confirm exact file URL at fetch. Attribution: "Source: Office of the Commissioner of Lobbying of Canada — Registry of Lobbyists (lobbycanada.gc.ca). Contains information licensed under the Open Government Licence – Canada. Data current as of [fetched date]." **HIGH-RISK:** Named lobbyists and DPOHs — second reviewer required before named-DPOH or communication-report data is displayed. Must not infer influence, corruption, or misconduct. CV-REG-002 update required before Firestore write. See CV-SRC-REV-005 v0.2. | **Step 24 (2026-08-02):** Licence Approved (OGL-Canada 2.0). Source owner confirmed (Elections Canada). Machine-readable: Yes (election results CSV/XML); Partial (campaign finance). 45th General Election results available on elections.ca — confirm specific open data file URL. Attribution (election results): "Source: Elections Canada — [Election name] results (elections.ca). Contains information licensed under the Open Government Licence – Canada. Fetched [date]." Attribution (campaign finance): "Source: Elections Canada — Political Entities Financial Returns (elections.ca). Contains information licensed under the Open Government Licence – Canada. Financial return data for [election/fiscal year]. Fetched [date]." **HIGH-RISK:** Second reviewer required for named donor / campaign finance display. CV-REG-002 update required. See CV-SRC-REV-006 v0.2. | **Step 24 (2026-08-02):** Classified as Public Registry (Parliament website terms). Source owner confirmed (Office of the Conflict of Interest and Ethics Commissioner). Machine-readable: No — PDF/HTML only. Manual Review Only — no automated pipeline. Attribution: "Source: Office of the Conflict of Interest and Ethics Commissioner of Canada (ciec-ccie.parl.gc.ca). [Report name and date]. [Direct link to official report.]" **HIGHEST RISK:** Second reviewer mandatory per record; must link to official report for every displayed finding; no paraphrase or editorialization. CV-REG-002 update required. See CV-SRC-REV-007 v0.2. |
 
+### Federal Sources (continued): Parliament
+
+| Field | SRC-FED-008 |
+|---|---|
+| **Source ID** | SRC-FED-008 |
+| **Jurisdiction** | Federal |
+| **Level** | Federal |
+| **Data Category** | Legislation: bills before Parliament |
+| **Source Name** | LEGISinfo |
+| **Source Owner** | Library of Parliament, on the Parliament of Canada website (managed jointly by the Senate, the House of Commons and the Library of Parliament) |
+| **Source URL** | Site: https://www.parl.ca/legisinfo/en/overview · Bills list (JSON): https://www.parl.ca/legisinfo/en/bills/json?parlsession=45-1 · Bill record (JSON): https://www.parl.ca/legisinfo/en/bill/45-1/{number}/json · Bill page (linked in the app): https://www.parl.ca/legisinfo/en/bill/45-1/{number} · Listed on the House of Commons Open Data page: https://www.ourcommons.ca/en/open-data |
+| **Licence / Terms** | Parliament of Canada website terms (https://www.parl.ca/ImportantNotices-e.html): content is covered by the Copyright Act; "permission to reproduce … may be sought from the appropriate source". Reproduction of proceedings: House of Commons Speaker's Permission (accurate, not presented as official, not for commercial purposes or financial gain; https://www.ourcommons.ca/en/important-notices) and the Senate's Permission to Reproduce (https://sencanada.ca/en/important-notices/permission-regarding-reproduction/). OGL-Canada does not apply. |
+| **Licence Status** | **Public Registry** (Parliament website terms, as for SRC-FED-007). Bill metadata is factual and published as open data; **a written reuse clarification is pending** (request drafted in docs/mp-roster-licence-request.md, to cover LEGISinfo as well). |
+| **Reporting Period** | 45th Parliament, 1st session (from 2025-05-26), current status as of the fetch |
+| **Update Frequency** | Continuous while Parliament sits |
+| **App Update Frequency** | Weekly read-only freshness check (`.github/workflows/federal-freshness-check.yml`, once merged); writes only on approval of a plan hash |
+| **Fetch Method** | JSON list plus per-bill JSON, deterministic normalisation, no AI (`engine/lib/legisinfo.cjs`, `engine/canada-legisinfo-ingest.cjs`); guarded writer `engine/canada-legisinfo-write.cjs` |
+| **Machine Readable?** | Yes (JSON, XML) |
+| **Personal Information Risk** | Low: bill metadata; sponsors are public office holders named in their official capacity |
+| **Public Figure / Official Data?** | Yes: bill sponsors (public office holders) |
+| **Transformation Performed** | Field selection; deterministic status category (in progress, royal assent, ended, outside the order of precedence, other); dates trimmed to the official calendar day. No summaries, scores or predictions. |
+| **Display Location in App** | Federal hub → Legislative Hub → Ongoing Parliamentary and Signed Bills (search, filters, 20 per page); Parliamentary Bills screen |
+| **Firestore Collection** | `bills` (ids `legisinfo-{parliament}-{session}-{c or s}-{number}`, `officialSource: 'legisinfo'`) |
+| **Last Fetched Date** | 2026-12-02 01:42 UTC (data written to Firestore); read-only re-check 2026-12-05 |
+| **Last Verified Date** | 2026-12-02 (read-back: 205/205, 0 mismatches); re-confirmed 2026-12-05 (205 documents identical to the approved plan) |
+| **Verification Status** | **Verified** for the import of 2026-12-01 (CV-REC-001-2026-12-01-LEGISINFO-IMPORT-CA). **Needs Review** for currency: 2 new bills and 16 status updates found on 2026-12-05 are pending approval. |
+| **Manual Review Flag Needed?** | No for routine status updates; yes for an unrecognised status wording (reported as category "other" and a warning, never guessed) |
+| **Notes** | **2026-12-05:** Added. Presentation requirements: (1) every bill links to its official LEGISinfo page (in place); (2) the bills screens state the source and that the content is not an official version (to add; the site-wide non-affiliation statement is in place); (3) only fields copied from LEGISinfo are shown, with no AI summaries, arguments or predictions; (4) seeded and legacy bill records (`ca-bill-*`, openparliament-derived) are never shown (client filter and Firestore rules). Import record: CV-REC-001-2026-12-01-LEGISINFO-IMPORT-CA (plan SHA-256 efbc20bd23da20e6566b7076611bc1ebebfaf3791d15e9f1f4cd2ab9a28438f3). |
+
 ---
 
 ### Ontario Sources
@@ -176,6 +205,9 @@ fetched date for each cycle.
 > *Election results:* "Source: Elections Canada — [Election name] results (elections.ca). Contains information licensed under the Open Government Licence – Canada. Fetched [date]."
 >
 > *Campaign finance:* "Source: Elections Canada — Political Entities Financial Returns (elections.ca). Contains information licensed under the Open Government Licence – Canada. Financial return data for [election/fiscal year]. Fetched [date]."
+
+**LEGISinfo (SRC-FED-008):** *(Licence: Public Registry, Parliament of Canada website terms; reuse clarification pending)*
+> "Source: LEGISinfo, Library of Parliament (parl.ca), [parliament-session], retrieved [date]. Not an official version; see the official LEGISinfo page for each bill."
 
 **Conflict of Interest and Ethics Commissioner:** *(Licence: Public Registry — Parliament website terms)*
 > "Source: Office of the Conflict of Interest and Ethics Commissioner of Canada (ciec-ccie.parl.gc.ca). [Report name and date]. [Direct link to official report.]"
@@ -240,3 +272,4 @@ fetched date for each cycle.
 | 0.1 | 2026-07-26 | Founder / Data Lead | Initial draft — 11 placeholder source entries across federal and Ontario scope |
 | 0.2 | 2026-08-02 | Founder / Data Lead | Step 23 Source Approval Batch 1: Licence Status updated to Approved for SRC-FED-001 (Statistics Canada Open Licence), SRC-FED-003 (OGL-Canada 2.0), SRC-FED-004 (OGL-Canada 2.0), SRC-ONT-001 (OGL-Ontario), SRC-ONT-002 (OGL-Ontario). Source URLs confirmed for these five sources. Preferred fetch method (XLSX/CSV paths) documented. Attribution statements updated with confirmed wording. Machine-readability updated. SRC-FED-002, 005, 006, 007 and SRC-ONT-003, 004 remain at Review Required. |
 | 0.3 | 2026-08-02 | Founder / Data Lead | Step 24 Source Approval Batch 2 — Public Registries and High-Risk Sources: Licence Status updated for all six remaining sources. SRC-FED-002 (CRA Charities) → Approved (OGL-Canada 2.0, open.canada.ca path). SRC-FED-005 (Lobbying Registry) → Approved (OGL-Canada 2.0). SRC-FED-006 (Elections Canada) → Approved (OGL-Canada 2.0). SRC-FED-007 (Federal Ethics Commissioner) → Public Registry (Parliament website terms; Manual Review Only). SRC-ONT-003 (Sunshine List) → Approved (OGL-Ontario). SRC-ONT-004 (Ontario Integrity Commissioner) → Public Registry (Ontario Legislature terms; Manual Review Only). Attribution statements confirmed for all six sources. Licence/Terms cells updated to reflect confirmed terms. High-risk controls documented in Notes for each source. CV-REG-002 update flagged for SRC-FED-005, 006, 007 and SRC-ONT-003, 004. |
+| 0.4 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-008 LEGISinfo (official URLs, Parliament of Canada website terms and reproduction permissions, attribution, "not an official version" presentation requirement, Firestore collection, verification of the 2026-12-01 import: CV-REC-001-2026-12-01-LEGISINFO-IMPORT-CA). Reuse clarification pending. |
