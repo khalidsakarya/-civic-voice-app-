@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.4 |
+| **Version** | 0.5 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -145,6 +145,33 @@ to display factual data.
 | **Manual Review Flag Needed?** | No for routine status updates; yes for an unrecognised status wording (reported as category "other" and a warning, never guessed) |
 | **Notes** | **2026-12-05:** Added. Presentation requirements: (1) every bill links to its official LEGISinfo page (in place); (2) the bills screens state the source and that the content is not an official version (to add; the site-wide non-affiliation statement is in place); (3) only fields copied from LEGISinfo are shown, with no AI summaries, arguments or predictions; (4) seeded and legacy bill records (`ca-bill-*`, openparliament-derived) are never shown (client filter and Firestore rules). Import record: CV-REC-001-2026-12-01-LEGISINFO-IMPORT-CA (plan SHA-256 efbc20bd23da20e6566b7076611bc1ebebfaf3791d15e9f1f4cd2ab9a28438f3). |
 
+| Field | SRC-FED-009 |
+|---|---|
+| **Source ID** | SRC-FED-009 |
+| **Jurisdiction** | Federal |
+| **Level** | Federal |
+| **Data Category** | Parliament: Senate roster (sitting senators) |
+| **Source Name** | Senate of Canada: senators list |
+| **Source Owner** | Senate of Canada |
+| **Source URL** | Senators page: https://sencanada.ca/en/senators/ · List data loaded by that page: https://sencanada.ca/umbraco/surface/SenatorsAjax/GetSenators?displayFor=senatorslist&Lang=en · Senator page (source of the numeric `senatorId`; linked in the app): https://sencanada.ca/en/senators/{slug}/ |
+| **Licence / Terms** | Parliament of Canada website terms (https://www.parl.ca/ImportantNotices-e.html) and the Senate's Permission to Reproduce (https://sencanada.ca/en/important-notices/permission-regarding-reproduction/). OGL-Canada does not apply. |
+| **Licence Status** | **Public Registry** (Parliament website terms, as for SRC-FED-007 and SRC-FED-008). The roster fields are factual; **a written reuse clarification from the Senate of Canada is pending**. |
+| **Reporting Period** | Current composition of the Senate as of the fetch (105 seats) |
+| **Update Frequency** | On appointment, retirement, resignation or change of parliamentary group |
+| **App Update Frequency** | Manual read-only review; writes only on Founder approval of an exact plan hash. Not yet in the weekly freshness check. |
+| **Fetch Method** | HTML list (exact table structure; group labels from the page's own filter) plus each senator's page for the `senatorId`, paced; deterministic parsing, no AI (`engine/lib/senate-roster.cjs`, `engine/canada-senate-roster-ingest.cjs`); guarded writer `engine/canada-senate-roster-write.cjs` (create or merge into official Senate records only; senators who leave the list are marked `status: 'former'`, never deleted) |
+| **Machine Readable?** | Partial (structured HTML table; no published API or open dataset) |
+| **Personal Information Risk** | Low: public office holders named in their official capacity; no photographs, biographies, contact details or gender stored |
+| **Public Figure / Official Data?** | Yes: senators |
+| **Transformation Performed** | Field selection; name split into first, last and sort names; province code from the fixed seat table; dates trimmed to the official calendar day; group and vacancy counts derived from the records. No summaries, scores or ratings. |
+| **Display Location in App** | Federal hub → Federal Parliament → Senate tab, and the Senate view. **Not yet activated:** the screens show "Senate roster pending official data" until `CA_SENATE_ACTIVATION` is set to `'official'` (separate approval). |
+| **Firestore Collection** | `members` (ids `ca-sen-{senatorId}`, `officialSource: 'sencanada'`, `chamber: 'Senate'`, vote ids `ca-senator:{senatorId}`) |
+| **Last Fetched Date** | 2026-12-05 05:02:36 UTC (written to Firestore 05:04:59 to 05:05:06 UTC) |
+| **Last Verified Date** | 2026-12-05 (read-back: 92/92 exact, 2,208 fields, 0 differences; re-run: 0 creates, 0 updates, 92 unchanged) |
+| **Verification Status** | **Verified** for the import of 2026-12-05 (CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA) |
+| **Manual Review Flag Needed?** | Yes for any change to the list structure, columns or group labels (the run is refused, never guessed) |
+| **Notes** | **2026-12-05:** Added. Replaces the former hard-coded roster (removed; CV-LAUNCH-DEC-001). Presentation requirements: (1) every senator links to the official senator page; (2) only the factual roster fields are shown, with no photographs, biographies or contact details, until the reuse clarification is answered; (3) legacy senator panel records (`CA-SEN-<name>` votes, attendance, bios, committees, expenses) stay quarantined (`senateLegacyRecords`). Import record: CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA (plan SHA-256 6d6ca036f92b1117b02e48177758672c0656dbb31a7aba6fa87626a857831b01). |
+
 ---
 
 ### Ontario Sources
@@ -208,6 +235,9 @@ fetched date for each cycle.
 
 **LEGISinfo (SRC-FED-008):** *(Licence: Public Registry, Parliament of Canada website terms; reuse clarification pending)*
 > "Source: LEGISinfo, Library of Parliament (parl.ca), [parliament-session], retrieved [date]. Not an official version; see the official LEGISinfo page for each bill."
+
+**Senate of Canada senators list (SRC-FED-009):** *(Licence: Public Registry, Parliament of Canada website terms; reuse clarification pending)*
+> "Source: Senate of Canada, senators (sencanada.ca), retrieved [date]. Not an official version; see each senator's official Senate page."
 
 **Conflict of Interest and Ethics Commissioner:** *(Licence: Public Registry — Parliament website terms)*
 > "Source: Office of the Conflict of Interest and Ethics Commissioner of Canada (ciec-ccie.parl.gc.ca). [Report name and date]. [Direct link to official report.]"
@@ -273,3 +303,4 @@ fetched date for each cycle.
 | 0.2 | 2026-08-02 | Founder / Data Lead | Step 23 Source Approval Batch 1: Licence Status updated to Approved for SRC-FED-001 (Statistics Canada Open Licence), SRC-FED-003 (OGL-Canada 2.0), SRC-FED-004 (OGL-Canada 2.0), SRC-ONT-001 (OGL-Ontario), SRC-ONT-002 (OGL-Ontario). Source URLs confirmed for these five sources. Preferred fetch method (XLSX/CSV paths) documented. Attribution statements updated with confirmed wording. Machine-readability updated. SRC-FED-002, 005, 006, 007 and SRC-ONT-003, 004 remain at Review Required. |
 | 0.3 | 2026-08-02 | Founder / Data Lead | Step 24 Source Approval Batch 2 — Public Registries and High-Risk Sources: Licence Status updated for all six remaining sources. SRC-FED-002 (CRA Charities) → Approved (OGL-Canada 2.0, open.canada.ca path). SRC-FED-005 (Lobbying Registry) → Approved (OGL-Canada 2.0). SRC-FED-006 (Elections Canada) → Approved (OGL-Canada 2.0). SRC-FED-007 (Federal Ethics Commissioner) → Public Registry (Parliament website terms; Manual Review Only). SRC-ONT-003 (Sunshine List) → Approved (OGL-Ontario). SRC-ONT-004 (Ontario Integrity Commissioner) → Public Registry (Ontario Legislature terms; Manual Review Only). Attribution statements confirmed for all six sources. Licence/Terms cells updated to reflect confirmed terms. High-risk controls documented in Notes for each source. CV-REG-002 update flagged for SRC-FED-005, 006, 007 and SRC-ONT-003, 004. |
 | 0.4 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-008 LEGISinfo (official URLs, Parliament of Canada website terms and reproduction permissions, attribution, "not an official version" presentation requirement, Firestore collection, verification of the 2026-12-01 import: CV-REC-001-2026-12-01-LEGISINFO-IMPORT-CA). Reuse clarification pending. |
+| 0.5 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-009 Senate of Canada senators list (official URLs, Parliament of Canada website terms and the Senate's Permission to Reproduce, attribution, Firestore collection, update approach, verification of the 2026-12-05 import: CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA). Display not yet activated. Reuse clarification pending. |
