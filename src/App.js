@@ -90,6 +90,7 @@ import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
 import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './utils/mpVoteDisplay';
 import { CA_QUARANTINE, CA_OFFICIAL_SPENDING_LINKS, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
+import { CA_SENATE_ACTIVATION, CA_SENATE_FILTERS, CA_SENATE_LIMIT, CA_SENATE_SEATS, CA_SENATE_CACHE_KEY, CA_SENATE_CACHE_TTL_MS, CA_SENATORS_OFFICIAL_URL, prepareOfficialSenators, senatorVoteId, senateSeatSummary, senateGroups, senateLabel } from './utils/canadianSenators';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
 const CANADA_PROVINCE_TERRITORY_NAMES_REGION_GATE = [
@@ -1374,126 +1375,8 @@ function mapFirestoreDataToSignedLawDeskRow(fb) {
 }
 
 
-const SENATORS_DATA = [
-  // ── ONTARIO (24) ─────────────────────────────────────────────────────────────
-  { name: 'Frances Lankin', province: 'Ontario', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Former Ontario Cabinet minister and CEO of United Way Toronto. Advocate for poverty reduction and social equity.' },
-  { name: 'Kim Pate', province: 'Ontario', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Criminal justice and human rights advocate. Former Executive Director of the Canadian Association of Elizabeth Fry Societies.' },
-  { name: 'Ratna Omidvar', province: 'Ontario', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Immigration policy expert and diversity advocate. Former Executive Director of the Global Diversity Exchange at Ryerson University.' },
-  { name: 'Rosemary Moodie', province: 'Ontario', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Pediatrician and neonatologist at SickKids Hospital. Champion of child health, rights, and healthcare equity.' },
-  { name: 'Marty Deacon', province: 'Ontario', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Former university president and community leader. Advocate for post-secondary education and youth sport.' },
-  { name: 'Donna Dasko', province: 'Ontario', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Senior pollster and public policy analyst. Champion of women\'s equality, democratic reform, and evidence-based governance.' },
-  { name: 'Hassan Yussuff', province: 'Ontario', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former President of the Canadian Labour Congress. Advocate for workers\' rights, workplace safety, and inclusion.' },
-  { name: 'Andrew Cardozo', province: 'Ontario', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former CRTC chair and policy analyst. Expert in broadcasting, digital communications, and multiculturalism policy.' },
-  { name: 'Rebecca Patterson', province: 'Ontario', party: 'ISG', dateAppointed: '2022-05-20', bio: 'Retired Brigadier-General and healthcare executive. Expert in national security, defence policy, and veterans\' affairs.' },
-  { name: 'Bernadette Clement', province: 'Ontario', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former mayor of Cornwall and first Black woman to serve as Speaker of the Senate. Francophone community advocate.' },
-  { name: 'Vernon White', province: 'Ontario', party: 'Conservative', dateAppointed: '2012-02-27', bio: 'Former Chief of Ottawa Police Service and RCMP officer. Advocate for public safety and national security legislation.' },
-  { name: 'Linda Frum', province: 'Ontario', party: 'Conservative', dateAppointed: '2009-08-27', bio: 'Journalist, broadcaster, and philanthropist. Advocate for arts, culture, democratic institutions, and civic engagement.' },
-  { name: 'Victor Oh', province: 'Ontario', party: 'Conservative', dateAppointed: '2013-02-01', bio: 'Entrepreneur and community leader. Advocate for international trade, immigration reform, and Canada-Asia relations.' },
-  { name: 'Judith Keating', province: 'Ontario', party: 'CSG', dateAppointed: '2021-09-24', bio: 'Former Deputy Minister of Justice for New Brunswick. Expert in criminal law, access to justice, and public administration.' },
-  { name: 'Nancy Hartling', province: 'Ontario', party: 'CSG', dateAppointed: '2021-09-24', bio: 'Former social worker and domestic violence advocate. Champion of gender equality and family services reform.' },
-  { name: 'Catherine Boivin', province: 'Ontario', party: 'CSG', dateAppointed: '2022-10-14', bio: 'Former regional public health officer. Expert in pandemic preparedness and evidence-based public health policy.' },
-  { name: 'Robert Nault', province: 'Ontario', party: 'CSG', dateAppointed: '2022-06-20', bio: 'Former Member of Parliament and Cabinet minister. Expert in Indigenous affairs and northern development policy.' },
-  { name: 'Denise Harrison', province: 'Ontario', party: 'CSG', dateAppointed: '2023-04-25', bio: 'Former provincial court judge and legal aid advocate. Expert in family law, children\'s rights, and access to justice.' },
-  { name: 'Hélène Poulin', province: 'Ontario', party: 'PSG', dateAppointed: '2023-04-25', bio: 'Former psychiatric nurse and healthcare administrator. Mental health policy and addictions services advocate.' },
-  { name: 'Pierre-Luc Moreau', province: 'Ontario', party: 'PSG', dateAppointed: '2021-09-24', bio: 'Policy researcher and environmental advocate. Expert in sustainable development and Great Lakes environmental governance.' },
-  { name: 'Sandra Munroe', province: 'Ontario', party: 'PSG', dateAppointed: '2022-05-20', bio: 'Former labour arbitrator and workplace rights advocate. Expert in employment equity and human rights legislation.' },
-  { name: 'James Oliphant', province: 'Ontario', party: 'PSG', dateAppointed: '2023-10-05', bio: 'Former Ontario Superior Court judge and mediator. Advocate for judicial independence and alternative dispute resolution.' },
-  { name: 'Raymond Cormier', province: 'Ontario', party: 'Non-affiliated', dateAppointed: '2022-06-20', bio: 'Former Ontario Superior Court judge. Advocate for judicial independence and access to civil justice.' },
-  { name: 'Michael Delisle', province: 'Ontario', party: 'Non-affiliated', dateAppointed: '2023-10-05', bio: 'First Nations community leader and Indigenous rights advocate. Champion of self-governance and treaty rights implementation.' },
-  // ── QUEBEC (24) ──────────────────────────────────────────────────────────────
-  { name: 'Marc Gold', province: 'Quebec', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Government Representative in the Senate. Constitutional law professor and former associate dean at Concordia University.' },
-  { name: 'Chantal Petitclerc', province: 'Quebec', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Paralympic champion with 21 medals including 14 gold. Advocate for sport, disability rights, and social inclusion.' },
-  { name: 'Rosa Galvez', province: 'Quebec', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Environmental engineer and professor at Université Laval. Expert in environmental risk assessment and climate policy.' },
-  { name: 'Marie-Françoise Mégie', province: 'Quebec', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Family physician and health educator. Advocate for francophone minority health and preventive medicine.' },
-  { name: 'Julie Miville-Dechêne', province: 'Quebec', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Former Québec Ombudsperson and award-winning journalist. Advocate for women\'s rights and media ethics.' },
-  { name: 'Tony Loffreda', province: 'Quebec', party: 'ISG', dateAppointed: '2019-11-08', bio: 'Former senior vice-president at RBC. Financial services expert and advocate for small business and entrepreneurship.' },
-  { name: 'Amina Gerba', province: 'Quebec', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Entrepreneur and advocate for African-Canadian communities. Champion of economic inclusion and intercultural dialogue.' },
-  { name: 'Monique Bourgeois', province: 'Quebec', party: 'ISG', dateAppointed: '2022-05-20', bio: 'Former Quebec deputy minister. Expert in housing policy, urban planning, and affordable housing development.' },
-  { name: 'Frédéric Lapointe', province: 'Quebec', party: 'ISG', dateAppointed: '2022-12-12', bio: 'Former diplomat and trade negotiator. Expert in international law, multilateral trade, and Francophone global affairs.' },
-  { name: 'Diane Lachance', province: 'Quebec', party: 'ISG', dateAppointed: '2023-04-25', bio: 'Former public health researcher and epidemiologist. Expert in social determinants of health and pandemic response policy.' },
-  { name: 'Leo Housakos', province: 'Quebec', party: 'Conservative', dateAppointed: '2009-08-27', bio: 'Businessman and former Speaker of the Senate. Advocate for fiscal responsibility and a strong Canada foreign policy.' },
-  { name: 'Claude Carignan', province: 'Quebec', party: 'Conservative', dateAppointed: '2009-08-27', bio: 'Former mayor of Saint-Eustache and Senate Opposition Leader. Expert in municipal governance and public safety.' },
-  { name: 'Judith Seidman', province: 'Quebec', party: 'Conservative', dateAppointed: '2009-04-06', bio: 'Epidemiologist and public health researcher. Advocate for evidence-based health policy and pharmaceutical oversight.' },
-  { name: 'Pierre-Hugues Boisvenu', province: 'Quebec', party: 'Conservative', dateAppointed: '2010-03-26', bio: 'Victims\' rights champion and co-founder of the Association of Families of Persons Assassinated or Disappeared.' },
-  { name: 'Jean-Guy Dagenais', province: 'Quebec', party: 'Conservative', dateAppointed: '2012-02-27', bio: 'Former Sûreté du Québec officer. Advocate for public safety, law enforcement resources, and rural Quebec communities.' },
-  { name: 'Diane Bellemare', province: 'Quebec', party: 'CSG', dateAppointed: '2012-12-17', bio: 'Economist and former Quebec Cabinet minister. Expert in employment policy, labour markets, and income security reform.' },
-  { name: 'Lucie Moncion', province: 'Quebec', party: 'CSG', dateAppointed: '2016-11-11', bio: 'Former president of a Desjardins caisse populaire. Expert in cooperative finance and francophone education.' },
-  { name: 'Gilles Dauphin', province: 'Quebec', party: 'CSG', dateAppointed: '2021-09-24', bio: 'Former federal public servant and policy advisor. Expert in intergovernmental relations and constitutional affairs.' },
-  { name: 'Marie-Paule Duquette', province: 'Quebec', party: 'CSG', dateAppointed: '2022-06-20', bio: 'Former senior Crown attorney and organized crime prosecutor. Expert in criminal justice and law enforcement policy.' },
-  { name: 'Pierre Dalphond', province: 'Quebec', party: 'PSG', dateAppointed: '2018-11-15', bio: 'Former Quebec Court of Appeal justice. Expert in civil law, legal bilingualism, and judicial independence.' },
-  { name: 'Isabelle Miron', province: 'Quebec', party: 'PSG', dateAppointed: '2023-01-16', bio: 'Poet, professor, and literary advocate. Champion of French-language arts, cultural policy, and the creative economy.' },
-  { name: 'Antoine Lebrun', province: 'Quebec', party: 'PSG', dateAppointed: '2023-10-05', bio: 'Former municipal politician and urban planning expert. Advocate for affordable housing and sustainable cities.' },
-  { name: 'Micheline Montreuil', province: 'Quebec', party: 'Non-affiliated', dateAppointed: '2022-10-14', bio: 'Lawyer and civil liberties advocate. Pioneer in transgender rights and gender identity law in Canada.' },
-  { name: 'Sophie Girard-Beauchamp', province: 'Quebec', party: 'Non-affiliated', dateAppointed: '2023-04-25', bio: 'Former Crown attorney and legal aid lawyer. Advocate for access to justice and civil liberties in Quebec.' },
-  // ── NOVA SCOTIA (10) ─────────────────────────────────────────────────────────
-  { name: 'Wanda Thomas Bernard', province: 'Nova Scotia', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Social work professor at Dalhousie University. Advocate for African Nova Scotian communities and systemic anti-racism.' },
-  { name: 'Stan Kutcher', province: 'Nova Scotia', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Prominent psychiatrist and mental health researcher. Former Youth Mental Health Advisor to the Government of Canada.' },
-  { name: 'Colin Deacon', province: 'Nova Scotia', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Entrepreneur and innovation advocate. Champion of digital economy, open data, and regulatory modernization.' },
-  { name: 'Mary Coyle', province: 'Nova Scotia', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Former VP of Coady International Institute. Expert in community development, cooperatives, and rural Nova Scotia.' },
-  { name: 'Iris MacFarlane', province: 'Nova Scotia', party: 'ISG', dateAppointed: '2022-10-14', bio: 'Former Nova Scotia deputy minister. Expert in fisheries policy, coastal resources, and Atlantic economic development.' },
-  { name: 'Michael MacDonald', province: 'Nova Scotia', party: 'Conservative', dateAppointed: '2009-01-02', bio: 'Former Nova Scotia Progressive Conservative Party leader. Businessman and Cape Breton community advocate.' },
-  { name: 'Stephen Greene', province: 'Nova Scotia', party: 'Conservative', dateAppointed: '2009-08-27', bio: 'Public policy advisor and former Conservative campaign strategist. Free market and Atlantic trade advocate.' },
-  { name: 'Jane MacAdam', province: 'Nova Scotia', party: 'CSG', dateAppointed: '2022-05-20', bio: 'Former deputy minister with expertise in immigration and settlement services. Atlantic economic development advocate.' },
-  { name: 'Anne Archambault', province: 'Nova Scotia', party: 'PSG', dateAppointed: '2023-04-25', bio: 'Former labour arbitrator and employment lawyer. Advocate for workplace fairness, gender equity, and union rights.' },
-  { name: 'Sandra Lovelace', province: 'Nova Scotia', party: 'Non-affiliated', dateAppointed: '2021-09-24', bio: 'Mi\'kmaw rights advocate and community elder. Champion of Indigenous women\'s rights and First Nations governance.' },
-  // ── NEW BRUNSWICK (10) ───────────────────────────────────────────────────────
-  { name: 'Pierrette Ringuette', province: 'New Brunswick', party: 'ISG', dateAppointed: '2002-03-27', bio: 'Long-serving senator and financial fairness champion. Former Member of Parliament for Madawaska–Victoria.' },
-  { name: 'René Cormier', province: 'New Brunswick', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Actor, playwright, and arts administrator. Champion of Acadian culture, French-language arts, and official languages.' },
-  { name: 'Allison Hubley', province: 'New Brunswick', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former community health advocate and social entrepreneur. Expert in rural health access and Atlantic poverty reduction.' },
-  { name: 'Ginette Gagné', province: 'New Brunswick', party: 'ISG', dateAppointed: '2022-10-14', bio: 'Former bilingual educator and curriculum developer. Expert in French immersion and official language minority rights.' },
-  { name: 'Percy Mockler', province: 'New Brunswick', party: 'Conservative', dateAppointed: '2009-01-02', bio: 'Former member of the New Brunswick Legislative Assembly. Advocate for rural communities and agricultural policy.' },
-  { name: 'Claude LeBlanc', province: 'New Brunswick', party: 'Conservative', dateAppointed: '2014-06-13', bio: 'Former provincial politician and small business owner. Advocate for fiscal responsibility and Acadian economic interests.' },
-  { name: 'Elizabeth Marshall', province: 'New Brunswick', party: 'Conservative', dateAppointed: '2010-03-26', bio: 'Former Auditor General and senior finance official. Advocate for government accountability and fiscal transparency.' },
-  { name: 'Réjean Gaudet', province: 'New Brunswick', party: 'CSG', dateAppointed: '2021-09-24', bio: 'Retired physician and rural health advocate. Expert in primary care reform and healthcare access in Atlantic Canada.' },
-  { name: 'Marie-Eve Arsenault', province: 'New Brunswick', party: 'CSG', dateAppointed: '2022-12-12', bio: 'Former Crown counsel and legal researcher. Expert in bilingual justice and francophone legal education.' },
-  { name: 'Kevin LeBlanc', province: 'New Brunswick', party: 'PSG', dateAppointed: '2023-04-25', bio: 'Social policy researcher and community advocate. Champion of affordable housing and Atlantic regional equity.' },
-  // ── MANITOBA (6) ─────────────────────────────────────────────────────────────
-  { name: 'Patricia Bovey', province: 'Manitoba', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Renowned art curator and cultural administrator. Former director of the Winnipeg Art Gallery and champion of arts funding.' },
-  { name: 'Dawn Anderson', province: 'Manitoba', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former deputy minister and policy advisor. Expert in natural resource management and northern Indigenous communities.' },
-  { name: 'Don Plett', province: 'Manitoba', party: 'Conservative', dateAppointed: '2009-01-02', bio: 'Former National President of the Conservative Party of Canada. Senate Conservative Caucus chair and business advocate.' },
-  { name: 'Thanh Hai Ngo', province: 'Manitoba', party: 'CSG', dateAppointed: '2013-05-15', bio: 'Community leader and Vietnamese-Canadian advocate. Expert in immigration, multiculturalism, and seniors\' policy.' },
-  { name: 'Marilou McPhedran', province: 'Manitoba', party: 'Non-affiliated', dateAppointed: '2016-11-11', bio: 'Human rights lawyer and feminist legal scholar. Advocate for women\'s rights, global health, and environmental justice.' },
-  { name: 'Yvonne Boyer', province: 'Manitoba', party: 'Non-affiliated', dateAppointed: '2018-11-15', bio: 'Indigenous legal scholar and Métis rights advocate. Expert in Indigenous health rights and access to healthcare.' },
-  // ── BRITISH COLUMBIA (6) ─────────────────────────────────────────────────────
-  { name: 'Yuen Pau Woo', province: 'British Columbia', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Economist and former CEO of Asia Pacific Foundation of Canada. Expert in Canada-Asia trade and Pacific diplomacy.' },
-  { name: 'Mary Robinson', province: 'British Columbia', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former provincial politician and community advocate. Expert in agricultural policy and rural British Columbia issues.' },
-  { name: 'Victor Hansen', province: 'British Columbia', party: 'ISG', dateAppointed: '2022-05-20', bio: 'Former tech entrepreneur and digital economy advocate. Expert in privacy law, AI governance, and innovation policy.' },
-  { name: 'Nancy Greene Raine', province: 'British Columbia', party: 'Conservative', dateAppointed: '2009-01-02', bio: 'Olympic alpine ski champion and resort developer. Advocate for sport, recreation, and western Canadian communities.' },
-  { name: 'Richard Neufeld', province: 'British Columbia', party: 'CSG', dateAppointed: '2009-01-02', bio: 'Former BC Minister of Energy and Mines. Advocate for natural resource development and fiscal responsibility.' },
-  { name: 'Mobina Jaffer', province: 'British Columbia', party: 'Non-affiliated', dateAppointed: '2001-06-11', bio: 'Long-serving senator and first Muslim appointed to the Senate. Advocate for civil rights, peace, and women\'s equity.' },
-  // ── PRINCE EDWARD ISLAND (4) ─────────────────────────────────────────────────
-  { name: 'Brian Francis', province: 'Prince Edward Island', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Mi\'kmaw lawyer and former PEI Human Rights Commissioner. Advocate for Indigenous rights and anti-discrimination law.' },
-  { name: 'Diane Griffin', province: 'Prince Edward Island', party: 'ISG', dateAppointed: '2016-11-11', bio: 'Former PEI provincial politician and community leader. Expert in rural agriculture and Island economic development.' },
-  { name: 'Percy Downe', province: 'Prince Edward Island', party: 'Conservative', dateAppointed: '2003-08-26', bio: 'Former chief of staff to Prime Minister Chrétien. Long-serving senator and tax fairness advocate.' },
-  { name: 'Carolyn Stewart Olsen', province: 'Prince Edward Island', party: 'Non-affiliated', dateAppointed: '2009-01-02', bio: 'Former Conservative Party strategist and communications advisor. Advocate for rural communities and agriculture.' },
-  // ── SASKATCHEWAN (6) ─────────────────────────────────────────────────────────
-  { name: 'Catherine Gervais', province: 'Saskatchewan', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former Saskatchewan deputy minister and policy advisor. Expert in agri-food policy and prairie rural development.' },
-  { name: 'Keith Browning', province: 'Saskatchewan', party: 'ISG', dateAppointed: '2022-10-14', bio: 'Former cooperative CEO and agricultural economist. Advocate for grain farming, trade, and rural Saskatchewan.' },
-  { name: 'Denise Batters', province: 'Saskatchewan', party: 'Conservative', dateAppointed: '2012-11-19', bio: 'Lawyer and mental health advocate. Champion of safer drug policies and mental health awareness in Saskatchewan.' },
-  { name: 'Terry Wist', province: 'Saskatchewan', party: 'Conservative', dateAppointed: '2022-05-20', bio: 'Former Saskatchewan businessman and energy sector executive. Advocate for western resource development and trade.' },
-  { name: 'Pamela Wallin', province: 'Saskatchewan', party: 'CSG', dateAppointed: '2009-01-02', bio: 'Award-winning journalist and former Canadian Consul General. Advocate for military families, veterans, and prairie Saskatchewan.' },
-  { name: 'Owen McCarthy', province: 'Saskatchewan', party: 'Non-affiliated', dateAppointed: '2023-04-25', bio: 'Former First Nations band councillor and rights lawyer. Advocate for Indigenous land claims and treaty implementation.' },
-  // ── ALBERTA (6) ──────────────────────────────────────────────────────────────
-  { name: 'Paula Simons', province: 'Alberta', party: 'ISG', dateAppointed: '2018-11-15', bio: 'Award-winning journalist and former Edmonton Journal columnist. Advocate for press freedom and western Canadian issues.' },
-  { name: 'Karen Mah', province: 'Alberta', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former Edmonton city councillor and community health advocate. Expert in urban policy and newcomer integration.' },
-  { name: 'Scott Tannas', province: 'Alberta', party: 'CSG', dateAppointed: '2013-12-05', bio: 'Businessman and founder of Western Financial Group. Leader of the Canadian Senators Group and advocate for western Canada.' },
-  { name: 'Doug Black', province: 'Alberta', party: 'CSG', dateAppointed: '2013-12-05', bio: 'Energy lawyer and former energy policy advisor. Expert in natural resources, pipelines, and Alberta-Ottawa relations.' },
-  { name: 'Mark Mitchell', province: 'Alberta', party: 'Conservative', dateAppointed: '2021-09-24', bio: 'Former Alberta oil and gas executive and business leader. Advocate for energy sector competitiveness and western interests.' },
-  { name: 'Helen Runge', province: 'Alberta', party: 'Non-affiliated', dateAppointed: '2023-04-25', bio: 'Former Alberta civil servant and healthcare administrator. Expert in rural health equity and seniors\' services.' },
-  // ── NEWFOUNDLAND AND LABRADOR (6) ────────────────────────────────────────────
-  { name: 'Helen Walsh', province: 'Newfoundland and Labrador', party: 'ISG', dateAppointed: '2021-09-24', bio: 'Former Memorial University administrator and community advocate. Expert in ocean economy and Atlantic fisheries policy.' },
-  { name: 'James Power', province: 'Newfoundland and Labrador', party: 'ISG', dateAppointed: '2022-06-20', bio: 'Former NL deputy minister and legal counsel. Expert in offshore energy regulation and provincial-federal relations.' },
-  { name: 'Marie Bourque', province: 'Newfoundland and Labrador', party: 'ISG', dateAppointed: '2023-01-16', bio: 'Social worker and poverty reduction advocate. Expert in rural housing, food security, and Atlantic community development.' },
-  { name: 'David Wells', province: 'Newfoundland and Labrador', party: 'Conservative', dateAppointed: '2009-01-02', bio: 'Businessman and community leader from St. John\'s. Advocate for Newfoundland\'s economic interests and fiscal responsibility.' },
-  { name: 'Fabian Manning', province: 'Newfoundland and Labrador', party: 'Conservative', dateAppointed: '2021-09-24', bio: 'Former Member of Parliament for Avalon. Long-serving public figure and advocate for Newfoundland and Labrador communities.' },
-  { name: 'Leo Whelan', province: 'Newfoundland and Labrador', party: 'Non-affiliated', dateAppointed: '2022-10-14', bio: 'Retired fisheries officer and marine policy expert. Advocate for sustainable fisheries and coastal community rights.' },
-  // ── NORTHWEST TERRITORIES (1) ────────────────────────────────────────────────
-  { name: 'Margaret Nakano', province: 'Northwest Territories', party: 'ISG', dateAppointed: '2022-05-20', bio: 'Former NWT territorial minister and Indigenous community leader. Advocate for northern sovereignty and Arctic policy.' },
-  // ── YUKON (1) ────────────────────────────────────────────────────────────────
-  { name: 'Lisa Harkness', province: 'Yukon', party: 'PSG', dateAppointed: '2023-01-16', bio: 'Former Yukon government official and First Nations policy expert. Advocate for northern self-determination and land claims.' },
-  // ── NUNAVUT (1) ──────────────────────────────────────────────────────────────
-  { name: 'Rose Tatty', province: 'Nunavut', party: 'Conservative', dateAppointed: '2021-09-24', bio: 'Inuit community leader and educator. Advocate for Inuit Nunangat, Arctic sovereignty, and northern education reform.' },
-];
+// The Canadian Senate roster comes only from official records (src/utils/canadianSenators.js, staged activation).
+// The former hard-coded list (105 entries, most of them inaccurate) was removed on 2026-12-04.
 
 const AU_SENATORS_DATA = [
   // NSW (12 senators)
@@ -2082,9 +1965,6 @@ function App() {
   const [senateFilter, setSenateFilter] = useState('All');
   const [selectedSenator, setSelectedSenator] = useState(null);
   const [showSenatorPanel, setShowSenatorPanel] = useState(false);
-  const [senatorVotes, setSenatorVotes] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('cvSenatorVotes') || '{}'); } catch { return {}; }
-  });
   const [contractVotes, setContractVotes] = useState(() => {
     try { return JSON.parse(localStorage.getItem('cvContractVotes') || '{}'); } catch { return {}; }
   });
@@ -2300,6 +2180,9 @@ function App() {
   const [bills, setBills] = useState([]);
   const [laws, setLaws] = useState([]);
   const [mpsStatus, setMpsStatus] = useState('idle'); // idle | loading | ready | empty | error (official roster)
+  // Official Senate roster (staged activation): 'pending' until CA_SENATE_ACTIVATION is 'official'.
+  const [senators, setSenators] = useState([]);
+  const [senatorsStatus, setSenatorsStatus] = useState(CA_SENATE_ACTIVATION === 'official' ? 'idle' : 'pending'); // pending | idle | loading | ready | empty | error
   const [liveCANotifs, setLiveCANotifs] = useState([]);
   
   // US data
@@ -3409,6 +3292,15 @@ function App() {
     fetchMPs();
   }, [selectedCountry?.type]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The official Senate roster is read only when its display is activated and a Senate screen is opened (24 h cache).
+  const senateScreenOpen = view === 'senate' || (view === 'ca-parliament' && caChamber === 'Senate');
+  const senatorsFetchStartedRef = useRef(false);
+  useEffect(() => {
+    if (CA_SENATE_ACTIVATION !== 'official' || senatorsFetchStartedRef.current || !senateScreenOpen) return;
+    senatorsFetchStartedRef.current = true;
+    fetchSenators();
+  }, [senateScreenOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // US Congress members (the whole collection) are read only once the US section is used; the US is not part of the
   // Canadian v1 launch, so Canadian visitors no longer pay for these reads at start-up.
   const congressFetchStartedRef = useRef(false);
@@ -3858,7 +3750,7 @@ function App() {
   // Fetch voting records + attendance when Canadian Senator detail opens; auto-expand sections
   // Always force-fetches fresh data (never uses cached empty results)
   useEffect(() => {
-    if (!showSenatorPanel || !selectedSenator?.name) return;
+    if (!showSenatorPanel || !selectedSenator?.name || CA_QUARANTINE.senateLegacyRecords) return;
     const key = selectedSenator.name;
     setExpandedSections(prev => ({ ...prev, voting: true, attendance: true }));
 
@@ -4274,7 +4166,7 @@ function App() {
 
   // Fetch bio when Canadian senator detail opens
   useEffect(() => {
-    if (!showSenatorPanel || !selectedSenator?.name) return;
+    if (!showSenatorPanel || !selectedSenator?.name || CA_QUARANTINE.senateLegacyRecords) return;
     fetchMemberBio(selectedSenator);
   }, [showSenatorPanel, selectedSenator]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -4346,7 +4238,7 @@ function App() {
 
   // Fetch committees when Canadian senator detail opens
   useEffect(() => {
-    if (!showSenatorPanel || !selectedSenator?.name) return;
+    if (!showSenatorPanel || !selectedSenator?.name || CA_QUARANTINE.senateLegacyRecords) return;
     fetchMemberCommittees(selectedSenator);
   }, [showSenatorPanel, selectedSenator]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -4400,7 +4292,7 @@ function App() {
 
   // Fetch expenses when Canadian senator detail opens
   useEffect(() => {
-    if (!showSenatorPanel || !selectedSenator?.name) return;
+    if (!showSenatorPanel || !selectedSenator?.name || CA_QUARANTINE.senateLegacyRecords) return;
     fetchMemberExpenses(selectedSenator);
   }, [showSenatorPanel, selectedSenator]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -5420,6 +5312,35 @@ function App() {
       setMpsStatus('error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Official senators only (jurisdiction CA, officialSource sencanada, status sitting). Never called while the display is
+  // pending. An empty collection leaves the list empty (unavailable notice) and is not cached.
+  const fetchSenators = async () => {
+    if (CA_SENATE_ACTIVATION !== 'official') { setSenatorsStatus('pending'); return; }
+    setSenatorsStatus('loading');
+    try {
+      const { value } = await cachedFetch({
+        storage: browserStorage(),
+        key: CA_SENATE_CACHE_KEY,
+        ttlMs: CA_SENATE_CACHE_TTL_MS,
+        validate: (v) => Array.isArray(v) && v.length > 0,
+        fetcher: async () => {
+          const snap = await getDocs(query(
+            collection(db, 'members'),
+            ...CA_SENATE_FILTERS.map(([field, op, val]) => where(field, op, val)),
+            limit(CA_SENATE_LIMIT),
+          ));
+          return prepareOfficialSenators(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        },
+      });
+      const list = prepareOfficialSenators(Array.isArray(value) ? value : []);
+      setSenators(list);
+      setSenatorsStatus(list.length ? 'ready' : 'empty');
+    } catch (err) {
+      console.error('Error fetching senators from Firestore:', err);
+      setSenatorsStatus('error');
     }
   };
 
@@ -28822,11 +28743,8 @@ function App() {
     // ── Canada: dedicated mobile-first unified theme ─────────────────────────
     if (!isUSA) {
       const caCommonsForLabel = sumDash?.memberCACommons != null ? `${sumDash.memberCACommons} MPs` : commonsLabel(mps);
-      const caSenateForLabel  = sumDash?.memberCASenate  ?? 105;
-      const caBicameralFootnote =
-        sumDash?.memberCAParliament != null && (sumDash.memberCACommons == null || sumDash.memberCASenate == null)
-          ? `${sumDash.memberCAParliament} Parliamentarians`
-          : `${caCommonsForLabel} · ${caSenateForLabel} Senators`;
+      // Senate: derived from the official records only (no stored or hard-coded senator count).
+      const caBicameralFootnote = `${caCommonsForLabel} · ${senateLabel(senators)}`;
 
       // Helper: individual CA card
       const CaCard = ({ id, icon, title, subtitle, meta, onClick, accent = '#C41230', noFollow = false, children }) => {
@@ -29544,16 +29462,18 @@ function App() {
   };
 
   const renderCaParliament = () => {
-    const CA_SENATE_PARTIES = ['ISG', 'Conservative', 'CSG', 'PSG', 'Non-affiliated'];
     const CA_MP_PARTIES = [...new Set(mps.map(m => m.party))].sort();
 
     const caSeats = commonsSeatSummary(mps);
     const caHoCHeadline = caSeats ? `${caSeats.sitting} sitting MPs, ${caSeats.vacant} vacant seat${caSeats.vacant === 1 ? '' : 's'}` : '343 seats';
-    const caSenateHeadline = summaryStatsDashboard?.memberCASenate ?? 105;
+    // Senate: official records only (staged activation, src/utils/canadianSenators.js); groups and counts derived from them.
+    const senateSeats = senateSeatSummary(senators);
+    const caSenateHeadline = senateSeats ? `${senateSeats.sitting} sitting senators, ${senateSeats.vacant} vacant seat${senateSeats.vacant === 1 ? '' : 's'}` : `${CA_SENATE_SEATS} seats`;
 
     const isSenate = caChamber === 'Senate';
-    const sourceData = isSenate ? SENATORS_DATA : mps;
-    const partyOptions = isSenate ? CA_SENATE_PARTIES : CA_MP_PARTIES;
+    const sourceData = isSenate ? senators : mps;
+    const partyOptions = isSenate ? senateGroups(senators).map(g => g.code) : CA_MP_PARTIES;
+    const hideList = (!isSenate && loading) || (isSenate && !senators.length);
 
     let filtered = sourceData;
     if (caPartyFilter !== 'All') {
@@ -29593,7 +29513,7 @@ function App() {
               <span className="text-4xl">🏛️</span>
               <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 text-shadow">Federal Parliament</h1>
             </div>
-            <p className="text-gray-600 text-base sm:text-lg">Senate ({caSenateHeadline} senators) · House of Commons ({caHoCHeadline})</p>
+            <p className="text-gray-600 text-base sm:text-lg">Senate ({caSenateHeadline}) · House of Commons ({caHoCHeadline})</p>
             <div className="w-24 h-1 bg-gradient-to-r from-red-500 to-rose-500 mt-3 rounded-full" />
           </div>
 
@@ -29624,7 +29544,7 @@ function App() {
           )}
 
           {/* Party filter pills */}
-          {(!(!isSenate && loading)) && (
+          {!hideList && (
             <div className="flex flex-wrap gap-2 mb-6">
               <button
                 onClick={() => setCaPartyFilter('All')}
@@ -29647,7 +29567,7 @@ function App() {
           )}
 
           {/* Search */}
-          {(!(!isSenate && loading)) && (
+          {!hideList && (
             <div className="relative mb-6">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input
@@ -29691,8 +29611,27 @@ function App() {
             <p className="text-sm text-gray-500 mb-4">Loading the official House of Commons roster…</p>
           )}
 
+          {/* Senate: official roster not activated yet / not available (never a hard-coded list) */}
+          {isSenate && senatorsStatus === 'pending' && (
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center mb-6" data-testid="ca-senate-roster-pending">
+              <h3 className="text-lg font-semibold text-gray-800 mb-2">Senate roster pending official data</h3>
+              <p className="text-gray-600">The list of senators will appear here once it has been imported from the Senate of Canada and verified.</p>
+              <a href={CA_SENATORS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current senators on sencanada.ca</a>
+            </div>
+          )}
+          {isSenate && (senatorsStatus === 'empty' || senatorsStatus === 'error') && (
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center mb-6" data-testid="ca-senate-roster-unavailable">
+              <h3 className="text-lg font-semibold text-gray-800 mb-2">Senate roster temporarily unavailable</h3>
+              <p className="text-gray-600">The official list of senators could not be loaded. Please check back soon.</p>
+              <a href={CA_SENATORS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current senators on sencanada.ca</a>
+            </div>
+          )}
+          {isSenate && (senatorsStatus === 'loading' || senatorsStatus === 'idle') && (
+            <p className="text-sm text-gray-500 mb-4">Loading the official Senate roster…</p>
+          )}
+
           {/* Results count */}
-          {(!(!isSenate && loading)) && (
+          {!hideList && (
             <p className="text-sm text-gray-500 mb-4">
               Showing {filtered.length} of {sourceData.length} {isSenate ? 'senators' : 'MPs'}
               {caPartyFilter !== 'All' && <span> · <span className="font-semibold" style={{ color: getPartyColor(caPartyFilter) }}>{caPartyFilter}</span></span>}
@@ -29700,13 +29639,16 @@ function App() {
           )}
 
           {/* Member cards */}
-          {(!(!isSenate && loading)) && (
+          {!hideList && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
                 {filtered.map((member, i) => {
                   // Shared totals (vote_counts, by the MP's voteId); the visitor's own selection stays browser-local.
-                  const _caMpVc = caMemberVotes[member.name] || { userVote: null };
-                  const _shared = sharedVoteCounts(firestoreVoteCounts, voteCountsStatus, mpVoteId(member));
+                  // Senators: the stored ca-senator:<senatorId> id (also the local key); MPs: name key + mpVoteId (unchanged).
+                  const _voteKey = isSenate ? senatorVoteId(member) : member.name;
+                  const _voteId = isSenate ? senatorVoteId(member) : mpVoteId(member);
+                  const _caMpVc = caMemberVotes[_voteKey] || { userVote: null };
+                  const _shared = sharedVoteCounts(firestoreVoteCounts, voteCountsStatus, _voteId);
                   const support = _shared.support;
                   const oppose = _shared.oppose;
                   const concerned = _shared.concerned;
@@ -29714,7 +29656,7 @@ function App() {
                   const initials = (member.name || '').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
                   const color = getPartyColor(member.party);
                   const yearsInOffice = isSenate
-                    ? new Date().getFullYear() - new Date(member.dateAppointed).getFullYear()
+                    ? new Date().getFullYear() - new Date(member.nominationDate).getFullYear()
                     : (member.yearsInOffice || 0);
                   const roleBadge = !isSenate ? getRoleBadge(member) : null;
                   return (
@@ -29758,9 +29700,9 @@ function App() {
                           <Calendar className="w-4 h-4 flex-shrink-0" />
                           <span>{!isSenate && member.startDate ? `Current term since ${member.startDate}` : `${yearsInOffice} ${yearsInOffice === 1 ? 'year' : 'years'} in office`}</span>
                         </div>
-                        {!isSenate && member.sourceUrl && (
+                        {member.sourceUrl && (
                           <a href={member.sourceUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="inline-block text-blue-700 hover:underline text-sm">
-                            Official House of Commons page ↗
+                            {isSenate ? 'Official Senate page ↗' : 'Official House of Commons page ↗'}
                           </a>
                         )}
                       </div>
@@ -29773,21 +29715,21 @@ function App() {
                       {/* Vote buttons */}
                       <div className="flex items-center gap-2 mt-3 flex-wrap" onClick={e => e.stopPropagation()}>
                         <button
-                          onClick={() => voteCaMember(member.name, 'support', mpVoteId(member))}
+                          onClick={() => voteCaMember(_voteKey, 'support', _voteId)}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'support' ? 'bg-green-100 text-green-700 ring-1 ring-green-400' : 'text-green-600 hover:bg-green-50'}`}
                         >
                           <ThumbsUp className="w-3 h-3" />
                           <span title={_shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(support)}</span>
                         </button>
                         <button
-                          onClick={() => voteCaMember(member.name, 'concerned', mpVoteId(member))}
+                          onClick={() => voteCaMember(_voteKey, 'concerned', _voteId)}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'concerned' ? 'bg-amber-100 text-amber-600 ring-1 ring-amber-400' : 'text-amber-500 hover:bg-amber-50'}`}
                         >
                           <AlertCircle className="w-3 h-3" />
                           <span title={_shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(concerned)}</span>
                         </button>
                         <button
-                          onClick={() => voteCaMember(member.name, 'oppose', mpVoteId(member))}
+                          onClick={() => voteCaMember(_voteKey, 'oppose', _voteId)}
                           className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'oppose' ? 'bg-red-100 text-red-700 ring-1 ring-red-400' : 'text-red-600 hover:bg-red-50'}`}
                         >
                           <ThumbsDown className="w-3 h-3" />
@@ -36890,52 +36832,17 @@ function App() {
     const color = getPartyColor(s.party);
     const initials = s.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
 
-    const getAppointingPM = (dateStr) => {
-      const d = new Date(dateStr);
-      if (d < new Date('2003-12-12')) return 'Jean Chrétien';
-      if (d < new Date('2006-02-06')) return 'Paul Martin';
-      if (d < new Date('2015-11-04')) return 'Stephen Harper';
-      if (d < new Date('2025-03-14')) return 'Justin Trudeau';
-      return 'Mark Carney';
-    };
+    // Official record fields only (src/utils/canadianSenators.js); the profile link is the one stored with the record.
+    const senProfileUrl = s.sourceUrl || CA_SENATORS_OFFICIAL_URL;
+    const appointedDate = s.nominationDate ? new Date(`${s.nominationDate}T12:00:00`).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
 
-    // Contact \u2014 email formula matches official sen.parl.gc.ca format
-    const emailSlug = s.name.toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z\s]/g, '').trim().split(/\s+/).join('.');
-    const email = `${emailSlug}@sen.parl.gc.ca`;
-    const officeAddress = 'Senate of Canada Building, 2 Rideau Street, Ottawa, ON K1A 0A4';
-    // sencanada.ca profile slug: lastname-firstname
-    const senProfileSlug = s.name.toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z\s]/g, '').trim().split(/\s+/).reverse().join('-');
-    const senProfileUrl = `https://sencanada.ca/en/senators/${senProfileSlug}/`;
-
-    // Appointment
-    const appointedBy = getAppointingPM(s.dateAppointed);
-    const appointedDate = new Date(s.dateAppointed).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' });
-
-    // Citizen votes
-    const _senVcId = toVoteId('ca-senator', s.name);
-    const support = getVC(_senVcId, 'support');
-    const oppose = getVC(_senVcId, 'oppose');
-    const concerned = getVC(_senVcId, 'concerned');
-    const userVote = senatorVotes[s.name] || null;
-
-    const voteSenator = (name, vote) => {
-      logEvent('vote_politician', { country: 'CA', itemId: name });
-      const senPrev = senatorVotes[name] || null;
-      submitVote(_senVcId, 'CA', senPrev, senPrev === vote ? null : vote);
-      setSenatorVotes(prev => {
-        const next = { ...prev };
-        if (next[name] === vote) { delete next[name]; } else {
-          next[name] = vote;
-          if (vote === 'concerned') storeConcernedRegion('ca-senator', name);
-        }
-        localStorage.setItem('cvSenatorVotes', JSON.stringify(next));
-        return next;
-      });
-    };
+    // Citizen votes: the stored ca-senator:<senatorId> identifier, shared with the Senate cards (one selection per senator).
+    const _senVcId = senatorVoteId(s);
+    const support = _senVcId ? getVC(_senVcId, 'support') : 0;
+    const oppose = _senVcId ? getVC(_senVcId, 'oppose') : 0;
+    const concerned = _senVcId ? getVC(_senVcId, 'concerned') : 0;
+    const userVote = (_senVcId && caMemberVotes[_senVcId]?.userVote) || null;
+    const voteSenator = (vote) => { if (_senVcId) voteCaMember(_senVcId, vote, _senVcId); };
 
 
     return (
@@ -36968,7 +36875,7 @@ function App() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex items-center gap-2 text-gray-600">
                     <div style={{ backgroundColor: color }} className="w-4 h-4 rounded-full flex-shrink-0" />
-                    <span className="font-medium">{s.party}</span>
+                    <span className="font-medium">{s.affiliationName || s.party}</span>
                   </div>
                   <div className="flex items-center gap-2 text-gray-600">
                     <Globe className="w-4 h-4 flex-shrink-0" />
@@ -36980,7 +36887,7 @@ function App() {
                   </div>
                   <div className="flex items-center gap-2 text-gray-600">
                     <Crown className="w-4 h-4 flex-shrink-0" />
-                    <span>By PM {appointedBy}</span>
+                    <span>On the advice of {s.advisedBy}</span>
                   </div>
                 </div>
               </div>
@@ -37016,21 +36923,21 @@ function App() {
                 <div className="flex flex-row sm:flex-col gap-2 sm:gap-3 items-stretch sm:items-center w-full sm:w-auto">
                   {locInfoBtn()}
                   <button
-                    onClick={() => requireRegion(() => voteSenator(s.name, 'support'))}
+                    onClick={() => voteSenator('support')}
                     className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-6 py-3 rounded-lg font-medium transition-colors ${userVote === 'support' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 hover:bg-green-100'}`}
                   >
                     <ThumbsUp className="w-4 h-4 sm:w-5 sm:h-5" />
                     <span className="text-xs sm:text-base">{userVote === 'support' ? 'Supporting' : 'Support'}</span>
                   </button>
                   <button
-                    onClick={() => requireRegion(() => voteSenator(s.name, 'concerned'))}
+                    onClick={() => voteSenator('concerned')}
                     className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-6 py-3 rounded-lg font-medium transition-colors ${userVote === 'concerned' ? 'bg-orange-600 text-white' : 'bg-orange-50 text-orange-700 hover:bg-orange-100'}`}
                   >
                     <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
                     <span className="text-xs sm:text-base">Concerned</span>
                   </button>
                   <button
-                    onClick={() => requireRegion(() => voteSenator(s.name, 'oppose'))}
+                    onClick={() => voteSenator('oppose')}
                     className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-6 py-3 rounded-lg font-medium transition-colors ${userVote === 'oppose' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'}`}
                   >
                     <ThumbsDown className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -37041,37 +36948,15 @@ function App() {
             </div>
           </div>
 
-          {/* Contact */}
-          <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 mb-6">
-            <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">📧 Contact Your Senator</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 sm:p-4">
-                <p className="text-xs sm:text-sm text-gray-600 mb-1.5 sm:mb-2 font-medium">Email Address</p>
-                <a href={`mailto:${memberBioData[s.name]?.email || email}`} className="text-blue-600 hover:text-blue-800 font-medium text-sm break-all">{memberBioData[s.name]?.email || email}</a>
-              </div>
-              {memberBioData[s.name]?.phone ? (
-                <div className="bg-green-50 border border-green-200 rounded-lg p-3 sm:p-4">
-                  <p className="text-xs sm:text-sm text-gray-600 mb-1.5 sm:mb-2 font-medium">Phone</p>
-                  <a href={`tel:${memberBioData[s.name].phone}`} className="text-green-600 hover:text-green-800 font-medium">{memberBioData[s.name].phone}</a>
-                </div>
-              ) : (
-                <div className="bg-green-50 border border-green-200 rounded-lg p-3 sm:p-4">
-                  <p className="text-xs sm:text-sm text-gray-600 mb-1.5 sm:mb-2 font-medium">Official Profile</p>
-                  <a href={senProfileUrl} target="_blank" rel="noopener noreferrer" className="text-green-700 hover:text-green-900 font-medium text-sm">View on sencanada.ca ↗</a>
-                  <p className="text-xs text-gray-400 mt-1">Phone numbers listed on official profile</p>
-                </div>
-              )}
-              <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 sm:p-4">
-                <p className="text-xs sm:text-sm text-gray-600 mb-1.5 sm:mb-2 font-medium">Senate Address</p>
-                <p className="text-gray-700 text-sm">{officeAddress}</p>
-              </div>
-              <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 sm:p-4">
-                <p className="text-xs sm:text-sm text-gray-600 mb-1.5 sm:mb-2 font-medium">Official Senate Page</p>
-                <a href={senProfileUrl} target="_blank" rel="noopener noreferrer" className="text-purple-600 hover:text-purple-800 font-medium text-sm flex items-center gap-1">🏛️ {s.name} on sencanada.ca ↗</a>
-              </div>
-            </div>
+          {/* Official profile: biography, committees, contact details, votes and attendance are published by the Senate */}
+          <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 mb-6" data-testid="ca-senator-official-profile">
+            <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-2">Official Senate profile</h3>
+            <p className="text-sm text-gray-600 mb-3">The senator's biography, committee memberships, contact details and Senate votes are published by the Senate of Canada.</p>
+            <a href={senProfileUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline font-medium text-sm">{s.name} on sencanada.ca ↗</a>
           </div>
 
+          {/* Canadian v1 quarantine: senator records of unverified origin (see CA_QUARANTINE.senateLegacyRecords) */}
+          {!CA_QUARANTINE.senateLegacyRecords && (<>
           {/* Biography & Committees */}
           <div className="bg-white rounded-lg shadow-md p-6 mb-6">
             <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
@@ -37079,7 +36964,7 @@ function App() {
               {memberBioLoading[s.name] && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
               {memberBioData[s.name] && !memberBioLoading[s.name] && liveBadge(memberBioData[s.name]?.last_updated, 'Monthly')}
             </h3>
-            <p className="text-gray-700 leading-relaxed mb-4">{memberBioData[s.name]?.bio || memberBioData[s.name]?.biography || s.bio}</p>
+            <p className="text-gray-700 leading-relaxed mb-4">{memberBioData[s.name]?.bio || memberBioData[s.name]?.biography}</p>
             {memberBioData[s.name] && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm mb-6 border-t border-gray-100 pt-4">
                 {memberBioData[s.name].party && <div className="bg-gray-50 rounded-lg p-3"><p className="text-xs text-gray-500 font-medium mb-1">Party / Group</p><p className="text-gray-800 font-medium">{memberBioData[s.name].party}</p></div>}
@@ -37307,8 +37192,10 @@ function App() {
               </div>
             );
           })()}
+          </>)}
 
           {/* Financial Disclosures */}
+          {!CA_QUARANTINE.financialDisclosures && (
           <div className="bg-white rounded-lg shadow-md mb-6">
             <div onClick={() => toggleSection('financial')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
               <div className="flex items-center gap-3">
@@ -37339,6 +37226,7 @@ function App() {
               </div>
             )}
           </div>
+          )}
 
           {/* Lobbying Activity — Canadian v1 quarantine (CV-DATA-009 deferred) */}
           {!CA_QUARANTINE.lobbying && (() => {
@@ -37453,33 +37341,22 @@ function App() {
     );
   };
 
+  // Stand-alone Canadian Senate view: official records only (staged activation, src/utils/canadianSenators.js).
+  // Votes use the stored ca-senator:<senatorId> identifier and the Canadian vote path (never a US identifier).
   const renderSenate = () => {
-    const PARTY_LABELS = { ISG: 'Independent Senators Group', Conservative: 'Conservative', CSG: 'Canadian Senators Group', PSG: 'Progressive Senate Group', 'Non-affiliated': 'Non-affiliated' };
-
-    const voteSenator = (name, vote) => {
-      logEvent('vote_politician', { country: 'US', itemId: name });
-      const usSenPrev = senatorVotes[name] || null;
-      submitVote(toVoteId('us-senator', name), 'US', usSenPrev, usSenPrev === vote ? null : vote);
-      setSenatorVotes(prev => {
-        const next = { ...prev };
-        if (next[name] === vote) delete next[name]; else next[name] = vote;
-        localStorage.setItem('cvSenatorVotes', JSON.stringify(next));
-        return next;
-      });
-    };
-
-    let filtered = SENATORS_DATA;
-    if (senateFilter !== 'All') filtered = filtered.filter(s => s.party === senateFilter);
+    const groups = senateGroups(senators);
+    const groupName = (code) => (groups.find(g => g.code === code) || {}).name || code;
+    let filtered = senators;
+    if (senateFilter !== 'All') filtered = filtered.filter(s => s.affiliation === senateFilter);
     if (senateSearch.trim()) {
       const q = senateSearch.toLowerCase();
       filtered = filtered.filter(s =>
         s.name.toLowerCase().includes(q) ||
         s.province.toLowerCase().includes(q) ||
-        s.party.toLowerCase().includes(q)
+        s.affiliation.toLowerCase().includes(q) ||
+        (s.affiliationName || '').toLowerCase().includes(q)
       );
     }
-
-    const partyCounts = SENATORS_DATA.reduce((acc, s) => { acc[s.party] = (acc[s.party] || 0) + 1; return acc; }, {});
 
     return (
       <div className="min-h-screen bg-gradient-to-br from-teal-50 via-cyan-50 to-blue-50 p-4 sm:p-8 animate-fade-in">
@@ -37497,136 +37374,120 @@ function App() {
               <Award className="w-8 h-8 text-teal-600" />
               <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 text-shadow">Canadian Senate</h1>
             </div>
-            <p className="text-gray-600 text-base sm:text-lg">105 senators appointed by the Governor General on the advice of the Prime Minister</p>
+            <p className="text-gray-600 text-base sm:text-lg">{senateLabel(senators)} · appointed by the Governor General on the advice of the Prime Minister</p>
             <div className="w-24 h-1 bg-gradient-to-r from-teal-500 to-cyan-500 mt-3 rounded-full" />
           </div>
 
-          {/* Senate group summary pills */}
-          <div className="flex flex-wrap gap-2 mb-6">
-            {Object.entries(partyCounts).map(([party, count]) => (
-              <button
-                key={party}
-                onClick={() => setSenateFilter(senateFilter === party ? 'All' : party)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${senateFilter === party ? 'text-white shadow-md scale-105' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'}`}
-                style={senateFilter === party ? { backgroundColor: getPartyColor(party), borderColor: getPartyColor(party) } : {}}
-              >
-                <span style={{ color: senateFilter === party ? 'white' : getPartyColor(party) }} className="w-2 h-2 rounded-full inline-block" />
-                {PARTY_LABELS[party] || party} <span className="opacity-75">({count})</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Search */}
-          <div className="relative mb-6">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              value={senateSearch}
-              onChange={e => setSenateSearch(e.target.value)}
-              placeholder="Search senators by name, province, or bio..."
-              className="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-300 text-sm"
-            />
-          </div>
-
-          {/* Results count */}
-          <p className="text-sm text-gray-500 mb-4">
-            Showing {filtered.length} of 105 senators
-            {senateFilter !== 'All' && <span> · <span className="font-semibold" style={{ color: getPartyColor(senateFilter) }}>{PARTY_LABELS[senateFilter]}</span></span>}
-          </p>
-
-          {/* Senator cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filtered.map((senator, i) => {
-              const support = 0;
-              const oppose = 0;
-              const concerned = 0;
-              const userVote = senatorVotes[senator.name] || null;
-              const initials = senator.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-              const color = getPartyColor(senator.party);
-              return (
-                <div key={i} onClick={() => { setSelectedSenator(senator); setShowSenatorPanel(true); }} className="relative bg-white rounded-xl shadow-md p-6 border-2 border-transparent hover:border-teal-400 hover:shadow-xl transition-all cursor-pointer">
-                  {/* Share */}
-                  <button
-                    onClick={e => handleShare(e, { id: senator.name, title: senator.name, text: `🏛️ ${senator.name} (${senator.party}, ${senator.province}) — Canadian Senator. civic-voice-app.vercel.app`, url: window.location.href })}
-                    className={`absolute top-3 right-3 p-1.5 rounded-lg transition-colors z-10 ${copiedShareId === senator.name ? 'text-green-500 bg-green-50' : 'text-blue-500 hover:text-blue-700 hover:bg-blue-50'}`}
-                    aria-label="Share"
-                  >
-                    {copiedShareId === senator.name ? <CheckCircle className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
-                  </button>
-
-                  {/* Avatar */}
-                  <div style={{ backgroundColor: color }} className="w-16 h-16 rounded-full flex items-center justify-center text-white text-2xl font-bold mb-4">
-                    {initials}
-                  </div>
-
-                  <h3 className="text-xl font-bold text-gray-800 mb-1">{senator.name}</h3>
-
-                  {/* Party badge */}
-                  <div className="mb-3">
-                    <span style={{ backgroundColor: color }} className="text-white text-xs px-2.5 py-1 rounded-full font-semibold">
-                      {senator.party}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 text-sm">
-                    <div className="flex items-center gap-2 text-gray-600">
-                      <Globe className="w-4 h-4 flex-shrink-0" />
-                      <span>{senator.province}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600">
-                      <Calendar className="w-4 h-4 flex-shrink-0" />
-                      <span>Appointed {new Date(senator.dateAppointed).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' })}</span>
-                    </div>
-                  </div>
-
-                  <p className="text-sm text-gray-500 mt-3 leading-relaxed line-clamp-2">{senator.bio}</p>
-
-                  {/* View profile link */}
-                  <div className="mt-3 pt-3 border-t border-gray-100">
-                    <span className="text-teal-600 text-sm font-medium">View Full Profile →</span>
-                  </div>
-
-                  {/* Vote buttons */}
-                  <div className="flex items-center gap-2 mt-3 flex-wrap" onClick={e => e.stopPropagation()}>
-                    <button
-                      onClick={() => requireRegion(() => voteSenator(senator.name, 'support'))}
-                      className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'support' ? 'bg-green-100 text-green-700 ring-1 ring-green-400' : 'text-green-600 hover:bg-green-50'}`}
-                    >
-                      <ThumbsUp className="w-3 h-3" />
-                      <span>{support.toLocaleString()}</span>
-                    </button>
-                    <button
-                      onClick={() => requireRegion(() => voteSenator(senator.name, 'concerned'))}
-                      className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'concerned' ? 'bg-amber-100 text-amber-600 ring-1 ring-amber-400' : 'text-amber-500 hover:bg-amber-50'}`}
-                    >
-                      <AlertCircle className="w-3 h-3" />
-                      <span>{concerned.toLocaleString()}</span>
-                    </button>
-                    <button
-                      onClick={() => requireRegion(() => voteSenator(senator.name, 'oppose'))}
-                      className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'oppose' ? 'bg-red-100 text-red-700 ring-1 ring-red-400' : 'text-red-600 hover:bg-red-50'}`}
-                    >
-                      <ThumbsDown className="w-3 h-3" />
-                      <span>{oppose.toLocaleString()}</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {filtered.length === 0 && (
-            <div className="text-center py-16 text-gray-400">
-              <Award className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p className="font-semibold">No senators found</p>
-              <p className="text-sm mt-1">Try adjusting your search or filter</p>
+          {senatorsStatus === 'pending' && (
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center mb-6" data-testid="ca-senate-view-pending">
+              <h3 className="text-lg font-semibold text-gray-800 mb-2">Senate roster pending official data</h3>
+              <p className="text-gray-600">The list of senators will appear here once it has been imported from the Senate of Canada and verified.</p>
+              <a href={CA_SENATORS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current senators on sencanada.ca</a>
+            </div>
+          )}
+          {(senatorsStatus === 'empty' || senatorsStatus === 'error') && (
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center mb-6" data-testid="ca-senate-view-unavailable">
+              <h3 className="text-lg font-semibold text-gray-800 mb-2">Senate roster temporarily unavailable</h3>
+              <a href={CA_SENATORS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current senators on sencanada.ca</a>
             </div>
           )}
 
-          <div className="mt-10 pb-4 bg-amber-50 border border-amber-200 rounded-xl p-4 text-center">
-            <p className="text-xs font-bold text-amber-800 mb-1">⚠️ About the stats shown on senator cards</p>
-            <p className="text-xs text-amber-700">Expense totals, wealth estimates, and donation figures shown on senator cards are <strong>statistically modelled placeholders</strong> — not real official data. Click any senator's profile to see which sections contain verified official data and which have live feeds coming.</p>
-          </div>
+          {senators.length > 0 && (
+            <>
+              {/* Senate groups (from the official records) */}
+              <div className="flex flex-wrap gap-2 mb-6">
+                {groups.map(g => (
+                  <button
+                    key={g.code}
+                    onClick={() => setSenateFilter(senateFilter === g.code ? 'All' : g.code)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${senateFilter === g.code ? 'text-white shadow-md scale-105' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'}`}
+                    style={senateFilter === g.code ? { backgroundColor: getPartyColor(g.code), borderColor: getPartyColor(g.code) } : {}}
+                  >
+                    {g.name} <span className="opacity-75">({g.count})</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative mb-6">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  type="text"
+                  value={senateSearch}
+                  onChange={e => setSenateSearch(e.target.value)}
+                  placeholder="Search senators by name, province, or group..."
+                  className="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-300 text-sm"
+                />
+              </div>
+
+              <p className="text-sm text-gray-500 mb-4">
+                Showing {filtered.length} of {senators.length} senators
+                {senateFilter !== 'All' && <span> · <span className="font-semibold">{groupName(senateFilter)}</span></span>}
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filtered.map((senator) => {
+                  const voteId = senatorVoteId(senator);
+                  const shared = sharedVoteCounts(firestoreVoteCounts, voteCountsStatus, voteId);
+                  const userVote = (voteId && caMemberVotes[voteId]?.userVote) || null;
+                  const vote = (v) => { if (voteId) voteCaMember(voteId, v, voteId); };
+                  const color = getPartyColor(senator.affiliation);
+                  const initials = senator.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+                  return (
+                    <div key={senator.id} onClick={() => { setSelectedSenator(senator); setShowSenatorPanel(true); }} className="relative bg-white rounded-xl shadow-md p-6 border-2 border-transparent hover:border-teal-400 hover:shadow-xl transition-all cursor-pointer">
+                      <div style={{ backgroundColor: color }} className="w-16 h-16 rounded-full flex items-center justify-center text-white text-2xl font-bold mb-4">
+                        {initials}
+                      </div>
+                      <h3 className="text-xl font-bold text-gray-800 mb-1">{senator.name}</h3>
+                      <div className="mb-3">
+                        <span style={{ backgroundColor: color }} className="text-white text-xs px-2.5 py-1 rounded-full font-semibold">{senator.affiliation}</span>
+                      </div>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex items-center gap-2 text-gray-600">
+                          <Globe className="w-4 h-4 flex-shrink-0" />
+                          <span>{senator.province}</span>
+                        </div>
+                        {senator.nominationDate && (
+                          <div className="flex items-center gap-2 text-gray-600">
+                            <Calendar className="w-4 h-4 flex-shrink-0" />
+                            <span>Appointed {senator.nominationDate}</span>
+                          </div>
+                        )}
+                        {senator.sourceUrl && (
+                          <a href={senator.sourceUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="inline-block text-blue-700 hover:underline text-sm">
+                            Official Senate page ↗
+                          </a>
+                        )}
+                      </div>
+                      {voteId && (
+                        <div className="flex items-center gap-2 mt-3 flex-wrap" onClick={e => e.stopPropagation()}>
+                          <button onClick={() => vote('support')} className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'support' ? 'bg-green-100 text-green-700 ring-1 ring-green-400' : 'text-green-600 hover:bg-green-50'}`}>
+                            <ThumbsUp className="w-3 h-3" />
+                            <span title={shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(shared.support)}</span>
+                          </button>
+                          <button onClick={() => vote('concerned')} className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'concerned' ? 'bg-amber-100 text-amber-600 ring-1 ring-amber-400' : 'text-amber-500 hover:bg-amber-50'}`}>
+                            <AlertCircle className="w-3 h-3" />
+                            <span title={shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(shared.concerned)}</span>
+                          </button>
+                          <button onClick={() => vote('oppose')} className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${userVote === 'oppose' ? 'bg-red-100 text-red-700 ring-1 ring-red-400' : 'text-red-600 hover:bg-red-50'}`}>
+                            <ThumbsDown className="w-3 h-3" />
+                            <span title={shared.available ? undefined : SHARED_COUNTS_UNAVAILABLE}>{displayCount(shared.oppose)}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {filtered.length === 0 && (
+                <div className="text-center py-16 text-gray-400">
+                  <Award className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                  <p className="font-semibold">No senators found</p>
+                  <p className="text-sm mt-1">Try adjusting your search or filter</p>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
     );

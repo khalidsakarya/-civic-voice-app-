@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-LAUNCH-DEC-001 |
-| **Version** | 0.2 (revision 2026-12-04; see "Revision 2026-12-04" below) |
+| **Version** | 0.3 (revision 2026-12-04, Senate update 2026-12-05; see "Revision 2026-12-04" below) |
 | **Status** | Draft. The 2026-12-04 revision is proposed for Founder approval with the accuracy-quarantine PR. |
 | **Decision Type** | Launch Scope — Minimum Dataset Selection |
 | **Owner** | Founder / Product Lead · Founder / Data Lead |
@@ -55,6 +55,8 @@ MP votes, attendance and committees (`member_votes`, `member_attendance`, `membe
 | "Where the Money Goes" dashboard (hard-coded figures and `budget_data`) | Federal spending page | Hard-coded efficiency score, spending split and program results without sources; a USD total shown as CA$. Official spending sources are linked instead |
 | Waste tracker (`waste_reports`, `expense_anomalies`, `flagged_expenses`) | (already disabled) | Generated "anomaly" findings; remains disabled |
 | Election tracker (`elections`) | (already hidden) | CV-DATA-010 deferred; remains hidden |
+| Hard-coded Senate roster (105 entries with generated biographies) | Federal Parliament Senate tab, Senate view, Senator panel | Assessment of 2026-12-04: only 34 of 105 names were current senators, and only 2 entries were correct. **Removed from the code.** The Senate screens show "pending official data" with a link to sencanada.ca until the official roster is imported under an approved plan hash and activated (`docs/senate-roster-activation.md`). |
+| Legacy senator panel records (`member_votes` / `member_attendance` `CA-SEN-<name>`, `member_bios`, `member_committees`, `member_expenses` incl. "waste" flags; guessed e-mail address) | Senator panel | Origin and accuracy unverified; neither read nor shown (`senateLegacyRecords`). Documents retained. |
 
 ### D. Public officials' roster information vs. named-person disclosures
 - **Allowed (factual roster information about public office holders):** name, office or title, constituency, province or territory, party or caucus, term dates, links to official pages, statutory salary of the office, official votes, attendance and committee membership, official government announcements. This replaces the original control "No named individual data at launch", which is superseded for public office holders.
@@ -402,3 +404,4 @@ This decision record is considered active when:
 |---|---|---|---|
 | 0.1 | 2026-08-02 | Founder / Data Lead | Initial decision record — minimum launch scope defined; 5 datasets selected (3 confirmed + 2 pending Statistics Canada table selection); 11 datasets deferred. |
 | 0.2 | 2026-08-16 | Founder / Data Lead | MVP scope finalised to 3 active datasets. CV-DATA-002, CV-DATA-008, and CV-DATA-014 written and verified — status updated to Written — Verified for MVP. CV-DATA-001 reclassified to Deferred (display slot/product decision pending). CV-DATA-013 reclassified to Deferred (chart/product decision pending). Section 3 summary updated. Section 5 deferred list updated (CV-DATA-001 and CV-DATA-013 added). Section 8 verification table updated to show all 3 active datasets fully verified. Section 9 impact table updated. Section 10 open issue 1 partially closed; item 7 deferred. |
+| 0.3 | 2026-12-05 | Founder / Data Lead | Revision 2026-12-04, section C: the hard-coded Senate roster was removed (pending official data); legacy senator panel records quarantined. Official Senate pipeline added (no production write yet). |

@@ -133,7 +133,7 @@ function compare({ docs, members, voteCountIds, citizenVoteIds, legacy }) {
   proposed.removedFromRoster = members
     .filter((m) => m.officialSource === R.OFFICIAL_SOURCE && !rosterIds.has(m.id))
     .map((m) => ({ id: m.id, name: m.name || null, riding: m.riding || null, voteId: m.voteId || null }));
-  const legacyDocs = members.filter((m) => m.officialSource !== R.OFFICIAL_SOURCE);
+  const legacyDocs = members.filter((m) => R.isLegacyMemberDoc(m)); // official Senate records are not legacy MPs
   const docByKey = new Map(docs.map((d) => [`${R.nameKey(d.name)}#${R.fold(d.riding)}`, d]));
   const legacyRows = legacyDocs.map((m) => {
     const d = docByKey.get(`${R.nameKey(m.name)}#${R.fold(m.district || m.riding)}`);
