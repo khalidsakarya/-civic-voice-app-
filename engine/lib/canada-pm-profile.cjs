@@ -2,10 +2,12 @@
  * Prime Minister profile sources (Canada). Pure parsing, validation and document builders, plus thin fetchers.
  * Used by engine/canada-pm-profile-update.cjs. Importing this file never fetches or writes anything.
  *
- * Three documents of `leader_profile_data` (read by the app's existing per-leader query, member_name == 'Mark Carney'):
+ * Documents of `leader_profile_data` (read by the app's existing per-leader query, member_name == 'Mark Carney'):
  *   ca-carney-senior-advisors    section senior_advisors     GEDS open data, Prime Minister's Office (PMO-CPM) entries
  *   ca-carney-ethics-disclosures section ethics_disclosures  Conflict of Interest and Ethics Commissioner public registry
  *   ca-carney-recent-activity    section recent_activity     pm.gc.ca news (Drupal JSON:API)
+ *   ca-carney-office-expenses    section office_expenses     PSPC ministers' offices expenses open data (Prime Minister rows)
+ * Read-only checks (never written): term (House of Commons XML), mandate priorities (pm.gc.ca), contact (pm.gc.ca, GEDS).
  *
  * Every value is copied from the official source as published. Nothing is summarised, inferred or generated.
  */
@@ -19,7 +21,28 @@ const MEMBER_NAME = 'Mark Carney';
 const SLUG = 'mark-carney';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 CivicVoiceCanada/1.0';
 
-const DOC_IDS = { advisors: 'ca-carney-senior-advisors', ethics: 'ca-carney-ethics-disclosures', activity: 'ca-carney-recent-activity' };
+const DOC_IDS = { advisors: 'ca-carney-senior-advisors', ethics: 'ca-carney-ethics-disclosures', activity: 'ca-carney-recent-activity', expenses: 'ca-carney-office-expenses' };
+
+// Ministers' offices expenses (Public Services and Procurement Canada, open data, one CSV per fiscal year).
+const MOE = {
+  packageApi: 'https://open.canada.ca/data/api/action/package_show?id=508edfe7-0cba-4d76-afe8-d19e42e9df8a',
+  datasetUrl: 'https://open.canada.ca/data/en/dataset/508edfe7-0cba-4d76-afe8-d19e42e9df8a',
+  firstFiscalYear: 2024, // the 2024-2025 file holds the first Carney period (from 2025-03-14)
+  // Standard objects, as labelled in the dataset's data dictionary (cp-pa-dd.xml).
+  objects: [
+    ['Std-obj1_Art-crnt1', 'Personnel'], ['Std-obj2_Art-crnt2', 'Transportation and communications'], ['Std-obj3_Art-crnt3', 'Information'],
+    ['Std-obj4_Art-crnt4', 'Professional and special services'], ['Std-obj5_Art-crnt5', 'Rentals'], ['Std-obj6_Art-crnt6', 'Repair and maintenance'],
+    ['Std-obj7_Art-crnt7', 'Utilities, materials and supplies'], ['Std-obj8_Art-crnt8', 'Acquisition of land, buildings and works'],
+    ['Std-obj9_Art-crnt9', 'Acquisition of machinery and equipment'], ['Std-obj10_Art-crnt10', 'Transfer payments'], ['Std-obj11_Art-crnt11', 'Public debt charges'],
+    ['Std-obj12_Art-crnt12', 'Other subsidies and payments'],
+  ],
+};
+// Read-only consistency checks of stored, slowly changing records against their official sources (never written here).
+const CHECKS = {
+  houseXmlUrl: 'https://www.ourcommons.ca/members/en/mark-carney(28286)/xml',
+  mandateUrl: 'https://www.pm.gc.ca/en/mandate-letters/2025/05/21/mandate-letter',
+  connectUrl: 'https://www.pm.gc.ca/en/connect',
+};
 
 const GEDS = {
   zipUrl: 'https://api.geds-sage.gc.ca/GEDS20/dist/opendata/gedsOpenData.zip',
@@ -108,16 +131,29 @@ function parseGedsPmoRows(csvText) {
   const need = ['Surname', 'GivenName', 'Title (EN)', 'Department Acronym', 'Organization Acronym', 'Organization Name (EN)'];
   const missing = need.filter((h) => !headers.includes(h));
   if (missing.length) throw new Error(`GEDS CSV is missing column(s): ${missing.join(', ')}`);
-  const idx = Object.fromEntries(need.map((h) => [h, headers.indexOf(h)]));
+  const idx = Object.fromEntries([...need, 'Street Address (EN)', 'City (EN)', 'Postal Code'].map((h) => [h, headers.indexOf(h)]));
+  const opt = (c, h) => (idx[h] >= 0 ? c[idx[h]] || '' : '');
   const marker = `"${GEDS.department}"`;
   const rows = [];
   for (let i = 1; i < lines.length; i += 1) {
     if (!lines[i].includes(marker)) continue;
     const c = splitCsvLine(lines[i]);
     if (c[idx['Department Acronym']] !== GEDS.department) continue;
-    rows.push({ givenName: c[idx.GivenName], surname: c[idx.Surname], title: c[idx['Title (EN)']], unitCode: c[idx['Organization Acronym']], unit: c[idx['Organization Name (EN)']] });
+    rows.push({ givenName: c[idx.GivenName], surname: c[idx.Surname], title: c[idx['Title (EN)']], unitCode: c[idx['Organization Acronym']], unit: c[idx['Organization Name (EN)']], street: opt(c, 'Street Address (EN)'), city: opt(c, 'City (EN)'), postal: opt(c, 'Postal Code') });
   }
   return rows;
+}
+
+/** Most common street address of the Prime Minister's Office entries (GEDS), e.g. "80 Wellington Street, Ottawa K1A 0A2". */
+function pmoAddressFromRows(rows) {
+  const n = new Map();
+  for (const r of rows) {
+    if (!r.street || !r.city) continue;
+    const key = `${r.street}|${r.city}`;
+    n.set(key, (n.get(key) || 0) + 1);
+  }
+  const top = [...n.entries()].sort((a, b) => b[1] - a[1])[0];
+  return top ? { street: top[0].split('|')[0], city: top[0].split('|')[1], entries: top[1] } : null;
 }
 
 /** Selection rule, recorded with the document so the list is reproducible. */
@@ -300,6 +336,116 @@ function validateActivityDoc(d, { today } = {}) {
   return e;
 }
 
+// ── 4. Ministers' offices expenses: the Prime Minister's office (Privy Council Office) ────────────────────────────────
+/** Rows of one fiscal-year CSV for the Prime Minister's office held by Mark Carney. Amounts as published (dollars). */
+function parseMoeRows(csvText) {
+  const lines = String(csvText).replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
+  const headers = splitCsvLine(lines[0] || '');
+  const need = ['Fscl-yr_Ex-fin', 'Dept-name_Nom-min_eng', 'Minister-title_Titre-ministre_eng', 'Minister-name_Nom-ministre_eng', 'Start-date_Date_debut', 'End-date_Date-fin', 'Std-obj1_Art-crnt1'];
+  const missing = need.filter((h) => !headers.includes(h));
+  if (missing.length) throw new Error(`ministers' office expenses CSV is missing column(s): ${missing.join(', ')}`);
+  const col = (c, h) => c[headers.indexOf(h)];
+  const out = [];
+  for (const line of lines.slice(1)) {
+    const c = splitCsvLine(line);
+    const title = String(col(c, 'Minister-title_Titre-ministre_eng') || '');
+    const name = String(col(c, 'Minister-name_Nom-ministre_eng') || '');
+    if (!/^Prime Minister\b/.test(title) || !/\bM Carney$/.test(name)) continue;
+    const breakdown = [];
+    for (const [h, label] of MOE.objects) {
+      if (!headers.includes(h)) continue;
+      const raw = String(col(c, h) ?? '').trim();
+      if (raw === '') continue;
+      if (!/^-?\d+$/.test(raw)) throw new Error(`non-integer amount ${JSON.stringify(raw)} in ${h}`);
+      if (Number(raw) !== 0) breakdown.push({ label, amount: Number(raw) });
+    }
+    out.push({
+      fiscal_year: col(c, 'Fscl-yr_Ex-fin'),
+      organization: col(c, 'Dept-name_Nom-min_eng'),
+      title: title.replace(/([a-z])\d+$/, '$1'), // drop a trailing footnote marker ("Offices1")
+      start_date: col(c, 'Start-date_Date_debut'),
+      end_date: col(c, 'End-date_Date-fin'),
+      breakdown,
+      total: breakdown.reduce((s, b) => s + b.amount, 0),
+    });
+  }
+  return out;
+}
+
+function buildExpensesDoc({ rows, files, retrievedAt }) {
+  const sorted = [...rows].sort((a, b) => b.fiscal_year.localeCompare(a.fiscal_year) || b.end_date.localeCompare(a.end_date) || a.title.localeCompare(b.title));
+  return {
+    ...base('office_expenses'),
+    periods: sorted,
+    source_name: 'Public Services and Procurement Canada: Ministers\' offices expenses (open data)',
+    source_url: MOE.datasetUrl,
+    source_files: files,
+    licence: GEDS.licence,
+    retrieved_at: retrievedAt,
+  };
+}
+
+function validateExpensesDoc(d, { today } = {}) {
+  const e = [];
+  const p = Array.isArray(d.periods) ? d.periods : [];
+  if (!p.some((x) => x.title === 'Prime Minister')) e.push('no "Prime Minister" office row');
+  p.forEach((x, i) => {
+    if (!/^\d{4}\/\d{4}$/.test(x.fiscal_year)) e.push(`row ${i}: bad fiscal year ${JSON.stringify(x.fiscal_year)}`);
+    if (!isIsoDate(x.start_date) || !isIsoDate(x.end_date) || x.start_date > x.end_date) e.push(`row ${i}: bad period ${x.start_date}..${x.end_date}`);
+    else if (today && x.start_date > today) e.push(`row ${i}: period starts in the future`);
+    if (!(x.total >= 0) || !Number.isInteger(x.total)) e.push(`row ${i}: bad total ${x.total}`);
+  });
+  if (new Set(p.map((x) => `${x.fiscal_year}|${x.title}|${x.start_date}`)).size !== p.length) e.push('duplicate rows');
+  return e;
+}
+
+// ── read-only consistency checks (stored record vs official source) ───────────────────────────────────────────────
+const xmlText = (xml, tag) => { const m = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml); return m ? decodeEntities(m[1]).trim() : null; };
+
+/** House of Commons XML profile → the term fields the app stores in ca-carney-term-information. */
+function parseHouseTerm(xml) {
+  const roles = [...String(xml).matchAll(/<ParliamentaryPositionRole>([\s\S]*?)<\/ParliamentaryPositionRole>/g)].map((m) => ({ title: xmlText(m[1], 'Title'), from: (xmlText(m[1], 'FromDateTime') || '').slice(0, 10), current: /<ToDateTime xsi:nil="true"\s*\/>/.test(m[1]) }));
+  const mp = (/<MemberOfParliamentRole>([\s\S]*?)<\/MemberOfParliamentRole>/.exec(xml) || [])[1] || '';
+  const caucus = [...String(xml).matchAll(/<CaucusMemberRole>([\s\S]*?)<\/CaucusMemberRole>/g)].map((m) => m[1]).find((r) => /<ToDateTime xsi:nil="true"\s*\/>/.test(r)) || '';
+  const role = (t) => roles.find((r) => r.title === t && r.current);
+  return {
+    prime_minister_current: !!role('Prime Minister'),
+    date_sworn_pm: role('Prime Minister')?.from || null,
+    date_party_leader: role('Leader of the Liberal Party')?.from || null,
+    date_elected_mp: (xmlText(mp, 'FromDateTime') || '').slice(0, 10) || null,
+    riding: xmlText(mp, 'ConstituencyName'),
+    province: xmlText(mp, 'ConstituencyProvinceTerritoryName'),
+    parliament_number: xmlText(caucus, 'ParliamentNumber'),
+  };
+}
+
+/** The numbered priority list that follows "We will focus on ... priorities" in the mandate letter. */
+function parseMandatePriorities(html) {
+  const m = /focus on [a-z]+ priorities:\s*<\/p>\s*<ol>([\s\S]*?)<\/ol>/i.exec(String(html));
+  return m ? [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((x) => clean(x[1])) : [];
+}
+
+/** Compares stored records with the official values; returns a list of human-readable differences (empty = consistent). */
+function compareChecks({ houseTerm, mandate, connectHtml, pmoAddress }, stored) {
+  const d = [];
+  const ti = stored.term_information || {};
+  if (houseTerm) {
+    if (!houseTerm.prime_minister_current) d.push('House of Commons profile no longer lists a current "Prime Minister" role');
+    for (const k of ['date_sworn_pm', 'date_party_leader', 'date_elected_mp', 'riding', 'province', 'parliament_number']) {
+      if (houseTerm[k] && String(ti[k] ?? '') !== String(houseTerm[k])) d.push(`term_information.${k}: stored ${JSON.stringify(ti[k] ?? null)}, House of Commons ${JSON.stringify(houseTerm[k])}`);
+    }
+  }
+  if (mandate) {
+    const kp = (stored.key_policy_areas || {}).mandate_priorities || [];
+    if (mandate.length < 3) d.push('mandate letter priorities could not be read from pm.gc.ca');
+    else if (JSON.stringify(kp) !== JSON.stringify(mandate)) d.push('key_policy_areas.mandate_priorities differ from the mandate letter on pm.gc.ca');
+  }
+  if (connectHtml != null && !/Contact the Prime Minister/.test(connectHtml)) d.push('pm.gc.ca/en/connect no longer shows "Contact the Prime Minister"');
+  const ma = (stored.contact_information || {}).mailing_address;
+  if (pmoAddress && ma && (ma.street !== pmoAddress.street || ma.city !== pmoAddress.city)) d.push(`contact_information.mailing_address: stored ${ma.street}, ${ma.city}; GEDS lists ${pmoAddress.street}, ${pmoAddress.city}`);
+  return d;
+}
+
 // ── fetchers (network) ─────────────────────────────────────────────────────────────────────────────────────────────
 async function httpGet(url, { accept = '*/*', timeoutMs = 60000, fetchImpl = fetch } = {}) {
   const res = await fetchImpl(url, { headers: { 'User-Agent': UA, Accept: accept }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
@@ -314,7 +460,27 @@ async function fetchAdvisors({ retrievedAt, fetchImpl } = {}) {
   const entry = zip.FileIndex.find((f) => /\.csv$/i.test(f.name));
   if (!entry || !entry.content) throw new Error('the GEDS archive has no CSV file');
   const rows = parseGedsPmoRows(Buffer.from(entry.content).toString('latin1')); // the GEDS CSV is Windows-1252/Latin-1
-  return buildAdvisorsDoc({ staff: selectSeniorStaff(rows), retrievedAt, lastModified: res.headers.get('last-modified') });
+  return { doc: buildAdvisorsDoc({ staff: selectSeniorStaff(rows), retrievedAt, lastModified: res.headers.get('last-modified') }), pmoAddress: pmoAddressFromRows(rows) };
+}
+
+async function fetchExpenses({ retrievedAt, fetchImpl } = {}) {
+  const pkg = await (await httpGet(MOE.packageApi, { accept: 'application/json', fetchImpl })).json();
+  const files = ((pkg.result && pkg.result.resources) || [])
+    .map((r) => ({ name: (r.name_translated && r.name_translated.en) || r.name || '', url: r.url, last_modified: r.last_modified || null }))
+    .filter((r) => /^Data file (\d{4})\s*[-–]\s*\d{4}$/.test(r.name) && Number(/(\d{4})/.exec(r.name)[1]) >= MOE.firstFiscalYear && /^https:\/\/donnees-data\.tpsgc-pwgsc\.gc\.ca\//.test(r.url));
+  if (!files.length) throw new Error('no ministers\' office expenses data files found from 2024-2025 on');
+  const rows = [];
+  for (const f of files) rows.push(...parseMoeRows(await (await httpGet(f.url, { accept: 'text/csv', fetchImpl })).text()));
+  return buildExpensesDoc({ rows, files: files.map(({ name, url, last_modified: lm }) => ({ name, url, last_modified: lm })), retrievedAt });
+}
+
+async function fetchChecks({ fetchImpl } = {}) {
+  const get = async (url) => (await httpGet(url, { accept: 'text/html,application/xml', fetchImpl })).text();
+  return {
+    houseTerm: parseHouseTerm(await get(CHECKS.houseXmlUrl)),
+    mandate: parseMandatePriorities(await get(CHECKS.mandateUrl)),
+    connectHtml: await get(CHECKS.connectUrl),
+  };
 }
 
 async function fetchEthics({ retrievedAt, fetchImpl } = {}) {
@@ -337,10 +503,12 @@ async function fetchActivity({ retrievedAt, fetchImpl } = {}) {
 }
 
 module.exports = {
-  COLLECTION, MEMBER_NAME, DOC_IDS, GEDS, CIEC, PM_NEWS, SENIOR_RULE,
+  COLLECTION, MEMBER_NAME, DOC_IDS, GEDS, CIEC, PM_NEWS, MOE, CHECKS, SENIOR_RULE,
   decodeEntities, clean, isoFromLongDate, canonical, sha256, fingerprintStored, contentFingerprint,
-  parseGedsPmoRows, selectSeniorStaff, buildAdvisorsDoc, validateAdvisorsDoc,
+  parseGedsPmoRows, pmoAddressFromRows, selectSeniorStaff, buildAdvisorsDoc, validateAdvisorsDoc,
   parseCiecCards, selectCarneyDeclarations, buildEthicsDoc, validateEthicsDoc,
   parsePmNews, buildActivityDoc, validateActivityDoc,
-  fetchAdvisors, fetchEthics, fetchActivity,
+  parseMoeRows, buildExpensesDoc, validateExpensesDoc,
+  parseHouseTerm, parseMandatePriorities, compareChecks,
+  fetchAdvisors, fetchEthics, fetchActivity, fetchExpenses, fetchChecks,
 };

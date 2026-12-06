@@ -34,10 +34,11 @@ describe('helpers', () => {
 
 describe('Canadian PM profile', () => {
   const body = fnBody('renderCarneyDetail');
-  test('controversies, promises and corporate affiliations stay gated', () => {
-    expect(body).toContain("{!CA_QUARANTINE.controversies && renderControversiesSection('Mark Carney'");
-    expect(body).toContain("{!CA_QUARANTINE.promiseTracker && renderPromiseTrackerSection('Mark Carney'");
-    expect(body).toContain('{!CA_QUARANTINE.corporateAffiliations && (() => {');
+  test('controversies, promise tracker and corporate affiliations are removed from the PM screen (no official source)', () => {
+    expect(body).not.toContain('renderControversiesSection');
+    expect(body).not.toContain('renderPromiseTrackerSection');
+    expect(body).not.toContain('memberCorporateData');
+    expect(body).not.toMatch(/PMO Phone|tel:${sec.phone}/); // unverified phone number is not displayed
   });
   test('lobbying and disclosures come only from official records, never the name-matched or summarised documents', () => {
     // Lobbying: PMO communication reports under their own key; ethics: the registry declarations document.
