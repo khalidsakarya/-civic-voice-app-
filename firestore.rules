@@ -2,7 +2,7 @@ rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Civic Voice — Firestore Security Rules
-// Version: 1.1 (promoted 2026-12-01 from the reviewed proposal; see docs/firestore-rules-proposal/DEPLOYMENT.md)
+// Version: 1.2 (promoted 2026-12-06 from the reviewed ministers proposal; 1.1 plus a read-only ministers rule; see docs/firestore-rules-proposal/ministers/README.md)
 // Changes vs 1.0 are marked  PROPOSED (3 narrow changes: bills read, vote_counts write, citizen_votes create)
 // Created: 2026-08-15
 // See: compliance/records/CV-SEC-001 Firestore Rules Review.md
@@ -79,6 +79,13 @@ service cloud.firestore {
       allow write: if false;
     }
     match /department_heads/{docId}      { allow read: if true; allow write: if false; }
+    // PROPOSED (ministers): the official federal ministry, written only by the guarded Admin writer
+    // (engine/canada-ministry-write.cjs). Only official Canadian ministry records are readable, so a query must filter
+    // jurisdiction == 'CA' and officialSource == 'ourcommons-ministry' (the app's query does). No client writes.
+    match /ministers/{docId} {
+      allow read:  if resource.data.jurisdiction == 'CA' && resource.data.officialSource == 'ourcommons-ministry';
+      allow write: if false;
+    }
     match /senior_advisors/{docId}       { allow read: if true; allow write: if false; }
     match /leader_profile_data/{docId}   { allow read: if true; allow write: if false; }
     match /news_alerts/{docId}           { allow read: if true; allow write: if false; }

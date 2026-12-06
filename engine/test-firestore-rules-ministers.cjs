@@ -1,6 +1,7 @@
 /**
  * Firestore security-rules tests for the PROPOSED read-only `ministers` rule (Firebase Emulator only).
- * Compares the deployed rules (firestore.rules, version 1.1) with the proposal
+ * Compares the deployed rules (version 1.1, frozen in docs/firestore-rules-proposal/ministers/firestore.rules.baseline-1.1-deployed,
+ * the rollback copy; firestore.rules itself is the promoted 1.2) with the proposal
  * docs/firestore-rules-proposal/ministers/firestore.rules.ministers-proposed and proves:
  *   (1) today nothing in `ministers` is readable (default deny), so shipping the app first changes nothing;
  *   (2) under the proposal the app's exact query and a get of an official record are allowed, while non-official or
@@ -24,7 +25,7 @@ const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@fir
 const { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, limit, increment, serverTimestamp } = require('firebase/firestore');
 
 const ROOT = path.resolve(__dirname, '..');
-const CURRENT = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+const CURRENT = fs.readFileSync(path.join(ROOT, 'docs', 'firestore-rules-proposal', 'ministers', 'firestore.rules.baseline-1.1-deployed'), 'utf8');
 // CV_RULES_PROPOSED_PATH exists only so these tests can be mutation-checked against deliberately broken rule files.
 const PROPOSED = fs.readFileSync(process.env.CV_RULES_PROPOSED_PATH || path.join(ROOT, 'docs', 'firestore-rules-proposal', 'ministers', 'firestore.rules.ministers-proposed'), 'utf8');
 

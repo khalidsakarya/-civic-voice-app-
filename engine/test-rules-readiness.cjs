@@ -117,7 +117,10 @@ test('the frozen baseline equals the repo firestore.rules as long as rules have 
   const baseline = norm(fs.readFileSync(R.BASELINE, 'utf8'));
   const repo = norm(fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8'));
   const proposed = norm(fs.readFileSync(R.PROPOSED, 'utf8'));
-  assert.ok(repo === baseline || R.stripBanner(fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8')) === R.stripBanner(fs.readFileSync(R.PROPOSED, 'utf8')), 'firestore.rules must be either the deployed baseline or the promoted proposal');
+  // 1.2 (ministers) is the reviewed docs/firestore-rules-proposal/ministers proposal; engine/test-ministry-roster.cjs pins it.
+  const ministers = R.stripBanner(fs.readFileSync(path.join(__dirname, '..', 'docs', 'firestore-rules-proposal', 'ministers', 'firestore.rules.ministers-proposed'), 'utf8'));
+  const repoRules = R.stripBanner(fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8'));
+  assert.ok(repo === baseline || repoRules === R.stripBanner(fs.readFileSync(R.PROPOSED, 'utf8')) || repoRules === ministers, 'firestore.rules must be the deployed baseline, the promoted 1.1 proposal or the promoted 1.2 ministers proposal');
   assert.notStrictEqual(baseline, proposed);
 });
 
