@@ -1,0 +1,368 @@
+rules_version = '2';
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Civic Voice — Firestore Security Rules
+// Version: 1.3 PROPOSED (NOT DEPLOYED): 1.2 plus voting-integrity rules for the six client-writable voting collections; see docs/firestore-rules-proposal/voting/README.md
+// Changes vs 1.0 are marked  PROPOSED (3 narrow changes: bills read, vote_counts write, citizen_votes create)
+// Created: 2026-08-15
+// See: compliance/records/CV-SEC-001 Firestore Rules Review.md
+//
+// Structure:
+//   1. Public read-only — Canadian MVP data collections (Admin SDK writes only)
+//   2. Public read-only — Federal / national data collections (Admin SDK writes only)
+//   3. Client-writable — anonymous user interaction collections (narrow field rules)
+//   4. Admin-only — engine / ingestion collections (no client access)
+//   5. Default deny
+// ═══════════════════════════════════════════════════════════════════════════════
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SECTION 1 — CANADIAN MVP DATA COLLECTIONS
+    // Written exclusively by Admin SDK (engine runner / Cloud Functions).
+    // Public users may read; no client writes permitted.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // CV-DATA-002: Ontario unemployment (Statistics Canada LFS)
+    match /subnational_economic_social_stats/{docId} {
+      allow read:  if true;
+      allow write: if false;
+    }
+
+    // CV-DATA-008: Ontario CRA registered charities
+    match /subnational_tax_exempt_entities/{docId} {
+      allow read:  if true;
+      allow write: if false;
+    }
+
+    // CV-DATA-014: Ontario transfer payments (Public Accounts)
+    match /subnational_grants/{docId} {
+      allow read:  if true;
+      allow write: if false;
+    }
+
+    // Province/state supplemental data (cabinet, bills list, offices)
+    match /subnational_jurisdictions/{docId} {
+      allow read:  if true;
+      allow write: if false;
+    }
+
+    // Provincial bills subcollection
+    match /subnational_bills/{jId}/bills/{billId} {
+      allow read:  if true;
+      allow write: if false;
+    }
+
+    // Leader transparency data — admin-managed, client read allowed
+    match /subnational_leader_transparency/{docId} {
+      allow read:  if true;
+      allow write: if false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SECTION 2 — FEDERAL / NATIONAL READ-ONLY COLLECTIONS
+    // All written by Admin SDK or engine scripts only.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    match /members/{docId}               { allow read: if true; allow write: if false; }
+    match /congress_members/{docId}      { allow read: if true; allow write: if false; }
+    // PROPOSED: Canadian federal bills are readable only when they are official LEGISinfo records. Every other
+    // jurisdiction (US, UK, AU, ...) stays public exactly as before. This hides the ten seeded ca-bill-* documents and the
+    // legacy generated Canadian records from direct reads AND list queries. Queries must therefore carry the filter that
+    // proves it (the app's Canadian query does: country == 'CA' and officialSource == 'legisinfo'; the other bills queries
+    // filter jurisdiction to US/UK/AU). Nothing is deleted. Writes remain Admin-only.
+    match /bills/{billId} {
+      allow get:  if !billId.matches('ca-bill-.*')
+                  && (resource.data.officialSource == 'legisinfo' || resource.data.jurisdiction != 'CA');
+      allow list: if resource.data.officialSource == 'legisinfo' || resource.data.jurisdiction != 'CA';
+      allow write: if false;
+    }
+    match /department_heads/{docId}      { allow read: if true; allow write: if false; }
+    // PROPOSED (ministers): the official federal ministry, written only by the guarded Admin writer
+    // (engine/canada-ministry-write.cjs). Only official Canadian ministry records are readable, so a query must filter
+    // jurisdiction == 'CA' and officialSource == 'ourcommons-ministry' (the app's query does). No client writes.
+    match /ministers/{docId} {
+      allow read:  if resource.data.jurisdiction == 'CA' && resource.data.officialSource == 'ourcommons-ministry';
+      allow write: if false;
+    }
+    match /senior_advisors/{docId}       { allow read: if true; allow write: if false; }
+    match /leader_profile_data/{docId}   { allow read: if true; allow write: if false; }
+    match /news_alerts/{docId}           { allow read: if true; allow write: if false; }
+    match /federal_departments/{docId}   { allow read: if true; allow write: if false; }
+    match /supreme_court_justices/{docId}{ allow read: if true; allow write: if false; }
+    match /supreme_court_cases/{docId}   { allow read: if true; allow write: if false; }
+    match /elections/{docId}             { allow read: if true; allow write: if false; }
+    match /audit_findings/{docId}        { allow read: if true; allow write: if false; }
+    match /government_contracts/{docId}  { allow read: if true; allow write: if false; }
+    match /surveys/{docId}               { allow read: if true; allow write: if false; }
+    match /vote_counts/{docId}           { allow read: if true; allow write: if false; }
+    match /executive_actions/{docId}     { allow read: if true; allow write: if false; }
+    match /leader_expenses/{docId}       { allow read: if true; allow write: if false; }
+    match /foreign_aid/{docId}           { allow read: if true; allow write: if false; }
+    match /military_spending/{docId}     { allow read: if true; allow write: if false; }
+    match /promise_tracker/{docId}       { allow read: if true; allow write: if false; }
+    match /transparency_scores/{docId}   { allow read: if true; allow write: if false; }
+    match /government_stats/{docId}      { allow read: if true; allow write: if false; }
+    match /social_stats/{docId}          { allow read: if true; allow write: if false; }
+    match /budget_validation/{docId}     { allow read: if true; allow write: if false; }
+    match /budget_data/{docId}           { allow read: if true; allow write: if false; }
+    match /lobbying_correlations/{docId} { allow read: if true; allow write: if false; }
+    match /waste_reports/{docId}         { allow read: if true; allow write: if false; }
+
+    // Member detail collections
+    match /member_bios/{docId}                   { allow read: if true; allow write: if false; }
+    match /member_votes/{docId}                  { allow read: if true; allow write: if false; }
+    match /member_attendance/{docId}             { allow read: if true; allow write: if false; }
+    match /member_committees/{docId}             { allow read: if true; allow write: if false; }
+    match /member_disclosures/{docId}            { allow read: if true; allow write: if false; }
+    match /member_lobbying/{docId}               { allow read: if true; allow write: if false; }
+    match /member_corporate_affiliations/{docId} { allow read: if true; allow write: if false; }
+    match /member_stock_trades/{docId}           { allow read: if true; allow write: if false; }
+    match /member_expenses/{docId}               { allow read: if true; allow write: if false; }
+    match /member_recent_activity/{docId}        { allow read: if true; allow write: if false; }
+
+    // Expense / financial detail collections
+    match /credit_card_spending/{docId}  { allow read: if true; allow write: if false; }
+    match /department_expenses/{docId}   { allow read: if true; allow write: if false; }
+    match /expense_anomalies/{docId}     { allow read: if true; allow write: if false; }
+    match /expense_leaderboard/{docId}   { allow read: if true; allow write: if false; }
+    match /flagged_expenses/{docId}      { allow read: if true; allow write: if false; }
+    match /controversies/{docId}         { allow read: if true; allow write: if false; }
+    match /analytics_data/{docId}        { allow read: if true; allow write: if false; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SECTION 3 — CLIENT-WRITABLE INTERACTION COLLECTIONS
+    // Anonymous user interaction. No user accounts or authentication.
+    // Field rules applied where practical to limit abuse surface.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // ── VOTING (v1.3, voting integrity) ──────────────────────────────────────
+    // There is no client identity, so the rules cannot tell who votes. What they enforce:
+    //   * counters change only by one step per write: +1 (vote), -1 (retract) or -1/+1 on two counters (switch),
+    //     never below 0, never a set, overwrite, rename, delete or a foreign field;
+    //   * a new counter document starts at exactly one vote;
+    //   * vote records and counter metadata have fixed shapes, known vote types and the server time.
+    // What they cannot enforce (see docs/firestore-rules-proposal/voting/README.md): one vote per person; scripted
+    // repetition of single steps; retractions by someone who never voted.
+
+    // Changed keys of an update.
+    function vChanged() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Counter k is unchanged, or becomes an integer >= 0 exactly one away from its stored value (absent counts as 0).
+    function vStep(k) {
+      return !vChanged().hasAny([k])
+        || (request.resource.data.get(k, null) is int
+            && resource.data.get(k, 0) is int
+            && request.resource.data[k] >= 0
+            && (request.resource.data[k] - resource.data.get(k, 0) == 1
+                || request.resource.data[k] - resource.data.get(k, 0) == -1));
+    }
+
+    function vTotal3(d) { return d.get('support', 0) + d.get('oppose', 0) + d.get('concerned', 0); }
+    function vTotal2(d) { return d.get('approve', 0) + d.get('disapprove', 0); }
+
+    // Update of support/oppose/concerned: one or two counters move one step; two only as a switch (total unchanged).
+    // `allowed` lists every key the write may change (the counters plus any metadata the client rewrites).
+    function vUpdate3(allowed) {
+      let n = vChanged().intersection(['support', 'oppose', 'concerned'].toSet()).size();
+      return vChanged().hasOnly(allowed)
+        && n >= 1 && n <= 2
+        && vStep('support') && vStep('oppose') && vStep('concerned')
+        && (n == 1 || vTotal3(request.resource.data) == vTotal3(resource.data));
+    }
+
+    // New support/oppose/concerned counters: exactly one counter, equal to 1.
+    function vCreate3() {
+      let d = request.resource.data;
+      let n = d.keys().toSet().intersection(['support', 'oppose', 'concerned'].toSet()).size();
+      return n == 1
+        && d.get('support', 0) is int && d.get('oppose', 0) is int && d.get('concerned', 0) is int
+        && vTotal3(d) == 1;
+    }
+
+    // Vote identifiers as the app builds them (toVoteId: "<type>:<slug>", or a bare id such as ca-pm).
+    function vVoteId(id) {
+      return id is string
+        && id.matches('^[a-z][a-z0-9-]{0,30}(:[a-z0-9_]{0,160})?$')
+        && !id.matches('ca-bill:cabill.*');
+    }
+
+    function vVoteType(t) { return t in ['support', 'oppose', 'concerned']; }
+    function vRegion(r) { return r is string && r.size() <= 80; }
+
+    // Politician / bill approval votes (one record per vote; never read by clients)
+    // Fields: politicianId, voteType, userRegion, country, timestamp (server time)
+    match /citizen_votes/{docId} {
+      allow read:   if false;
+      allow create: if request.resource.data.keys().hasOnly(
+                        ['politicianId', 'voteType', 'userRegion', 'country', 'timestamp']
+                      )
+                    && request.resource.data.keys().hasAll(
+                        ['politicianId', 'voteType', 'userRegion', 'country', 'timestamp']
+                      )
+                    && vVoteId(request.resource.data.politicianId)
+                    && vVoteType(request.resource.data.voteType)
+                    && request.resource.data.country in ['CA', 'US', 'UK', 'AU']
+                    && vRegion(request.resource.data.userRegion)
+                    && request.resource.data.timestamp == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Politician / bill approval aggregates. Doc id = vote identifier; fields support / oppose / concerned.
+    // READ stays open on every document: the app lists the whole collection at start-up.
+    match /vote_counts/{docId} {
+      allow read:   if true;
+      allow create: if vVoteId(docId)
+                    && request.resource.data.keys().hasOnly(['support', 'oppose', 'concerned'])
+                    && vCreate3();
+      allow update: if vVoteId(docId)
+                    && vUpdate3(['support', 'oppose', 'concerned']);
+      allow delete: if false;
+    }
+
+    // Survey answers (one field per choice, yes / no; the widget never retracts)
+    match /surveys/{docId} {
+      allow read:   if true;
+      allow create: if docId.matches('^[a-z0-9_]{1,80}$')
+                    && request.resource.data.keys().hasOnly(['yes', 'no'])
+                    && request.resource.data.keys().size() == 1
+                    && request.resource.data.get('yes', 0) is int
+                    && request.resource.data.get('no', 0) is int
+                    && request.resource.data.get('yes', 0) + request.resource.data.get('no', 0) == 1;
+      allow update: if vChanged().hasOnly(['yes', 'no'])
+                    && vChanged().size() == 1
+                    && request.resource.data.get('yes', 0) is int
+                    && request.resource.data.get('no', 0) is int
+                    && resource.data.get('yes', 0) is int
+                    && resource.data.get('no', 0) is int
+                    && request.resource.data.get('yes', 0) + request.resource.data.get('no', 0)
+                       == resource.data.get('yes', 0) + resource.data.get('no', 0) + 1;
+      allow delete: if false;
+    }
+
+    // News item votes (one record per vote; never read by clients)
+    // Fields: newsId, voteType, userRegion, country, timestamp (server time)
+    match /news_votes/{docId} {
+      allow read:   if false;
+      allow create: if request.resource.data.keys().hasOnly(
+                        ['newsId', 'voteType', 'userRegion', 'country', 'timestamp']
+                      )
+                    && request.resource.data.keys().hasAll(
+                        ['newsId', 'voteType', 'userRegion', 'country', 'timestamp']
+                      )
+                    && request.resource.data.newsId is string
+                    && request.resource.data.newsId.matches('^[A-Za-z0-9_-]{1,240}$')
+                    && vVoteType(request.resource.data.voteType)
+                    && request.resource.data.country.matches('^[A-Z]{2}(-[A-Z]{2,3})?$')
+                    && vRegion(request.resource.data.userRegion)
+                    && request.resource.data.timestamp == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // News vote aggregates. Doc id = news item id; fields newsId, country, updated (server time), counters.
+    match /news_vote_counts/{docId} {
+      allow read:   if true;
+      allow create: if docId.matches('^[A-Za-z0-9_-]{1,240}$')
+                    && request.resource.data.keys().hasOnly(
+                        ['newsId', 'country', 'updated', 'support', 'oppose', 'concerned']
+                      )
+                    && request.resource.data.keys().hasAll(['newsId', 'country', 'updated'])
+                    && request.resource.data.newsId == docId
+                    && request.resource.data.country.matches('^[A-Z]{2}(-[A-Z]{2,3})?$')
+                    && request.resource.data.updated == request.time
+                    && vCreate3();
+      allow update: if vUpdate3(['support', 'oppose', 'concerned', 'updated'])
+                    && request.resource.data.updated == request.time;
+      allow delete: if false;
+    }
+
+    // Department approval aggregates. Doc id = "<JURISDICTION>_<Department_Name>";
+    // fields jurisdiction, department_name, updated (server time), approve / disapprove.
+    match /department_votes/{docId} {
+      allow read:   if true;
+      allow create: if docId.matches('^(CA|US|UK|AU)_[A-Za-z0-9_]{1,150}$')
+                    && request.resource.data.keys().hasOnly(
+                        ['jurisdiction', 'department_name', 'updated', 'approve', 'disapprove']
+                      )
+                    && request.resource.data.keys().hasAll(['jurisdiction', 'department_name', 'updated'])
+                    && request.resource.data.jurisdiction == docId.split('_')[0]
+                    && request.resource.data.department_name is string
+                    && request.resource.data.department_name.size() <= 150
+                    && request.resource.data.updated == request.time
+                    && request.resource.data.keys().toSet().intersection(['approve', 'disapprove'].toSet()).size() == 1
+                    && request.resource.data.get('approve', 0) is int
+                    && request.resource.data.get('disapprove', 0) is int
+                    && vTotal2(request.resource.data) == 1;
+      allow update: if vChanged().hasOnly(['approve', 'disapprove', 'updated'])
+                    && request.resource.data.updated == request.time
+                    && vChanged().intersection(['approve', 'disapprove'].toSet()).size() >= 1
+                    && vStep('approve') && vStep('disapprove')
+                    && (vChanged().intersection(['approve', 'disapprove'].toSet()).size() == 1
+                        || vTotal2(request.resource.data) == vTotal2(resource.data));
+      allow delete: if false;
+    }
+
+    // Anonymous usage analytics — no PII permitted
+    // Fields: event_type (string), country (string|null), region (string|null),
+    //         item_id (string|null), timestamp (string), meta (map, optional)
+    // Client cannot read its own or other records.
+    match /user_events/{docId} {
+      allow read:   if false;
+      allow create: if request.resource.data.keys().hasOnly(
+                        ['event_type', 'country', 'region', 'item_id', 'timestamp', 'meta']
+                      )
+                    && request.resource.data.event_type is string
+                    // Reject any field that looks like a personal identifier
+                    && !('userId'    in request.resource.data)
+                    && !('email'     in request.resource.data)
+                    && !('name'      in request.resource.data)
+                    && !('ip'        in request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // FCM push notification tokens
+    // Doc id = token string. Fields: token (string), ts (timestamp),
+    // plus one topic boolean field (e.g. 'canada-news': true).
+    // Privacy note: FCM tokens are pseudonymous device identifiers.
+    // Only created when user explicitly enables push notifications.
+    match /fcm_tokens/{tokenId} {
+      allow read:   if false;
+      allow create: if request.resource.data.keys().hasOnly(
+                        ['token', 'ts',
+                         'canada-news', 'us-news', 'uk-news', 'australia-news', 'general-news']
+                      )
+                    && request.resource.data.token is string
+                    && request.resource.data.token == tokenId;
+      allow update: if request.resource.data.keys().hasOnly(
+                        ['token', 'ts',
+                         'canada-news', 'us-news', 'uk-news', 'australia-news', 'general-news']
+                      );
+      allow delete: if false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SECTION 4 — ADMIN / ENGINE-ONLY COLLECTIONS
+    // These collections are written by Cloud Functions or Admin SDK scripts.
+    // No client read or write permitted.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // Summary stats and aggregation docs maintained by the engine
+    match /summary_stats/{docId} { allow read, write: if false; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SECTION 5 — DEFAULT DENY
+    // Any collection not explicitly matched above is blocked.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+  }
+}
