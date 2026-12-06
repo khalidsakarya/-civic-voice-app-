@@ -346,7 +346,9 @@ test('fingerprint reuse: the transaction check uses the bootstrap writer\'s fing
 });
 
 // ─── static guardrails ─────────────────────────────────────────────────────────────────────────────────────────────
-const SRC = fs.readFileSync(path.join(__dirname, 'canada-federal-unemployment-update.cjs'), 'utf8');
+// Line endings normalised: a Windows checkout may have CRLF.
+const readLf = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+const SRC = readLf(path.join(__dirname, 'canada-federal-unemployment-update.cjs'));
 const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 test('static: one collection, one document; no delete/update/add/batch/bulk writes; set only with merge inside the transaction', () => {
@@ -363,7 +365,7 @@ test('static: never uses the canonical social_stats uploader or the sibling engi
 
 // ─── workflow ──────────────────────────────────────────────────────────────────────────────────────────────────────
 const WF_DIR = path.join(__dirname, '..', '.github', 'workflows');
-const WF = fs.readFileSync(path.join(WF_DIR, 'federal-unemployment-update.yml'), 'utf8');
+const WF = readLf(path.join(WF_DIR, 'federal-unemployment-update.yml'));
 
 test('workflow: monthly schedule DISABLED by default (repository variable), main only; manual runs default to check', () => {
   assert.match(WF, /cron: '30 15 5-14 \* \*'/);
