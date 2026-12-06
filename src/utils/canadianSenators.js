@@ -107,3 +107,22 @@ export function senateLabel(senators) {
   if (!s) return `Senate · ${CA_SENATE_SEATS} seats`;
   return `${s.sitting} senators${s.vacant ? ` · ${s.vacant} vacant seat${s.vacant === 1 ? '' : 's'}` : ''}`;
 }
+
+/**
+ * Official pages for a senator's records (linked, not copied, while the Senate's reuse terms are being clarified):
+ * the senator's profile (biography, committee memberships, contact), Senate votes of the current session, attendance
+ * registers, committees, quarterly expense reports, and the Senate Ethics Officer's public registry.
+ */
+export const CA_SENATE_SESSION = '45-1';
+export function caSenatorOfficialLinks(senator, profileUrl) {
+  const profile = profileUrl || (senator && senator.sourceUrl) || CA_SENATORS_OFFICIAL_URL;
+  const name = (senator && senator.name) || 'Senator';
+  return [
+    { key: 'profile', label: `${name} on sencanada.ca`, url: profile, note: 'biography, committee memberships, contact details' },
+    { key: 'votes', label: `Senate recorded votes, ${CA_SENATE_SESSION.replace('-', 'th Parliament, session ')}`, url: `https://sencanada.ca/en/in-the-chamber/votes/${CA_SENATE_SESSION}` },
+    { key: 'attendance', label: 'Senate attendance registers', url: 'https://sencanada.ca/en/attendance/' },
+    { key: 'committees', label: 'Senate committees', url: 'https://sencanada.ca/en/committees/' },
+    { key: 'expenses', label: 'Senators’ expenses (proactive disclosure)', url: 'https://sencanada.ca/en/proactive/', note: 'quarterly reports' },
+    { key: 'ethics', label: 'Senate Ethics Officer public registry', url: 'https://seo-cse.sencanada.ca/en/public-registry/', note: 'declarations under the Ethics and Conflict of Interest Code for Senators' },
+  ];
+}

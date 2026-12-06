@@ -1,0 +1,115 @@
+# Weekly refresh of House of Commons member records from ourcommons.ca open data: recorded divisions and each sitting MP's
+# ballots (member_votes), committee memberships and parliamentary positions (member_committees), and quarterly
+# expenditures (member_expenses). Script: engine/canada-house-records-update.cjs.
+#
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_HOUSE_RECORDS_AUTO_UPDATE_ENABLED is 'true'.
+# - Manual runs default to "check": nothing is written.
+# - "write" refreshes documents this script manages, only when the published content changed, and creates the documents of
+#   MPs who joined the House after the first import. The first import itself is the approval-gated local step (a reviewed
+#   plan file and its approved SHA-256); it never runs here.
+# - A group that fails (votes, committees or expenses) leaves its documents unchanged and fails the run.
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment, written to a private temp file for the run and deleted at the end; never printed.
+
+name: Update House of Commons member records (Canada)
+
+on:
+  schedule:
+    # Tuesdays 09:40 UTC (after Monday sittings are published). About 1,010 Firestore reads per run; unchanged documents are
+    # not rewritten.
+    - cron: '40 9 * * 2'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = fetch, validate and compare only (nothing is written); write = refresh managed documents that changed'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canada-house-records-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh the House of Commons member records
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_HOUSE_RECORDS_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/house-records-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/house-records-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the House of Commons records refresh (validation and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see above), so it is intentionally unquoted.
+        run: node engine/canada-house-records-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/house-records-summary.md" ]; then
+            cat "$REPORT_DIR/house-records-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: house-records-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/house-records-run/*.json
+            ${{ runner.temp }}/house-records-run/*.md
+            ${{ runner.temp }}/house-records-run/backup
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
