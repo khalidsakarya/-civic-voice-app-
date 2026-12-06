@@ -1,0 +1,111 @@
+# Monthly Statistics Canada refresh of ONE document: social_stats/CA_unemploymentRate (national unemployment rate).
+# Setup, safeguards and how to enable it: docs/federal-unemployment-update.md
+#
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable
+#   FEDERAL_UNEMPLOYMENT_AUTO_UPDATE_ENABLED is set to 'true'.
+# - Manual runs (Actions -> "Update national unemployment rate" -> Run workflow) default to "check": nothing is written.
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the "unemployment-updates"
+#   environment. They are written to a private temp file for the run and deleted at the end; they are never printed.
+# - The report and the pre-write backup are uploaded as a workflow artifact. Nothing is committed by this workflow.
+
+name: Update national unemployment rate
+
+on:
+  schedule:
+    # Days 5 to 14 of every month, 15:30 UTC: after Statistics Canada's 08:30 ET Labour Force Survey release, whichever
+    # day in that window it falls on. Each run compares first and skips unchanged data, so only the first run after the
+    # release writes; the other days cost about two Firestore reads each.
+    - cron: '30 15 5-14 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = validate and compare only (nothing is written); write = write newer or revised data'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: federal-unemployment-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh social_stats/CA_unemploymentRate
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.FEDERAL_UNEMPLOYMENT_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/federal-unemployment-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/federal-unemployment-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          # A scheduled run (only when enabled) writes. A manual run writes only when "write" is chosen.
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the national unemployment update (validation and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see the step above), so it is intentionally unquoted.
+        run: node engine/canada-federal-unemployment-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/federal-unemployment-summary.md" ]; then
+            cat "$REPORT_DIR/federal-unemployment-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: federal-unemployment-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/federal-unemployment-run
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
