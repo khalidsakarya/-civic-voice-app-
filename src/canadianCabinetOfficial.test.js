@@ -1,5 +1,5 @@
 /**
- * Activated display (CA_CABINET_ACTIVATION = 'official', simulated here; the shipped value stays 'pending'): the Prime
+ * Activated display (CA_CABINET_ACTIVATION = 'official', the shipped value; also mocked so the test is explicit): the Prime
  * Minister screen lists only official current ministry records, Cabinet and Secretaries of State apart and in order of
  * precedence, with the official titles, House of Commons profile links and the source line; no departments, no "Live"
  * badge, no voting on ministers, and no Canadian read of `department_heads`. Firestore is mocked (no network).
