@@ -85,6 +85,7 @@ import { HelmetProvider, Helmet } from 'react-helmet-async';
 import './App.css';
 import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
 import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, loadCachedCanadianBills, saveCachedCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
+import { loadCaBillVotes, saveCaBillVotes, nextCaBillVote } from './utils/canadianBillVotes';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
 import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
 import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './utils/mpVoteDisplay';
@@ -1946,7 +1947,9 @@ function App() {
   const [expandedAuBills, setExpandedAuBills] = useState({});
   const [expandedCaBills, setExpandedCaBills] = useState({});
   const [expandedUsBills, setExpandedUsBills] = useState({});
-  const [caBillVotes, setCaBillVotes] = useState({});
+  // The visitor's own vote per Canadian bill (kept across reloads); the ref is read synchronously by voteBill.
+  const [caBillVotes, setCaBillVotes] = useState(() => loadCaBillVotes(typeof window !== 'undefined' ? window.localStorage : null));
+  const caBillVotesRef = useRef(caBillVotes);
   const [selectedAuState, setSelectedAuState] = useState(null);
   const [showAuEconomicModal, setShowAuEconomicModal] = useState(false);
   const [showAuTaxExemptModal, setShowAuTaxExemptModal] = useState(false);
@@ -5503,21 +5506,29 @@ function App() {
     }));
   };
 
+  // `vote` is 'support' | 'concerned' | 'oppose' (clicking the current choice again retracts it) or 'remove'.
+  // The previous choice comes from this browser's stored vote, so a switch sends -1/+1 and a retraction -1, and a repeated
+  // click can never add a second +1. Vote identifiers (ca-bill:<id>) and submitVote are unchanged.
   const voteBill = (billId, vote) => {
     // No civic votes on unverified or seeded Canadian bills (the records stay in Firestore, but cannot be voted on).
     if (!canVoteOnCanadianBill(billId, bills)) return;
+    const { prev, next, changed } = nextCaBillVote(caBillVotesRef.current[billId], vote);
+    if (!changed) return;
+    const stored = { ...caBillVotesRef.current };
+    if (next) stored[billId] = next; else delete stored[billId];
+    caBillVotesRef.current = stored;
+    saveCaBillVotes(window.localStorage, stored);
+    setCaBillVotes(stored);
     logEvent('vote_bill', { country: 'CA', itemId: String(billId) });
-    submitVote(toVoteId('ca-bill', billId), 'CA', null, vote);
-    setBills(prev => prev.map(b => {
+    submitVote(toVoteId('ca-bill', billId), 'CA', prev, next);
+    setBills(list => list.map(b => {
       if (b.id !== billId) return b;
-      const current = b.userVote;
       let { supportVotes = 0, opposeVotes = 0 } = b;
-      if (current === 'support') supportVotes -= 1;
-      if (current === 'oppose') opposeVotes -= 1;
-      const nv = vote === current ? null : vote;
-      if (nv === 'support') supportVotes += 1;
-      if (nv === 'oppose') opposeVotes += 1;
-      return { ...b, supportVotes, opposeVotes, userVote: nv };
+      if (prev === 'support') supportVotes = Math.max(0, supportVotes - 1);
+      if (prev === 'oppose') opposeVotes = Math.max(0, opposeVotes - 1);
+      if (next === 'support') supportVotes += 1;
+      if (next === 'oppose') opposeVotes += 1;
+      return { ...b, supportVotes, opposeVotes, userVote: next };
     }));
   };
 
@@ -30001,37 +30012,37 @@ function App() {
 
                       <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
                         <button
-                          onClick={() => requireRegion(() => voteBill(bill.id, bill.userVote === 'support' ? 'remove' : 'support'))}
+                          onClick={() => requireRegion(() => voteBill(bill.id, 'support'))}
                           className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors text-sm ${
-                            bill.userVote === 'support'
+                            caBillVotes[bill.id] === 'support'
                               ? 'bg-green-600 text-white'
                               : 'bg-green-50 text-green-700 hover:bg-green-100'
                           }`}
                         >
                           <ThumbsUp className="w-4 h-4" />
-                          <span>{bill.userVote === 'support' ? 'Supporting' : 'Support'}</span>
+                          <span>{caBillVotes[bill.id] === 'support' ? 'Supporting' : 'Support'}</span>
                         </button>
                         <button
-                          onClick={() => requireRegion(() => voteBill(bill.id, bill.userVote === 'concerned' ? 'remove' : 'concerned'))}
+                          onClick={() => requireRegion(() => voteBill(bill.id, 'concerned'))}
                           className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors text-sm ${
-                            bill.userVote === 'concerned'
+                            caBillVotes[bill.id] === 'concerned'
                               ? 'bg-orange-600 text-white'
                               : 'bg-orange-50 text-orange-700 hover:bg-orange-100'
                           }`}
                         >
                           <AlertCircle className="w-4 h-4" />
-                          <span>{bill.userVote === 'concerned' ? 'Concerned' : 'Concerned'}</span>
+                          <span>{caBillVotes[bill.id] === 'concerned' ? 'Concerned' : 'Concerned'}</span>
                         </button>
                         <button
-                          onClick={() => requireRegion(() => voteBill(bill.id, bill.userVote === 'oppose' ? 'remove' : 'oppose'))}
+                          onClick={() => requireRegion(() => voteBill(bill.id, 'oppose'))}
                           className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors text-sm ${
-                            bill.userVote === 'oppose'
+                            caBillVotes[bill.id] === 'oppose'
                               ? 'bg-red-600 text-white'
                               : 'bg-red-50 text-red-700 hover:bg-red-100'
                           }`}
                         >
                           <ThumbsDown className="w-4 h-4" />
-                          <span>{bill.userVote === 'oppose' ? 'Opposing' : 'Oppose'}</span>
+                          <span>{caBillVotes[bill.id] === 'oppose' ? 'Opposing' : 'Oppose'}</span>
                         </button>
                       </div>
                     </div>
@@ -30182,37 +30193,37 @@ function App() {
               <div className="flex flex-col sm:flex-row gap-3 items-center">
                 {locInfoBtn()}
                 <button
-                  onClick={() => requireRegion(() => voteBill(selectedBill.id, selectedBill.userVote === 'support' ? 'remove' : 'support'))}
+                  onClick={() => requireRegion(() => voteBill(selectedBill.id, 'support'))}
                   className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
-                    selectedBill.userVote === 'support'
+                    caBillVotes[selectedBill.id] === 'support'
                       ? 'bg-green-600 text-white'
                       : 'bg-green-50 text-green-700 hover:bg-green-100'
                   }`}
                 >
                   <ThumbsUp className="w-5 h-5" />
-                  <span className="text-sm sm:text-base">{selectedBill.userVote === 'support' ? 'Supporting' : 'Support This Bill'}</span>
+                  <span className="text-sm sm:text-base">{caBillVotes[selectedBill.id] === 'support' ? 'Supporting' : 'Support This Bill'}</span>
                 </button>
                 <button
-                  onClick={() => requireRegion(() => voteBill(selectedBill.id, selectedBill.userVote === 'concerned' ? 'remove' : 'concerned'))}
+                  onClick={() => requireRegion(() => voteBill(selectedBill.id, 'concerned'))}
                   className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
-                    selectedBill.userVote === 'concerned'
+                    caBillVotes[selectedBill.id] === 'concerned'
                       ? 'bg-orange-600 text-white'
                       : 'bg-orange-50 text-orange-700 hover:bg-orange-100'
                   }`}
                 >
                   <AlertCircle className="w-5 h-5" />
-                  <span className="text-sm sm:text-base">{selectedBill.userVote === 'concerned' ? 'Concerned' : 'Concerned'}</span>
+                  <span className="text-sm sm:text-base">{caBillVotes[selectedBill.id] === 'concerned' ? 'Concerned' : 'Concerned'}</span>
                 </button>
                 <button
-                  onClick={() => requireRegion(() => voteBill(selectedBill.id, selectedBill.userVote === 'oppose' ? 'remove' : 'oppose'))}
+                  onClick={() => requireRegion(() => voteBill(selectedBill.id, 'oppose'))}
                   className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
-                    selectedBill.userVote === 'oppose'
+                    caBillVotes[selectedBill.id] === 'oppose'
                       ? 'bg-red-600 text-white'
                       : 'bg-red-50 text-red-700 hover:bg-red-100'
                   }`}
                 >
                   <ThumbsDown className="w-5 h-5" />
-                  <span className="text-sm sm:text-base">{selectedBill.userVote === 'oppose' ? 'Opposing' : 'Oppose This Bill'}</span>
+                  <span className="text-sm sm:text-base">{caBillVotes[selectedBill.id] === 'oppose' ? 'Opposing' : 'Oppose This Bill'}</span>
                 </button>
               </div>
             </div>
@@ -31570,19 +31581,19 @@ function App() {
                         {/* Vote buttons */}
                         <div className="px-6 pb-6 pt-4 flex gap-3">
                           <button
-                            onClick={(e) => { e.stopPropagation(); requireRegion(() => { setCaBillVotes(prev => ({ ...prev, [bill.id]: prev[bill.id] === 'support' ? null : 'support' })); voteBill(bill.id, 'support'); }); }}
+                            onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'support')); }}
                             className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'support' ? 'bg-green-600 text-white border-green-600' : 'bg-white text-green-700 border-green-300 hover:border-green-500 hover:bg-green-50'}`}
                           >
                             <ThumbsUp className="w-4 h-4" /> Support {bill.supportVotes > 0 && <span className="text-xs opacity-75">({bill.supportVotes})</span>}
                           </button>
                           <button
-                            onClick={(e) => { e.stopPropagation(); requireRegion(() => { setCaBillVotes(prev => ({ ...prev, [bill.id]: prev[bill.id] === 'concerned' ? null : 'concerned' })); voteBill(bill.id, 'concerned'); }); }}
+                            onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'concerned')); }}
                             className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'concerned' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-orange-700 border-orange-300 hover:border-orange-500 hover:bg-orange-50'}`}
                           >
                             <AlertCircle className="w-4 h-4" /> Concerned
                           </button>
                           <button
-                            onClick={(e) => { e.stopPropagation(); requireRegion(() => { setCaBillVotes(prev => ({ ...prev, [bill.id]: prev[bill.id] === 'oppose' ? null : 'oppose' })); voteBill(bill.id, 'oppose'); }); }}
+                            onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'oppose')); }}
                             className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'oppose' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-600 border-red-300 hover:border-red-500 hover:bg-red-50'}`}
                           >
                             <ThumbsDown className="w-4 h-4" /> Oppose {bill.opposeVotes > 0 && <span className="text-xs opacity-75">({bill.opposeVotes})</span>}
