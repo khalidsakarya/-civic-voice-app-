@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.5 |
+| **Version** | 0.6 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -172,6 +172,33 @@ to display factual data.
 | **Manual Review Flag Needed?** | Yes for any change to the list structure, columns or group labels (the run is refused, never guessed) |
 | **Notes** | **2026-12-05:** Added. Replaces the former hard-coded roster (removed; CV-LAUNCH-DEC-001). Presentation requirements: (1) every senator links to the official senator page; (2) only the factual roster fields are shown, with no photographs, biographies or contact details, until the reuse clarification is answered; (3) legacy senator panel records (`CA-SEN-<name>` votes, attendance, bios, committees, expenses) stay quarantined (`senateLegacyRecords`). Import record: CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA (plan SHA-256 6d6ca036f92b1117b02e48177758672c0656dbb31a7aba6fa87626a857831b01). |
 
+| Field | SRC-FED-010 | SRC-FED-011 |
+|---|---|---|
+| **Source ID** | SRC-FED-010 | SRC-FED-011 |
+| **Jurisdiction** | Federal | Federal |
+| **Level** | Federal | Federal |
+| **Data Category** | Executive: federal ministry (identity, House title, start date) | Executive: Cabinet membership, full titles and order; Secretaries of State |
+| **Source Name** | House of Commons: Current Ministry | Office of the Prime Minister: Cabinet; Secretaries of State |
+| **Source Owner** | House of Commons of Canada | Office of the Prime Minister |
+| **Source URL** | XML: https://www.ourcommons.ca/members/en/ministries/xml · Member page (linked in the app): https://www.ourcommons.ca/members/en/{PersonId} | https://www.pm.gc.ca/en/cabinet · https://www.pm.gc.ca/en/secretaries-state |
+| **Licence / Terms** | Parliament of Canada website terms (https://www.parl.ca/ImportantNotices-e.html) and the House of Commons Important Notices (https://www.ourcommons.ca/en/important-notices). OGL-Canada does not apply. | pm.gc.ca Important Notices: non-commercial reproduction allowed with due diligence on accuracy, attribution to the Office of the Prime Minister, and no claim of an official version or of affiliation. Commercial reproduction needs written permission from the Privy Council Office. Photographs and government symbols may not be reproduced. |
+| **Licence Status** | **Public Registry** (as SRC-FED-008). The fields are factual; **a written reuse clarification is pending** (`docs/mp-roster-licence-request.md`). | **Permitted, non-commercial**, under the conditions above. |
+| **Reporting Period** | Current ministry as of the fetch | Current ministry as of the fetch |
+| **Update Frequency** | On any appointment, resignation or shuffle | On any appointment, resignation or shuffle |
+| **App Update Frequency** | Manual read-only review; writes only on Founder approval of an exact plan hash | Same run as SRC-FED-010 |
+| **Fetch Method** | XML; deterministic parsing, no AI (`engine/lib/ministry-roster.cjs`, `engine/canada-ministry-ingest.cjs`); guarded writer `engine/canada-ministry-write.cjs` (create or merge into official ministry records only; departures marked `status: 'former'`, never deleted) | HTML cards (exact structure; one name and one role per card; photo markup ignored); same scripts. The House feed and both pages must list exactly the same people, or the run is refused. |
+| **Machine Readable?** | Yes (XML) | Partial (structured HTML) |
+| **Personal Information Risk** | Low: public office holders named in their official capacity; no photographs, biographies or contact details stored | Same |
+| **Public Figure / Official Data?** | Yes: Prime Minister, ministers, Secretaries of State | Yes |
+| **Transformation Performed** | Field selection; name split as published | Titles and listed names stored verbatim; order of precedence from the page order. No summaries, scores or ratings. |
+| **Display Location in App** | Prime Minister screen → Cabinet Members. **Not yet activated:** "Cabinet roster pending official data" until the `ministers` read rule is deployed and `CA_CABINET_ACTIVATION` is set to `'official'` (separate approvals). | Same |
+| **Firestore Collection** | `ministers` (ids `ca-min-{PersonId}`, `officialSource: 'ourcommons-ministry'`; no vote ids) | Same documents (`title`, `pmListedName`, `precedence`, `inCabinet`, `pmSourceUrl`) |
+| **Last Fetched Date** | 2026-12-05 23:14:18 UTC (written to Firestore 23:16:00 to 23:16:03 UTC) | Same |
+| **Last Verified Date** | 2026-12-06 (read-back: 38/38 exact, 912 fields, 0 differences; re-run: 0 creates, 0 updates, 38 unchanged) | Same |
+| **Verification Status** | **Verified** for the import of 2026-12-05 (CV-REC-001-2026-12-05-MINISTRY-IMPORT-CA) | Same |
+| **Manual Review Flag Needed?** | Yes when the sources disagree about a person (rejected) or a Cabinet title does not contain the House title (warning; both stored) | Same |
+| **Notes** | **2026-12-06:** Added. Replaces the obsolete Canadian `department_heads` records on the Prime Minister screen. Those records are kept unchanged and are no longer read. Import record: CV-REC-001-2026-12-05-MINISTRY-IMPORT-CA (plan SHA-256 b674c0ddf2452ef23c896df3b7fffb7738b1508acd56af764c4faa8337e2fde2). | **2026-12-06:** Added. Displayed titles come from this source; the House title is kept as `titleHoc` for comparison. |
+
 ---
 
 ### Ontario Sources
@@ -239,6 +266,9 @@ fetched date for each cycle.
 **Senate of Canada senators list (SRC-FED-009):** *(Licence: Public Registry, Parliament of Canada website terms; reuse clarification pending)*
 > "Source: Senate of Canada, senators (sencanada.ca), retrieved [date]. Not an official version; see each senator's official Senate page."
 
+**Federal ministry (SRC-FED-010, SRC-FED-011):** *(Licence: Public Registry, Parliament of Canada website terms, reuse clarification pending; pm.gc.ca non-commercial reproduction)*
+> "Source: House of Commons of Canada, Current Ministry (ourcommons.ca); titles: Office of the Prime Minister, Cabinet and Secretaries of State (pm.gc.ca), retrieved [date]. Not an official version."
+
 **Conflict of Interest and Ethics Commissioner:** *(Licence: Public Registry — Parliament website terms)*
 > "Source: Office of the Conflict of Interest and Ethics Commissioner of Canada (ciec-ccie.parl.gc.ca). [Report name and date]. [Direct link to official report.]"
 
@@ -304,3 +334,4 @@ fetched date for each cycle.
 | 0.3 | 2026-08-02 | Founder / Data Lead | Step 24 Source Approval Batch 2 — Public Registries and High-Risk Sources: Licence Status updated for all six remaining sources. SRC-FED-002 (CRA Charities) → Approved (OGL-Canada 2.0, open.canada.ca path). SRC-FED-005 (Lobbying Registry) → Approved (OGL-Canada 2.0). SRC-FED-006 (Elections Canada) → Approved (OGL-Canada 2.0). SRC-FED-007 (Federal Ethics Commissioner) → Public Registry (Parliament website terms; Manual Review Only). SRC-ONT-003 (Sunshine List) → Approved (OGL-Ontario). SRC-ONT-004 (Ontario Integrity Commissioner) → Public Registry (Ontario Legislature terms; Manual Review Only). Attribution statements confirmed for all six sources. Licence/Terms cells updated to reflect confirmed terms. High-risk controls documented in Notes for each source. CV-REG-002 update flagged for SRC-FED-005, 006, 007 and SRC-ONT-003, 004. |
 | 0.4 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-008 LEGISinfo (official URLs, Parliament of Canada website terms and reproduction permissions, attribution, "not an official version" presentation requirement, Firestore collection, verification of the 2026-12-01 import: CV-REC-001-2026-12-01-LEGISINFO-IMPORT-CA). Reuse clarification pending. |
 | 0.5 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-009 Senate of Canada senators list (official URLs, Parliament of Canada website terms and the Senate's Permission to Reproduce, attribution, Firestore collection, update approach, verification of the 2026-12-05 import: CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA). Display not yet activated. Reuse clarification pending. |
+| 0.6 | 2026-12-06 | Founder / Data Lead | Added SRC-FED-010 House of Commons Current Ministry and SRC-FED-011 Office of the Prime Minister Cabinet and Secretaries of State pages (official URLs, terms, attribution, Firestore collection, update approach, verification of the 2026-12-05 import: CV-REC-001-2026-12-05-MINISTRY-IMPORT-CA). Rule not deployed; display not yet activated. House reuse clarification pending. |
