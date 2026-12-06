@@ -7,6 +7,7 @@
 'use strict';
 
 const assert = require('assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -307,14 +308,22 @@ test('writer source: no delete, only the ministers collection, project guard bef
   assert.ok(src.indexOf('verifyFirestoreProject()') < src.lastIndexOf('applyPlan({ db'));
 });
 
-// ── proposed security rule (not deployed) ─────────────────────────────────────────────────────────────
-test('rules: the proposal is the deployed firestore.rules plus only the read-only ministers block; nothing deployed changes', () => {
+// ── ministers security rule: 1.2 promotion of the reviewed proposal ───────────────────────────────────────
+test('rules: firestore.rules 1.2 is the reviewed proposal, which is the frozen 1.1 baseline plus only the read-only ministers block', () => {
   const lf = (s) => s.replace(/\r\n/g, '\n');
   const root = path.join(__dirname, '..');
-  const deployed = lf(fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8'));
-  const proposed = lf(fs.readFileSync(path.join(root, 'docs', 'firestore-rules-proposal', 'ministers', 'firestore.rules.ministers-proposed'), 'utf8'));
-  assert.ok(!/match \/ministers\//.test(deployed), 'firestore.rules must not contain the ministers rule until deployment is approved');
+  const dir = path.join(root, 'docs', 'firestore-rules-proposal', 'ministers');
+  // The frozen 1.1 copy is the ruleset verified live on 2026-12-06 (ruleset 4f05b8f5-c2bc-4541-9b66-7bbc72864f30): the rollback file.
+  const deployed = lf(fs.readFileSync(path.join(dir, 'firestore.rules.baseline-1.1-deployed'), 'utf8'));
+  assert.strictEqual(crypto.createHash('sha256').update(deployed).digest('hex'), 'dd149b36ba206d4bc7644e2196415325055d4f1f4ef840a03cc8b0651d278072');
+  const proposed = lf(fs.readFileSync(path.join(dir, 'firestore.rules.ministers-proposed'), 'utf8'));
+  const promoted = lf(fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8'));
+  assert.ok(!/match \/ministers\//.test(deployed), 'the 1.1 baseline has no ministers rule');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'), 'utf8')).firestore.rules, 'firestore.rules');
+  const versionLine = (s) => s.split('\n').filter((l) => /^\/\/ Version:/.test(l));
+  const withoutVersion = (s) => s.split('\n').filter((l) => !/^\/\/ Version:/.test(l)).join('\n');
+  assert.strictEqual(withoutVersion(promoted), withoutVersion(proposed), 'firestore.rules must equal the reviewed proposal except the version line');
+  assert.deepStrictEqual(versionLine(promoted), ['// Version: 1.2 (promoted 2026-12-06 from the reviewed ministers proposal; 1.1 plus a read-only ministers rule; see docs/firestore-rules-proposal/ministers/README.md)']);
   const block = proposed.match(/ {4}\/\/ PROPOSED \(ministers\)[\s\S]*?match \/ministers\/\{docId\} \{\n([\s\S]*?)\n {4}\}\n/);
   assert.ok(block, 'ministers block missing');
   assert.deepStrictEqual(block[1].split('\n').map((l) => l.trim()), [
