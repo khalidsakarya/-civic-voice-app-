@@ -91,7 +91,7 @@ import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './uti
 import { CA_QUARANTINE, CA_OFFICIAL_SPENDING_LINKS, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
 import { CA_CABINET_ACTIVATION, CA_MINISTRY_COLLECTION, CA_MINISTRY_FILTERS, CA_MINISTRY_LIMIT, CA_CABINET_OFFICIAL_URL, CA_SECRETARIES_OFFICIAL_URL, CA_MINISTRY_HOC_URL, prepareMinistry, caPmHeaderFields } from './utils/canadianCabinet';
-import { CA_PM_NAME, CA_PM_LOBBY_KEY, CA_PMO_INSTITUTION, CA_PM_HOC_PROFILE_URL, CA_PM_HOC_EXPENDITURES_URL, CA_PM_NEWS_URL, CA_ETHICS_REGISTRY_URL, CA_GEDS_DATASET_URL, CA_LOBBY_DATASET_URL, decodeHtmlEntities, dateOnly, isVerifiedPmoStaff, pmNewsFromProfile, preparePmLobbying, prepareEthicsDisclosures } from './utils/canadianPmProfile';
+import { CA_PM_NAME, CA_PM_HOC_PROFILE_URL, CA_PM_HOC_EXPENDITURES_URL, CA_PM_NEWS_URL, CA_ETHICS_REGISTRY_URL, CA_GEDS_DATASET_URL, decodeHtmlEntities, dateOnly, isVerifiedPmoStaff, pmNewsFromProfile, prepareEthicsDisclosures } from './utils/canadianPmProfile';
 import { CA_SENATE_ACTIVATION, CA_SENATE_FILTERS, CA_SENATE_LIMIT, CA_SENATE_SEATS, CA_SENATE_CACHE_KEY, CA_SENATE_CACHE_TTL_MS, CA_SENATORS_OFFICIAL_URL, prepareOfficialSenators, senatorVoteId, senateSeatSummary, senateGroups, senateLabel } from './utils/canadianSenators';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
@@ -2987,8 +2987,6 @@ function App() {
   const [usCabinetRosterLoading, setUsCabinetRosterLoading] = useState(false);
   const [carneyCabinetData, setCarneyCabinetData] = useState(null);
   const [carneyCabinetLoading, setCarneyCabinetLoading] = useState(false);
-  const [carneyAdvisorsData, setCarneyAdvisorsData] = useState(null);
-  const [carneyAdvisorsLoading, setCarneyAdvisorsLoading] = useState(false);
   const [leaderProfileData, setLeaderProfileData] = useState({});
   const [leaderProfileLoading, setLeaderProfileLoading] = useState({});
   const [memberBioData, setMemberBioData] = useState({});
@@ -3649,23 +3647,9 @@ function App() {
   // Fetch lobbying records for CA/US/UK/AU leader profiles + CA MP detail + CA Senator detail
   useEffect(() => {
     const leaderNames = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
-    // Prime Minister: only communication reports that name the Prime Minister's Office (equality filters; no name matching).
-    if (view === 'canada-pm-detail') {
-      if (memberLobbyingData[CA_PM_LOBBY_KEY] !== undefined || memberLobbyingLoading[CA_PM_LOBBY_KEY]) return;
-      setMemberLobbyingLoading(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: true }));
-      (async () => {
-        try {
-          const snap = await getDocs(query(collection(db, 'member_lobbying'), where('member_name', '==', CA_PM_NAME), where('dpoh_institution', '==', CA_PMO_INSTITUTION)));
-          setMemberLobbyingData(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: snap.docs.map(d => d.data()) }));
-        } catch (err) {
-          console.warn('[LiveData] PM lobbying fetch failed:', err.message);
-          setMemberLobbyingData(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: [] }));
-        } finally {
-          setMemberLobbyingLoading(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: false }));
-        }
-      })();
-      return;
-    }
+    // Prime Minister: no lobbying section. The Lobbying Commissioner's registry downloads cannot be retrieved automatically,
+    // so the stored reports (to 2026-05-01) would go stale; they stay in member_lobbying, unread.
+    if (view === 'canada-pm-detail') return;
     const name = leaderNames[view] ?? (view === 'member-detail' ? selectedMember?.name : null) ?? (showSenatorPanel ? selectedSenator?.name : null);
     if (!name) return;
     if (CA_QUARANTINE.lobbying && isCaDisclosureRead({ view, member: selectedMember, countryType: selectedCountry?.type, senatorPanel: showSenatorPanel && !leaderNames[view] && view !== 'member-detail' })) return; // Canadian v1 quarantine
@@ -3945,12 +3929,9 @@ function App() {
     const leaderViews = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
     const name = leaderViews[view];
     if (!name || leaderActivityData[name] !== undefined || leaderActivityLoading[name]) return;
-    // Prime Minister: the refreshed pm.gc.ca news document arrives with the profile documents (no extra read). The full
-    // member_recent_activity query (about 1,400 documents) is only the fallback while that document does not exist.
-    if (name === CA_PM_NAME) {
-      if (leaderProfileData[name] === undefined) return; // wait for the profile documents
-      if (pmNewsFromProfile(leaderProfileData[name]?.recent_activity)) return;
-    }
+    // Prime Minister: only the refreshed pm.gc.ca news document, which arrives with the profile documents (no extra read).
+    // The older member_recent_activity records stopped in June 2026; they stay in Firestore, unread.
+    if (name === CA_PM_NAME) return;
     setLeaderActivityLoading(prev => ({ ...prev, [name]: true }));
     (async () => {
       try {
@@ -4039,24 +4020,6 @@ function App() {
         setUsPresidentBills([]);
       } finally {
         setUsPresidentBillsLoading(false);
-      }
-    })();
-  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Fetch Carney senior advisors from senior_advisors collection
-  useEffect(() => {
-    if (view !== 'canada-pm-detail' || carneyAdvisorsData !== null || carneyAdvisorsLoading) return;
-    setCarneyAdvisorsLoading(true);
-    (async () => {
-      try {
-        const snap = await getDocs(query(collection(db, 'senior_advisors'), where('member_name', '==', 'Mark Carney')));
-        const docs = snap.docs.map(d => d.data());
-        setCarneyAdvisorsData(docs);
-      } catch (err) {
-        console.warn('[CarneyAdvisors] fetch failed:', err.message);
-        setCarneyAdvisorsData([]);
-      } finally {
-        setCarneyAdvisorsLoading(false);
       }
     })();
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -16611,8 +16574,6 @@ function App() {
       riding:    verified.riding,
     };
     const cpdLoading = !!leaderProfileLoading['Mark Carney'];
-    const pmLobby = preparePmLobbying(memberLobbyingData[CA_PM_LOBBY_KEY]);
-    const pmLobbyLoading = !!memberLobbyingLoading[CA_PM_LOBBY_KEY];
     const pmEthics = prepareEthicsDisclosures(cpd.ethics_disclosures);
     const pmNews = pmNewsFromProfile(cpd.recent_activity);
     const spinner = <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>;
@@ -16796,69 +16757,6 @@ function App() {
                   </div>
                 );
               })()}
-
-              {/* Lobbying: registered communication reports naming the Prime Minister's Office (official open data) */}
-              <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-lobbying">
-                <div onClick={() => toggleCarneySection('lobbying')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-xl font-bold text-gray-800">🤝 Lobbying Communications</h3>
-                    {pmLobbyLoading && spinner}
-                    {pmLobby.total > 0 && !pmLobbyLoading && <span className="text-sm text-gray-500 font-normal">{pmLobby.total} report{pmLobby.total !== 1 ? 's' : ''}</span>}
-                    {coverageBadge('partial', 'Registered oral and arranged communications only', 'Communications that need no report are not included')}
-                  </div>
-                  <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.lobbying ? 'rotate-0' : '-rotate-90'}`} />
-                </div>
-                {expandedCarneySections.lobbying && (
-                  <div className="px-6 pb-6 space-y-4">
-                    <p className="text-xs text-gray-600 bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 leading-relaxed">
-                      Monthly communication reports filed by registered lobbyists under the Lobbying Act that list the Prime Minister as the designated public office holder. A report records that an oral and arranged communication took place on a registered subject. It does not establish a personal relationship, an agreement, a conflict of interest or any wrongdoing.
-                    </p>
-                    {pmLobby.total > 0 ? (
-                      <>
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="bg-red-50 p-4 rounded-lg border border-red-100 text-center">
-                            <p className="text-3xl font-bold text-red-700">{pmLobby.total}</p>
-                            <p className="text-xs text-gray-500 mt-1">Communication reports</p>
-                          </div>
-                          <div className="bg-orange-50 p-4 rounded-lg border border-orange-100 text-center">
-                            <p className="text-3xl font-bold text-orange-700">{pmLobby.organizations.length}</p>
-                            <p className="text-xs text-gray-500 mt-1">Client organizations</p>
-                          </div>
-                        </div>
-                        <p className="text-xs text-gray-500">Reports dated {pmLobby.firstDate} to {pmLobby.lastDate}. Later reports are not included yet: the registry's download site does not allow automated retrieval.</p>
-                        <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Organizations with the most reports</h4>
-                        <div className="space-y-2">
-                          {pmLobby.organizations.slice(0, 10).map((org) => (
-                            <div key={org.name} className="border border-gray-200 rounded-lg p-3 bg-gray-50 flex items-start justify-between gap-2">
-                              <div>
-                                <p className="font-semibold text-gray-800 text-sm leading-snug">{org.name}</p>
-                                <p className="text-xs text-gray-400 mt-0.5">Latest report: {org.lastDate}</p>
-                              </div>
-                              <span className="text-xs font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded-full whitespace-nowrap">{org.reports} report{org.reports !== 1 ? 's' : ''}</span>
-                            </div>
-                          ))}
-                        </div>
-                        <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Latest reports</h4>
-                        <div className="space-y-2">
-                          {pmLobby.reports.slice(0, 10).map((r) => (
-                            <div key={r.reportId} className="border border-gray-200 rounded-lg p-3">
-                              <p className="text-sm font-semibold text-gray-800">{r.organization}</p>
-                              <p className="text-xs text-gray-500 mt-0.5">{[r.date, r.lobbyistType, `Communication report no. ${r.reportId}`].filter(Boolean).join(' · ')}</p>
-                            </div>
-                          ))}
-                        </div>
-                        <p className="text-xs text-gray-400 leading-relaxed">
-                          Source: Office of the Commissioner of Lobbying of Canada, <a href={CA_LOBBY_DATASET_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Monthly Communication Reports</a> (open data). Organization names are shown as recorded; a few contain characters that were lost in an earlier import.
-                        </p>
-                      </>
-                    ) : (
-                      <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">
-                        {pmLobbyLoading ? 'Loading…' : <>No communication reports are available here right now. <a href={CA_LOBBY_DATASET_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline not-italic">Official dataset ↗</a></>}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
 
               {/* Ethics disclosures: public declarations in the Ethics Commissioner's registry (refreshed document) */}
               <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-ethics">
@@ -17076,11 +16974,10 @@ function App() {
                 );
               })()}
 
-              {/* Recent Activity: refreshed pm.gc.ca news document, or the stored activity records until it exists */}
+              {/* Recent Activity: refreshed pm.gc.ca news document only */}
               {(() => {
-                const legacy = leaderActivityData['Mark Carney'];
-                const acts = pmNews || legacy;
-                const isLoading = !pmNews && (!!leaderActivityLoading['Mark Carney'] || (cpdLoading && legacy === undefined));
+                const acts = pmNews;
+                const isLoading = !pmNews && cpdLoading;
                 const newest = acts?.length ? acts.map(a => a.date).filter(Boolean).sort().pop() : null;
                 const label = (c) => String(c || '').replace(/_/g, ' ');
                 return (
@@ -17105,11 +17002,11 @@ function App() {
                             {item.description && <p className="text-sm text-gray-600 mb-2">{decodeHtmlEntities(item.description)}</p>}
                             {item.source_url && <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">📄 Source</a>}
                           </div>
-                        )) : <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoading ? 'Loading…' : 'No recent activity is available right now.'}</p>}
+                        )) : <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoading ? 'Loading…' : 'Recent announcements are not available here right now.'}</p>}
                         <p className="text-xs text-gray-400">
                           {pmNews
                             ? <>Source: Office of the Prime Minister, <a href={CA_PM_NEWS_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">pm.gc.ca news ↗</a>{dateOnly(cpd.recent_activity?.retrieved_at) ? `, retrieved ${dateOnly(cpd.recent_activity.retrieved_at)}` : ''}.</>
-                            : <>Sources: pm.gc.ca and openparliament.ca records stored on {dateOnly(legacy?.[0]?.last_updated) || 'an earlier date'}. Latest announcements: <a href={CA_PM_NEWS_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">pm.gc.ca news ↗</a></>}
+                            : <>Latest announcements: <a href={CA_PM_NEWS_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">pm.gc.ca news ↗</a></>}
                         </p>
                       </div>
                     )}
