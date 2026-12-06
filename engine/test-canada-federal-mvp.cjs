@@ -418,8 +418,8 @@ test('the Canada hub no longer prefetches or counts contracts', () => {
 });
 
 // ─── unemployment write: ownership guard (stubbed db, no Firestore) ─────────
-// The sibling engine is the ongoing scheduled owner of social_stats/CA_unemploymentRate, so this
-// one-off script must never overwrite an existing document without an approval that is tied to
+// engine/canada-federal-unemployment-update.cjs is the scheduled owner of social_stats/CA_unemploymentRate, so
+// this one-off script must never overwrite an existing document without an approval that is tied to
 // that document's exact current state. These tests drive the real write function with a stub.
 function stubDb({ queryDocs = [], target = null } = {}) {
   const calls = [];

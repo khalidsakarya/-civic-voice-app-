@@ -99,21 +99,25 @@ async function wdsPost(path, body) {
   return statcanWdsPostJson(`${WDS_BASE}/${path}`, body);
 }
 
-/** Fetch + verify + build. Network only; never touches Firestore. */
-async function fetchFederalUnemploymentDoc({ latestN = 24, nowIso } = {}) {
-  const meta = await wdsPost('getCubeMetadata', [{ productId: PRODUCT_ID }]);
+/**
+ * Fetch + verify + build. Network only; never touches Firestore.
+ * `post` (path, body) => JSON can be replaced by tests (offline). `points` is the full fetched series, chronological.
+ */
+async function fetchFederalUnemploymentDoc({ latestN = 24, nowIso, post = wdsPost } = {}) {
+  const meta = await post('getCubeMetadata', [{ productId: PRODUCT_ID }]);
   const obj = meta && meta[0] && meta[0].object;
   if (!obj) throw new Error('StatCan getCubeMetadata returned no object');
   const identity = verifySeriesIdentity(obj);
   if (!identity.ok) throw new Error('StatCan series identity check FAILED: ' + identity.mismatches.join('; '));
 
-  const resp = await wdsPost('getDataFromCubePidCoordAndLatestNPeriods', [{ productId: PRODUCT_ID, coordinate: COORDINATE, latestN }]);
+  const resp = await post('getDataFromCubePidCoordAndLatestNPeriods', [{ productId: PRODUCT_ID, coordinate: COORDINATE, latestN }]);
   const raw = (resp && resp[0] && resp[0].object && resp[0].object.vectorDataPoint) || [];
   const points = raw
     .map((p) => ({ period: periodYmFromRefPer(p.refPer), value: Number(p.value) }))
-    .filter((p) => p.period && Number.isFinite(p.value));
+    .filter((p) => p.period && Number.isFinite(p.value))
+    .sort((a, b) => (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
   const built = buildSocialStatDoc(points, { nowIso, releaseTime: obj.releaseTime });
-  return { ...built, identity, cubeTitle: obj.cubeTitleEn, cubeEndDate: obj.cubeEndDate, pointsFetched: points.length };
+  return { ...built, identity, cubeTitle: obj.cubeTitleEn, cubeEndDate: obj.cubeEndDate, pointsFetched: points.length, points };
 }
 
 module.exports = {

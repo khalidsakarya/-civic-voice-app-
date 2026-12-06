@@ -56,6 +56,9 @@ jobs:
         run: node engine/test-cra-charities-2024.cjs
       - name: Federal MVP
         run: node engine/test-canada-federal-mvp.cjs
+      # National unemployment updater: stubbed Statistics Canada responses and database; no network.
+      - name: National unemployment updater
+        run: node engine/test-federal-unemployment-update.cjs
       - name: Leader-profile content safety
         run: node engine/test-leader-profile-content-safety.cjs
       - name: Subnational write safeguards

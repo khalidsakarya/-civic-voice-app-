@@ -9,9 +9,10 @@
  *   node engine/canada-federal-unemployment-write.cjs            # dry-run (default)
  *   node engine/canada-federal-unemployment-write.cjs --write    # writes ONE document
  *
- * OWNERSHIP: the sibling civic-voice-engine is the ongoing scheduled owner of this document
- * (its monthly targeted job writes the identical document from the same series). This script
- * is the one-off bootstrap / manual check. Therefore it REFUSES to touch a document that
+ * OWNERSHIP: the ongoing scheduled owner of this document is engine/canada-federal-unemployment-update.cjs
+ * (.github/workflows/federal-unemployment-update.yml, disabled by default), which only updates a document
+ * this script has written from the same series. This script is the one-off, approval-gated bootstrap
+ * (including the conversion of the legacy table 14-10-0017-01 document). Therefore it REFUSES to touch a document that
  * already exists unless you pass --approve-overwrite=<fingerprint>, where the fingerprint is
  * printed by the refusal and identifies that exact stored state. It is not a boolean flag and
  * stops matching if the document changes. Duplicate documents under other ids are refused with
