@@ -76,6 +76,10 @@ jobs:
       # and the integrity of the proposed (not deployed) read-only `ministers` rule (fixtures and fakes).
       - name: Federal ministry pipeline
         run: node engine/test-ministry-roster.cjs
+      # Prime Minister profile refresh (GEDS PMO staff, Ethics Commissioner registry, pm.gc.ca news): parsing, validation,
+      # approval-gated first write and managed-only refresh (fixtures and fakes; no network).
+      - name: Prime Minister profile refresh
+        run: node engine/test-canada-pm-profile.cjs
       # Read-only federal freshness check (change report, removal detection, workflow guarantees); fakes only.
       - name: Federal freshness check
         run: node engine/test-federal-freshness.cjs

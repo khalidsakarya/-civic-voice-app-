@@ -1,8 +1,8 @@
 /**
  * Rollback state (CA_CABINET_ACTIVATION = 'pending', simulated here; the shipped value is 'official'): the Prime Minister screen shows a "pending official data" cabinet notice
  * with pm.gc.ca links, makes no read of `ministers` and no Canadian read of the obsolete `department_heads`, shows no "Live"
- * badge for the cabinet, uses the verified name and riding in the header, and hides senior-advisor biographies while keeping
- * names and titles. Firestore is mocked (no network); every query and write is recorded.
+ * badge for the cabinet, uses the verified name and riding in the header, and shows no senior-advisor list without the GEDS
+ * directory source. Firestore is mocked (no network); every query and write is recorded.
  */
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import App from './App';
@@ -62,10 +62,11 @@ test('PM screen: pending cabinet notice, no ministers or Canadian department_hea
   expect(screen.getByRole('heading', { level: 1, name: 'Mark Carney' })).toBeInTheDocument();
   for (const t of [/Mark J\. Carney/, /Bank of England/, /Ottawa, ON/]) expect(screen.queryByText(t)).toBeNull();
 
-  // Senior advisors: names and titles stay, the stored biography is not shown.
-  expect(screen.getByText('Advisor One')).toBeInTheDocument();
-  expect(screen.getByText('Chief of Staff')).toBeInTheDocument();
+  // Senior advisors: a list without the GEDS directory source is not shown (names, titles or biographies); the
+  // section points to the official directory instead.
+  expect(screen.queryByText('Advisor One')).toBeNull();
   expect(screen.queryByText('Generated biography text.')).toBeNull();
+  expect(within(screen.getByTestId('ca-pm-advisors')).getByRole('link', { name: 'GEDS open data ↗' })).toBeInTheDocument();
 
   await new Promise((r) => setTimeout(r, 50));
   expect(mockState.queries.some((q) => q.__col === 'ministers')).toBe(false);

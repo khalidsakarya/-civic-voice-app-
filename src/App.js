@@ -91,6 +91,7 @@ import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './uti
 import { CA_QUARANTINE, CA_OFFICIAL_SPENDING_LINKS, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
 import { CA_CABINET_ACTIVATION, CA_MINISTRY_COLLECTION, CA_MINISTRY_FILTERS, CA_MINISTRY_LIMIT, CA_CABINET_OFFICIAL_URL, CA_SECRETARIES_OFFICIAL_URL, CA_MINISTRY_HOC_URL, prepareMinistry, caPmHeaderFields } from './utils/canadianCabinet';
+import { CA_PM_NAME, CA_PM_LOBBY_KEY, CA_PMO_INSTITUTION, CA_PM_HOC_PROFILE_URL, CA_PM_HOC_EXPENDITURES_URL, CA_PM_NEWS_URL, CA_ETHICS_REGISTRY_URL, CA_GEDS_DATASET_URL, CA_LOBBY_DATASET_URL, decodeHtmlEntities, dateOnly, isVerifiedPmoStaff, pmNewsFromProfile, preparePmLobbying, prepareEthicsDisclosures } from './utils/canadianPmProfile';
 import { CA_SENATE_ACTIVATION, CA_SENATE_FILTERS, CA_SENATE_LIMIT, CA_SENATE_SEATS, CA_SENATE_CACHE_KEY, CA_SENATE_CACHE_TTL_MS, CA_SENATORS_OFFICIAL_URL, prepareOfficialSenators, senatorVoteId, senateSeatSummary, senateGroups, senateLabel } from './utils/canadianSenators';
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
@@ -1780,6 +1781,9 @@ function App() {
   const [selectedCountry, setSelectedCountry] = useState(null);
   const [selectedParty, setSelectedParty] = useState(null);
   const [selectedMember, setSelectedMember] = useState(null);
+  // Screen to return to from an MP profile opened elsewhere than the MP list (e.g. a Cabinet card on the PM screen).
+  const [memberReturnView, setMemberReturnView] = useState(null);
+  useEffect(() => { if (view !== 'member-detail') setMemberReturnView(null); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showMemberPanel, setShowMemberPanel] = useState(false);
   const [selectedAuMember, setSelectedAuMember] = useState(null);
   const [showAuMemberPanel, setShowAuMemberPanel] = useState(false);
@@ -3645,6 +3649,23 @@ function App() {
   // Fetch lobbying records for CA/US/UK/AU leader profiles + CA MP detail + CA Senator detail
   useEffect(() => {
     const leaderNames = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
+    // Prime Minister: only communication reports that name the Prime Minister's Office (equality filters; no name matching).
+    if (view === 'canada-pm-detail') {
+      if (memberLobbyingData[CA_PM_LOBBY_KEY] !== undefined || memberLobbyingLoading[CA_PM_LOBBY_KEY]) return;
+      setMemberLobbyingLoading(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: true }));
+      (async () => {
+        try {
+          const snap = await getDocs(query(collection(db, 'member_lobbying'), where('member_name', '==', CA_PM_NAME), where('dpoh_institution', '==', CA_PMO_INSTITUTION)));
+          setMemberLobbyingData(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: snap.docs.map(d => d.data()) }));
+        } catch (err) {
+          console.warn('[LiveData] PM lobbying fetch failed:', err.message);
+          setMemberLobbyingData(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: [] }));
+        } finally {
+          setMemberLobbyingLoading(prev => ({ ...prev, [CA_PM_LOBBY_KEY]: false }));
+        }
+      })();
+      return;
+    }
     const name = leaderNames[view] ?? (view === 'member-detail' ? selectedMember?.name : null) ?? (showSenatorPanel ? selectedSenator?.name : null);
     if (!name) return;
     if (CA_QUARANTINE.lobbying && isCaDisclosureRead({ view, member: selectedMember, countryType: selectedCountry?.type, senatorPanel: showSenatorPanel && !leaderNames[view] && view !== 'member-detail' })) return; // Canadian v1 quarantine
@@ -3924,6 +3945,12 @@ function App() {
     const leaderViews = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
     const name = leaderViews[view];
     if (!name || leaderActivityData[name] !== undefined || leaderActivityLoading[name]) return;
+    // Prime Minister: the refreshed pm.gc.ca news document arrives with the profile documents (no extra read). The full
+    // member_recent_activity query (about 1,400 documents) is only the fallback while that document does not exist.
+    if (name === CA_PM_NAME) {
+      if (leaderProfileData[name] === undefined) return; // wait for the profile documents
+      if (pmNewsFromProfile(leaderProfileData[name]?.recent_activity)) return;
+    }
     setLeaderActivityLoading(prev => ({ ...prev, [name]: true }));
     (async () => {
       try {
@@ -3937,13 +3964,16 @@ function App() {
         setLeaderActivityLoading(prev => ({ ...prev, [name]: false }));
       }
     })();
-  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, leaderProfileData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch executive actions for leader profiles from Firestore
   useEffect(() => {
     const leaderViews = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
     const name = leaderViews[view];
     if (!name || leaderExecActionsData[name] !== undefined || leaderExecActionsLoading[name]) return;
+    // Canada: the stored Canada Gazette index entries are not the Prime Minister's actions and their titles are garbled; the
+    // PM screen shows the official mandate-letter priorities instead. The records stay in Firestore, unread.
+    if (name === CA_PM_NAME) return;
     setLeaderExecActionsLoading(prev => ({ ...prev, [name]: true }));
     (async () => {
       try {
@@ -16587,6 +16617,12 @@ function App() {
       riding:    verified.riding,
     };
     const cpdLoading = !!leaderProfileLoading['Mark Carney'];
+    const pmLobby = preparePmLobbying(memberLobbyingData[CA_PM_LOBBY_KEY]);
+    const pmLobbyLoading = !!memberLobbyingLoading[CA_PM_LOBBY_KEY];
+    const pmEthics = prepareEthicsDisclosures(cpd.ethics_disclosures);
+    const pmNews = pmNewsFromProfile(cpd.recent_activity);
+    const spinner = <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>;
+    const asOf = (label, date) => date ? <span className="text-xs text-gray-500 font-normal">{label} {date}</span> : null;
 
     return (
       <div className="min-h-screen bg-gray-50">
@@ -16751,6 +16787,7 @@ function App() {
                               </div>
                             )}
                             {exp.source_url && <a href={exp.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center gap-1">📄 View official source</a>}
+                            <a href={CA_PM_HOC_EXPENDITURES_URL} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center gap-1">📄 Member's office expenditures (House of Commons) ↗</a>
                           </>
                         ) : (
                           <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoadingExp ? 'Loading…' : 'No expense records found in official database.'}</p>
@@ -16761,75 +16798,68 @@ function App() {
                 );
               })()}
 
-              {/* Lobbying Activity — Canadian v1 quarantine (CV-DATA-009 deferred) */}
-              {!CA_QUARANTINE.lobbying && (() => {
-                const liveLobby = memberLobbyingData['Mark Carney'] || [];
-                const isLoadingLobby = !!memberLobbyingLoading['Mark Carney'];
-                const count = liveLobby.length;
-                // Aggregate by client organization
-                const byOrg = {};
-                liveLobby.forEach(d => {
-                  const org = d.client_organization || d.client_org || d.organization || 'Unknown';
-                  if (!byOrg[org]) byOrg[org] = { meetings: 0, subjects: new Set(), lastDate: '' };
-                  byOrg[org].meetings++;
-                  if (d.subject) byOrg[org].subjects.add(d.subject);
-                  if (d.meeting_date && d.meeting_date > byOrg[org].lastDate) byOrg[org].lastDate = d.meeting_date;
-                });
-                const topOrgs = Object.entries(byOrg)
-                  .map(([name, v]) => ({ name, meetings: v.meetings, subjects: [...v.subjects].slice(0, 2).join(', '), lastDate: v.lastDate }))
-                  .sort((a, b) => b.meetings - a.meetings)
-                  .slice(0, 10);
-                const uniqueOrgs = Object.keys(byOrg).length;
-                return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                    <div onClick={() => toggleCarneySection('lobbying')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-xl font-bold text-gray-800">🤝 Lobbying Activity</h3>
-                        {isLoadingLobby && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {count > 0 && !isLoadingLobby && <><span className="text-sm text-gray-500 font-normal">{count} meeting{count !== 1 ? 's' : ''}</span>{liveBadge(null, 'Monthly')}</>}
-                        {coverageBadge('partial', 'Registered lobbyist meetings only', 'Informal contacts excluded')}
-                      </div>
-                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.lobbying ? 'rotate-0' : '-rotate-90'}`} />
-                    </div>
-                    {expandedCarneySections.lobbying && (
-                      <div className="px-6 pb-6 space-y-4">
-                        {count > 0 ? (
-                          <>
-                            {/* Stats */}
-                            <div className="grid grid-cols-2 gap-4">
-                              <div className="bg-red-50 p-4 rounded-lg border border-red-100 text-center">
-                                <p className="text-3xl font-bold text-red-700">{count}</p>
-                                <p className="text-xs text-gray-500 mt-1">Total Registered Meetings</p>
+              {/* Lobbying: registered communication reports naming the Prime Minister's Office (official open data) */}
+              <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-lobbying">
+                <div onClick={() => toggleCarneySection('lobbying')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-xl font-bold text-gray-800">🤝 Lobbying Communications</h3>
+                    {pmLobbyLoading && spinner}
+                    {pmLobby.total > 0 && !pmLobbyLoading && <span className="text-sm text-gray-500 font-normal">{pmLobby.total} report{pmLobby.total !== 1 ? 's' : ''}</span>}
+                    {coverageBadge('partial', 'Registered oral and arranged communications only', 'Communications that need no report are not included')}
+                  </div>
+                  <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.lobbying ? 'rotate-0' : '-rotate-90'}`} />
+                </div>
+                {expandedCarneySections.lobbying && (
+                  <div className="px-6 pb-6 space-y-4">
+                    <p className="text-xs text-gray-600 bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 leading-relaxed">
+                      Monthly communication reports filed by registered lobbyists under the Lobbying Act that list the Prime Minister as the designated public office holder. A report records that an oral and arranged communication took place on a registered subject. It does not establish a personal relationship, an agreement, a conflict of interest or any wrongdoing.
+                    </p>
+                    {pmLobby.total > 0 ? (
+                      <>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="bg-red-50 p-4 rounded-lg border border-red-100 text-center">
+                            <p className="text-3xl font-bold text-red-700">{pmLobby.total}</p>
+                            <p className="text-xs text-gray-500 mt-1">Communication reports</p>
+                          </div>
+                          <div className="bg-orange-50 p-4 rounded-lg border border-orange-100 text-center">
+                            <p className="text-3xl font-bold text-orange-700">{pmLobby.organizations.length}</p>
+                            <p className="text-xs text-gray-500 mt-1">Client organizations</p>
+                          </div>
+                        </div>
+                        <p className="text-xs text-gray-500">Reports dated {pmLobby.firstDate} to {pmLobby.lastDate}.</p>
+                        <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Organizations with the most reports</h4>
+                        <div className="space-y-2">
+                          {pmLobby.organizations.slice(0, 10).map((org) => (
+                            <div key={org.name} className="border border-gray-200 rounded-lg p-3 bg-gray-50 flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-semibold text-gray-800 text-sm leading-snug">{org.name}</p>
+                                <p className="text-xs text-gray-400 mt-0.5">Latest report: {org.lastDate}</p>
                               </div>
-                              <div className="bg-orange-50 p-4 rounded-lg border border-orange-100 text-center">
-                                <p className="text-3xl font-bold text-orange-700">{uniqueOrgs}</p>
-                                <p className="text-xs text-gray-500 mt-1">Unique Organizations</p>
-                              </div>
+                              <span className="text-xs font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded-full whitespace-nowrap">{org.reports} report{org.reports !== 1 ? 's' : ''}</span>
                             </div>
-                            {/* Top orgs */}
-                            <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Top Organizations by Meetings</h4>
-                            <div className="space-y-2">
-                              {topOrgs.map((org, i) => (
-                                <div key={i} className="border border-gray-200 rounded-lg p-3 bg-gray-50">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <p className="font-semibold text-gray-800 text-sm leading-snug">{org.name}</p>
-                                    <span className="text-xs font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded-full whitespace-nowrap">{org.meetings} meeting{org.meetings !== 1 ? 's' : ''}</span>
-                                  </div>
-                                  {org.subjects && <p className="text-xs text-gray-500 mt-0.5">Topics: {org.subjects}</p>}
-                                  {org.lastDate && <p className="text-xs text-gray-400 mt-0.5">Last meeting: {org.lastDate}</p>}
-                                </div>
-                              ))}
+                          ))}
+                        </div>
+                        <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Latest reports</h4>
+                        <div className="space-y-2">
+                          {pmLobby.reports.slice(0, 10).map((r) => (
+                            <div key={r.reportId} className="border border-gray-200 rounded-lg p-3">
+                              <p className="text-sm font-semibold text-gray-800">{r.organization}</p>
+                              <p className="text-xs text-gray-500 mt-0.5">{[r.date, r.lobbyistType, `Communication report no. ${r.reportId}`].filter(Boolean).join(' · ')}</p>
                             </div>
-                            <p className="text-xs text-gray-400 text-center">Source: Canada's Lobbying Registry — lobbycanada.gc.ca</p>
-                          </>
-                        ) : (
-                          <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoadingLobby ? 'Loading…' : 'No lobbying records found in official database.'}</p>
-                        )}
-                      </div>
+                          ))}
+                        </div>
+                        <p className="text-xs text-gray-400 leading-relaxed">
+                          Source: Office of the Commissioner of Lobbying of Canada, <a href={CA_LOBBY_DATASET_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Monthly Communication Reports</a> (open data). Organization names are shown as recorded; a few contain characters that were lost in an earlier import.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">
+                        {pmLobbyLoading ? 'Loading…' : <>No communication reports are available here right now. <a href={CA_LOBBY_DATASET_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline not-italic">Official dataset ↗</a></>}
+                      </p>
                     )}
                   </div>
-                );
-              })()}
+                )}
+              </div>
 
               {/* Corporate Affiliations — Canadian v1 quarantine */}
               {!CA_QUARANTINE.corporateAffiliations && (() => {
@@ -16863,93 +16893,59 @@ function App() {
                 );
               })()}
 
-              {/* Financial Disclosures — Canadian v1 quarantine (ethics disclosures deferred) */}
-              {!CA_QUARANTINE.financialDisclosures && (() => {
-                const discDocs = memberDisclosureData['Mark Carney'];
-                const isLoadingDisc = !!memberDisclosureLoading['Mark Carney'];
-                const disc = discDocs?.[0] ?? null;
-                return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                    <div onClick={() => toggleCarneySection('financial')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-xl font-bold text-gray-800">💰 Financial Disclosures</h3>
-                        {isLoadingDisc && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {disc && !isLoadingDisc && liveBadge(null, 'Annual')}
-                        {coverageBadge('partial', 'Publicly declared interests only', 'Undisclosed holdings not included')}
-                      </div>
-                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.financial ? 'rotate-0' : '-rotate-90'}`} />
-                    </div>
-                    {expandedCarneySections.financial && (
-                      <div className="px-6 pb-6 space-y-4">
-                        {disc ? (
-                          <>
-                            <p className="text-sm text-gray-600 leading-relaxed">{disc.summary}</p>
-
-                            {/* Declared Assets */}
-                            {Array.isArray(disc.declared_assets) && disc.declared_assets.length > 0 && (
-                              <div>
-                                <h4 className="text-sm font-bold text-gray-700 mb-2 uppercase tracking-wide">Declared Assets</h4>
-                                <div className="space-y-2">
-                                  {disc.declared_assets.map((a, i) => (
-                                    <div key={i} className="border border-gray-200 rounded-lg p-3 bg-gray-50">
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div>
-                                          <span className="text-xs font-bold text-purple-700 mr-2">{a.category}</span>
-                                          <span className="text-sm text-gray-800">{a.description}</span>
-                                        </div>
-                                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${a.status?.includes('Recused') ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700'}`}>{a.status}</span>
-                                      </div>
-                                      {a.estimated_value && <p className="text-xs text-gray-500 mt-1">Estimated value: {a.estimated_value}</p>}
-                                    </div>
+              {/* Ethics disclosures: public declarations in the Ethics Commissioner's registry (refreshed document) */}
+              <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-ethics">
+                <div onClick={() => toggleCarneySection('financial')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-xl font-bold text-gray-800">💰 Ethics &amp; Financial Disclosures</h3>
+                    {cpdLoading && spinner}
+                    {pmEthics && !cpdLoading && <span className="text-sm text-gray-500 font-normal">{pmEthics.declarations.length} declaration{pmEthics.declarations.length !== 1 ? 's' : ''}</span>}
+                    {pmEthics && !cpdLoading && asOf('· retrieved', pmEthics.retrievedAt)}
+                  </div>
+                  <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.financial ? 'rotate-0' : '-rotate-90'}`} />
+                </div>
+                {expandedCarneySections.financial && (
+                  <div className="px-6 pb-6 space-y-4">
+                    <p className="text-xs text-gray-600 bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 leading-relaxed">
+                      Public declarations filed with the Conflict of Interest and Ethics Commissioner under the Conflict of Interest Act and the Conflict of Interest Code for Members of the House of Commons. They are shown as published, without interpretation.
+                    </p>
+                    {pmEthics ? (
+                      <>
+                        <div className="flex flex-wrap gap-2">
+                          {pmEthics.byType.map(([type, n]) => (
+                            <span key={type} className="text-xs bg-gray-100 text-gray-700 border border-gray-200 rounded-full px-2.5 py-1">{type}: <strong>{n}</strong></span>
+                          ))}
+                        </div>
+                        <div className="space-y-2">
+                          {pmEthics.declarations.slice(0, 12).map((d) => (
+                            <div key={d.id} className="border border-gray-200 rounded-lg p-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-sm font-semibold text-gray-800">{d.type}</p>
+                                {d.date && <span className="text-xs text-gray-400 whitespace-nowrap">{d.date_label ? `${d.date_label} ` : ''}{d.date}</span>}
+                              </div>
+                              {Array.isArray(d.fields) && d.fields.length > 0 && (
+                                <dl className="mt-1 space-y-0.5">
+                                  {d.fields.map((f, i) => (
+                                    <div key={i} className="text-xs text-gray-600"><dt className="inline font-medium text-gray-700">{f.label}: </dt><dd className="inline">{f.value}{f.excerpt ? '…' : ''}</dd></div>
                                   ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Declared Interests */}
-                            {Array.isArray(disc.declared_interests) && disc.declared_interests.length > 0 && (
-                              <div>
-                                <h4 className="text-sm font-bold text-gray-700 mb-2 uppercase tracking-wide">Declared Interests</h4>
-                                <div className="space-y-2">
-                                  {disc.declared_interests.map((d, i) => (
-                                    <div key={i} className="border border-gray-200 rounded-lg p-3 bg-gray-50">
-                                      <p className="text-sm font-semibold text-gray-800">{d.organization}</p>
-                                      <p className="text-xs text-gray-500">{d.role}</p>
-                                      {d.conflict_status && <p className="text-xs text-orange-700 mt-1">⚠️ {d.conflict_status}</p>}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Recusals */}
-                            {Array.isArray(disc.recusals) && disc.recusals.length > 0 && (
-                              <div>
-                                <h4 className="text-sm font-bold text-gray-700 mb-2 uppercase tracking-wide">Active Recusals</h4>
-                                <ul className="space-y-1">
-                                  {disc.recusals.map((r, i) => <li key={i} className="text-xs text-gray-700 flex items-start gap-2"><span className="text-orange-500 flex-shrink-0">⚠️</span>{r}</li>)}
-                                </ul>
-                              </div>
-                            )}
-
-                            <p className="text-xs text-gray-400">
-                              Source: <a href={disc.source_url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">{disc.source_name} ↗</a>
-                              {disc.filed_date && ` · Filed ${disc.filed_date}`}
-                            </p>
-                          </>
-                        ) : isLoadingDisc ? (
-                          <p className="text-sm text-gray-500 flex items-center gap-2"><span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin inline-block" />Loading disclosures…</p>
-                        ) : (
-                          <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 text-sm text-gray-700 leading-relaxed">
-                            Financial disclosure filed with the Conflict of Interest and Ethics Commissioner.{' '}
-                            <a href="https://ciec-ccie.oic.gc.ca/en/public-registry" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-medium">View full registry ↗</a>
-                          </div>
-                        )}
-                      </div>
+                                </dl>
+                              )}
+                              <a href={d.url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline mt-1 inline-block">{d.fields?.some((f) => f.excerpt) ? 'Read the full declaration ↗' : 'View declaration ↗'}</a>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="text-xs text-gray-400">
+                          Source: Office of the Conflict of Interest and Ethics Commissioner, <a href={CA_ETHICS_REGISTRY_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Public Registry ↗</a>{pmEthics.declarations.length > 12 ? ` (latest 12 of ${pmEthics.declarations.length} shown)` : ''}.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-sm text-gray-600 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                        {cpdLoading ? 'Loading…' : <>The Prime Minister's public declarations (gifts, summary statements, recusals, assets) are published in the Ethics Commissioner's <a href={CA_ETHICS_REGISTRY_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Public Registry ↗</a>.</>}
+                      </p>
                     )}
                   </div>
-                );
-              })()}
+                )}
+              </div>
 
               {/* Attendance Record — removed per product decision */}
               {false && (() => {
@@ -17012,16 +17008,24 @@ function App() {
                     <a href={CA_SECRETARIES_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline not-italic">Secretaries of State on pm.gc.ca ↗</a>
                   </span>
                 );
-                const card = (m) => (
-                  <div key={m.id} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
-                    <h4 className="font-bold text-gray-800">{m.honorific ? `${m.honorific} ` : ''}{m.name}</h4>
-                    <p className="text-sm text-red-600 font-medium">{m.title}</p>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
-                      {m.province && <span className="text-xs text-gray-500">{m.province}</span>}
-                      {m.sourceUrl && <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">House of Commons profile ↗</a>}
+                // Each minister is an MP: the card opens the in-app MP profile (official roster, matched by House PersonId).
+                const mpFor = (m) => mps.find(mp => mp.id === `ca-mp-${m.personId}`) || null;
+                const card = (m) => {
+                  const mp = mpFor(m);
+                  const open = mp ? () => { setSelectedMember(mp); setMemberReturnView('canada-pm-detail'); setView('member-detail'); } : null;
+                  return (
+                    <div key={m.id} className={`border border-gray-200 rounded-lg p-4 hover:bg-gray-50 ${open ? 'cursor-pointer' : ''}`}
+                      {...(open && { role: 'button', tabIndex: 0, onClick: open, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }, 'aria-label': `Open the MP profile of ${m.name}` })}>
+                      <h4 className="font-bold text-gray-800">{m.honorific ? `${m.honorific} ` : ''}{m.name}</h4>
+                      <p className="text-sm text-red-600 font-medium">{m.title}</p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
+                        {m.province && <span className="text-xs text-gray-500">{m.province}</span>}
+                        {open && <span className="text-xs text-red-600 font-medium">MP profile →</span>}
+                        {m.sourceUrl && <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-xs text-blue-600 hover:underline">House of Commons profile ↗</a>}
+                      </div>
                     </div>
-                  </div>
-                );
+                  );
+                };
                 return (
                   <div className="bg-white rounded-lg shadow-md overflow-hidden">
                     <div onClick={() => toggleCarneySection('cabinet')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
@@ -17076,7 +17080,7 @@ function App() {
                       <div className="flex items-center gap-2">
                         <h3 className="text-xl font-bold text-gray-800">📧 Contact Information</h3>
                         {cpdLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {hasData && !cpdLoading && liveBadge(null, 'Live')}
+                        {hasData && !cpdLoading && liveBadge(sec.last_updated, 'Official contact details')}
                       </div>
                       <ChevronDown className={`w-5 h-5 text-gray-400 sm:hidden transition-transform duration-200 ${expandedCarneySections.contact ? 'rotate-0' : '-rotate-90'}`} />
                     </div>
@@ -17095,16 +17099,22 @@ function App() {
                               <a href={`tel:${sec.phone}`} className="text-green-600 hover:text-green-800 font-medium text-lg">{sec.phone}</a>
                             </div>
                           )}
-                          {(sec.office_address || sec.address) && (
-                            <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 md:col-span-2">
-                              <p className="text-sm text-gray-600 mb-2 font-medium">Office Address</p>
-                              <p className="text-gray-700 text-sm">{sec.office_address ?? sec.address}</p>
-                            </div>
-                          )}
+                          {(() => {
+                            const ma = sec.mailing_address;
+                            const mailing = ma && typeof ma === 'object' ? [sec.office_name, ma.street, [ma.city, ma.province, ma.postal].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
+                            const addr = sec.office_address ?? sec.address ?? mailing;
+                            return addr ? (
+                              <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 md:col-span-2">
+                                <p className="text-sm text-gray-600 mb-2 font-medium">Mailing Address</p>
+                                <p className="text-gray-700 text-sm">{addr}</p>
+                              </div>
+                            ) : null;
+                          })()}
                           {sec.website && (
                             <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 md:col-span-2">
                               <p className="text-sm text-gray-600 mb-2 font-medium">Official Website</p>
                               <a href={sec.website} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline text-sm">{sec.website}</a>
+                              {sec.contact_form && <a href={sec.contact_form} target="_blank" rel="noopener noreferrer" className="block text-blue-600 hover:underline text-sm mt-1">Contact the Prime Minister (official form) ↗</a>}
                             </div>
                           )}
                         </div>
@@ -17148,140 +17158,157 @@ function App() {
                 );
               })()}
 
-              {/* Term Information — removed per product decision */}
-              {false && (() => {
-                const sec = cpd['term_information'];
-                const hasData = sec && Object.keys(sec).some(k => k !== 'section' && k !== 'member_name' && sec[k]);
-                return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                    <div onClick={() => toggleCarneySection('termInfo')} className="p-6 cursor-pointer sm:cursor-default flex items-center justify-between hover:bg-gray-50 sm:hover:bg-white">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-xl font-bold text-gray-800">🗓️ Term Information</h3>
-                        {cpdLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {hasData && !cpdLoading && liveBadge(null, 'Live')}
-                      </div>
-                      <ChevronDown className={`w-5 h-5 text-gray-400 sm:hidden transition-transform duration-200 ${expandedCarneySections.termInfo ? 'rotate-0' : '-rotate-90'}`} />
-                    </div>
-                    <div className={`px-6 pb-6 ${expandedCarneySections.termInfo ? '' : 'hidden sm:block'}`}>
-                      {hasData ? (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {sec.term_start && <div className="bg-red-50 p-4 rounded-lg text-center"><p className="text-sm text-gray-600 mb-1">In Office Since</p><p className="text-base font-bold text-red-600">{sec.term_start}</p></div>}
-                            {sec.pm_number && <div className="bg-purple-50 p-4 rounded-lg text-center"><p className="text-sm text-gray-600 mb-1">PM #</p><p className="text-3xl font-bold text-purple-600">{sec.pm_number}</p></div>}
-                            {sec.party && <div className="bg-gray-50 p-4 rounded-lg text-center"><p className="text-sm text-gray-600 mb-1">Party</p><p className="text-base font-bold text-gray-700">{sec.party}</p></div>}
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {sec.born && <div className="bg-gray-50 p-3 rounded-lg"><p className="text-sm text-gray-600 mb-1">Born</p><p className="font-semibold text-gray-800 text-sm">{sec.born}{sec.birthplace ? `, ${sec.birthplace}` : ''}</p></div>}
-                            {sec.education && <div className="bg-gray-50 p-3 rounded-lg"><p className="text-sm text-gray-600 mb-1">Education</p><p className="font-semibold text-gray-800 text-sm">{sec.education}</p></div>}
-                            {sec.prior_role && <div className="bg-blue-50 p-3 rounded-lg"><p className="text-sm text-gray-600 mb-1">Prior Role</p><p className="font-semibold text-blue-700 text-sm">{sec.prior_role}</p></div>}
-                            {sec.riding && <div className="bg-gray-50 p-3 rounded-lg"><p className="text-sm text-gray-600 mb-1">Riding</p><p className="font-semibold text-gray-800 text-sm">{sec.riding}</p></div>}
-                          </div>
-                          {sec.source_url && <a href={sec.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline mt-1 block">📄 Source</a>}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{cpdLoading ? 'Loading…' : 'No term information available yet.'}</p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Recent Activity */}
+              {/* Office & term: House of Commons member record (term_information), checked against the House XML profile */}
               {(() => {
-                const acts = leaderActivityData['Mark Carney'];
-                const isLoading = !!leaderActivityLoading['Mark Carney'];
+                const sec = cpd['term_information'];
+                const rows = sec ? [
+                  ['Prime Minister since', sec.date_sworn_pm || sec.term_start],
+                  ['Leader of the Liberal Party since', sec.date_party_leader],
+                  ['Member of Parliament since', sec.date_elected_mp],
+                  ['Riding', [sec.riding, sec.province].filter(Boolean).join(', ')],
+                  ['Party', sec.political_party],
+                  ['Parliament', sec.parliament_number ? `${sec.parliament_number}th Parliament` : null],
+                ].filter(([, v]) => v) : [];
                 return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                    <div onClick={() => toggleCarneySection('activity')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
+                  <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-office">
+                    <div onClick={() => toggleCarneySection('termInfo')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
                       <div className="flex items-center gap-2">
-                        <h3 className="text-xl font-bold text-gray-800">📊 Recent Activity</h3>
-                        {isLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {acts?.length > 0 && !isLoading && liveBadge(null, 'Live')}
+                        <h3 className="text-xl font-bold text-gray-800">🗓️ Office &amp; Term</h3>
+                        {cpdLoading && spinner}
                       </div>
-                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.activity ? 'rotate-0' : '-rotate-90'}`} />
+                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.termInfo ? 'rotate-0' : '-rotate-90'}`} />
                     </div>
-                    {expandedCarneySections.activity && (
-                      <div className="px-6 pb-6 space-y-4">
-                        {acts?.length > 0 ? acts.map((item, i) => (
-                          <div key={i} className="border rounded-lg p-4 bg-red-50 border-red-200">
-                            <div className="flex items-start justify-between mb-2">
-                              <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-200 text-red-800">{item.category}</span>
-                              <div className="flex items-center gap-1.5 text-sm text-gray-500"><Calendar className="w-3.5 h-3.5" /><span>{item.date}</span></div>
-                            </div>
-                            <h3 className="font-semibold text-gray-800 mb-1">{item.title}</h3>
-                            <p className="text-sm text-gray-600 mb-2">{item.description}</p>
-                            {item.source_url && <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">📄 Source</a>}
-                          </div>
-                        )) : <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoading ? 'Loading…' : 'No recent activity data available yet.'}</p>}
+                    {expandedCarneySections.termInfo && (
+                      <div className="px-6 pb-6 space-y-3">
+                        {rows.length > 0 ? (
+                          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {rows.map(([label, value]) => (
+                              <div key={label} className="bg-gray-50 p-3 rounded-lg">
+                                <dt className="text-xs text-gray-500 mb-0.5">{label}</dt>
+                                <dd className="font-semibold text-gray-800 text-sm">{value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        ) : (
+                          <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{cpdLoading ? 'Loading…' : 'Term information is not available right now.'}</p>
+                        )}
+                        <p className="text-xs text-gray-500 leading-relaxed">
+                          Source: House of Commons of Canada, <a href={CA_PM_HOC_PROFILE_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Member of Parliament profile ↗</a> (roles, caucus and career in the House). The Prime Minister's announcements are published on <a href={CA_PM_NEWS_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">pm.gc.ca ↗</a>.
+                        </p>
                       </div>
                     )}
                   </div>
                 );
               })()}
 
-              {/* Senior Advisors */}
+              {/* Recent Activity: refreshed pm.gc.ca news document, or the stored activity records until it exists */}
+              {(() => {
+                const legacy = leaderActivityData['Mark Carney'];
+                const acts = pmNews || legacy;
+                const isLoading = !pmNews && (!!leaderActivityLoading['Mark Carney'] || (cpdLoading && legacy === undefined));
+                const newest = acts?.length ? acts.map(a => a.date).filter(Boolean).sort().pop() : null;
+                const label = (c) => String(c || '').replace(/_/g, ' ');
+                return (
+                  <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-activity">
+                    <div onClick={() => toggleCarneySection('activity')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-xl font-bold text-gray-800">📊 Recent Activity</h3>
+                        {isLoading && spinner}
+                        {!isLoading && asOf('Latest:', newest)}
+                      </div>
+                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.activity ? 'rotate-0' : '-rotate-90'}`} />
+                    </div>
+                    {expandedCarneySections.activity && (
+                      <div className="px-6 pb-6 space-y-4">
+                        {acts?.length > 0 ? acts.map((item, i) => (
+                          <div key={item.id || item.source_url || i} className="border rounded-lg p-4 bg-red-50 border-red-200">
+                            <div className="flex items-start justify-between mb-2">
+                              <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-200 text-red-800 capitalize">{label(item.category)}</span>
+                              <div className="flex items-center gap-1.5 text-sm text-gray-500"><Calendar className="w-3.5 h-3.5" /><span>{item.date}</span></div>
+                            </div>
+                            <h3 className="font-semibold text-gray-800 mb-1">{decodeHtmlEntities(item.title)}</h3>
+                            {item.description && <p className="text-sm text-gray-600 mb-2">{decodeHtmlEntities(item.description)}</p>}
+                            {item.source_url && <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">📄 Source</a>}
+                          </div>
+                        )) : <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoading ? 'Loading…' : 'No recent activity is available right now.'}</p>}
+                        <p className="text-xs text-gray-400">
+                          {pmNews
+                            ? <>Source: Office of the Prime Minister, <a href={CA_PM_NEWS_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">pm.gc.ca news ↗</a>{dateOnly(cpd.recent_activity?.retrieved_at) ? `, retrieved ${dateOnly(cpd.recent_activity.retrieved_at)}` : ''}.</>
+                            : <>Sources: pm.gc.ca and openparliament.ca records stored on {dateOnly(legacy?.[0]?.last_updated) || 'an earlier date'}. Latest announcements: <a href={CA_PM_NEWS_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">pm.gc.ca news ↗</a></>}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Senior staff of the Prime Minister's Office: GEDS open data only */}
               {(() => {
                 const sec = cpd['senior_advisors'];
-                const isNoSource = sec?.data_status === 'no_structured_source';
-                const advisors = sec?.advisors ?? [];
+                const verified = isVerifiedPmoStaff(sec);
                 return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
+                  <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-advisors">
                     <div onClick={() => toggleCarneySection('advisors')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-xl font-bold text-gray-800">🌟 Senior Advisors</h3>
-                        {cpdLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {sec && !cpdLoading && liveBadge(null, 'Live')}
+                        {cpdLoading && spinner}
+                        {verified && !cpdLoading && asOf('· directory as of', dateOnly(sec.source_file_last_modified ? new Date(sec.source_file_last_modified).toISOString() : sec.retrieved_at))}
                       </div>
                       <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 ${expandedCarneySections.advisors ? 'rotate-0' : '-rotate-90'}`} />
                     </div>
                     <div className={`px-6 pb-6 ${expandedCarneySections.advisors ? '' : 'hidden'}`}>
-                      {isNoSource ? (
-                        <p className="text-sm text-gray-500 italic bg-yellow-50 rounded-lg p-4 border border-yellow-200 text-center">Senior advisor information not publicly available from official sources.</p>
-                      ) : advisors.length > 0 ? (
+                      {verified ? (
                         <div className="space-y-2">
-                          {advisors.map((advisor, i) => (
-                            <div key={i} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
+                          {sec.advisors.map((advisor) => (
+                            <div key={`${advisor.name}|${advisor.title}`} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
                               <h4 className="font-bold text-gray-800">{advisor.name}</h4>
-                              <p className="text-sm text-red-600 font-medium mb-1">{advisor.title ?? advisor.role}</p>
-                              {/* Canadian v1 quarantine: unsourced advisor biographies are not shown (the records are kept). */}
-                              {!CA_QUARANTINE.seniorAdvisorBios && advisor.bio && <p className="text-sm text-gray-600 leading-relaxed">{advisor.bio}</p>}
+                              <p className="text-sm text-red-600 font-medium">{advisor.title}</p>
+                              {advisor.unit && <p className="text-xs text-gray-500 mt-0.5">{advisor.unit}</p>}
                             </div>
                           ))}
+                          <p className="text-xs text-gray-400 leading-relaxed pt-1">
+                            Source: Government of Canada, <a href={CA_GEDS_DATASET_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">GEDS employee directory open data ↗</a> (Prime Minister's Office entries; Open Government Licence – Canada). Senior roles only: chiefs of staff, principal and senior advisors, parliamentary secretaries and directors.
+                          </p>
                         </div>
                       ) : (
-                        <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{cpdLoading ? 'Loading…' : 'No senior advisor data available yet.'}</p>
+                        <p className="text-sm text-gray-600 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                          {cpdLoading ? 'Loading…' : <>The senior staff list is shown only from the Government of Canada employee directory. Current Prime Minister's Office staff are listed in the <a href={CA_GEDS_DATASET_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">GEDS open data ↗</a>.</>}
+                        </p>
                       )}
                     </div>
                   </div>
                 );
               })()}
 
-              {/* Key Government Priorities */}
+              {/* Key Government Priorities: the seven priorities of the Prime Minister's mandate letter (pm.gc.ca) */}
               {(() => {
-                const acts = leaderExecActionsData['Mark Carney'];
-                const isLoading = !!leaderExecActionsLoading['Mark Carney'];
+                const sec = cpd['key_policy_areas'];
+                const priorities = Array.isArray(sec?.mandate_priorities) ? sec.mandate_priorities.filter(p => typeof p === 'string' && p.trim()) : [];
+                const letter = sec?.sources?.mandate_letter;
+                const letterUrl = typeof letter?.url === 'string' && letter.url.startsWith('https://www.pm.gc.ca/') ? letter.url : null;
                 return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
+                  <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-priorities">
                     <div onClick={() => toggleCarneySection('keyDecisions')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-xl font-bold text-gray-800">⚖️ Key Government Priorities</h3>
-                        {isLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {acts?.length > 0 && !isLoading && liveBadge(null, 'Live')}
+                        {cpdLoading && spinner}
+                        {priorities.length > 0 && !cpdLoading && asOf('Mandate letter', letter?.date)}
                       </div>
                       <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 ${expandedCarneySections.keyDecisions ? 'rotate-0' : '-rotate-90'}`} />
                     </div>
                     <div className={`px-6 pb-6 space-y-3 ${expandedCarneySections.keyDecisions ? '' : 'hidden'}`}>
-                      {acts?.length > 0 ? acts.map((item, i) => (
-                        <div key={i} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
-                          <div className="flex items-start justify-between gap-2 mb-1">
-                            {item.type && <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700 flex-shrink-0">{item.type}</span>}
-                            {item.date && <span className="text-xs text-gray-400 flex-shrink-0">{item.date}</span>}
-                          </div>
-                          {item.title && <p className="font-semibold text-gray-800 text-sm mb-1">{item.title}</p>}
-                          {item.description && <p className="text-xs text-gray-600 leading-relaxed">{item.description}</p>}
-                          {item.source_url && <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline mt-1 block">📄 Source</a>}
-                        </div>
-                      )) : <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoading ? 'Loading…' : 'No executive actions data available yet.'}</p>}
+                      {priorities.length > 0 && letterUrl ? (
+                        <>
+                          <ol className="space-y-2 list-decimal list-inside">
+                            {priorities.map((p, i) => <li key={i} className="text-sm text-gray-700 leading-relaxed border border-gray-200 rounded-lg p-3">{p}</li>)}
+                          </ol>
+                          <p className="text-xs text-gray-400">
+                            Source: Office of the Prime Minister, <a href={letterUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Mandate Letter{letter?.date ? ` (${letter.date})` : ''} ↗</a>, quoted verbatim. Progress on these priorities is not tracked here: the Government publishes no official commitment tracker for this ministry.
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{cpdLoading ? 'Loading…' : 'The mandate letter priorities are not available right now.'}</p>
+                      )}
                     </div>
                   </div>
                 );
@@ -33293,13 +33320,15 @@ function App() {
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
           <button
             onClick={() => {
+              const back = memberReturnView;
               setSelectedMember(null);
+              if (back) { setView(back); return; }
               setCaChamber('House');
               setView('ca-parliament');
             }}
             className="text-blue-600 hover:text-blue-800 flex items-center gap-2"
           >
-            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to MPs</span>
+            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">{memberReturnView === 'canada-pm-detail' ? '← Back to Prime Minister' : '← Back to MPs'}</span>
           </button>
           <button
             onClick={(e) => handleShare(e, { id: selectedMember.name, title: `${selectedMember.name} — MP, ${selectedMember.riding}`, text: `${selectedMember.party} MP for ${selectedMember.riding}, ${selectedMember.province}. View on Civic Voice.`, url: window.location.href })}
