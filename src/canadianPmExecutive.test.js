@@ -1,10 +1,9 @@
 /**
  * Prime Minister & Executive screen: every section shows official records with their source, and the navigation works.
- * Lobbying (PMO communication reports only, one per report, since the term began, with the documented-record caveat),
- * ethics declarations, mandate-letter priorities, GEDS senior staff, pm.gc.ca news, office and term, and Cabinet cards
+ * No lobbying section (the registry's downloads cannot be retrieved automatically). Ethics declarations, mandate-letter priorities, GEDS senior staff, pm.gc.ca news, office and term, and Cabinet cards
  * that open the MP profile and come back. Firestore is mocked (no network); every query and write is recorded.
  */
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import App from './App';
 
 const mockState = { queries: [], writes: [] };
@@ -68,7 +67,7 @@ jest.mock('firebase/firestore', () => {
 const clickText = async (text) => fireEvent.click((await screen.findAllByText(text))[0]);
 const open = async (testId, heading) => { fireEvent.click(within(await screen.findByTestId(testId)).getByText(heading)); return screen.getByTestId(testId); };
 
-test('PM & Executive: official sections with sources, documented-record lobbying, and Cabinet cards that open MP profiles', async () => {
+test('PM & Executive: official sections with sources, no lobbying section, and Cabinet cards that open MP profiles', async () => {
   window.localStorage.clear();
   render(<App />);
   await clickText('Explore Government');
@@ -76,19 +75,9 @@ test('PM & Executive: official sections with sources, documented-record lobbying
   await clickText('Prime Minister & Executive');
   await screen.findByText('Nepean, Ontario');
 
-  const lobby = await open('ca-pm-lobbying', '🤝 Lobbying Communications');
-  await waitFor(() => expect(within(lobby).getByText('Communication reports')).toBeInTheDocument());
-  expect(within(lobby).getByText(/does not establish a personal relationship, an agreement, a conflict of interest or any wrongdoing/)).toBeInTheDocument();
-  expect(within(lobby).getAllByText('3')[0]).toBeInTheDocument(); // one per report number, since 2025-03-14
-  expect(within(lobby).queryByText('Org Before Term')).toBeNull();
-  expect(within(lobby).getByText('2026-04-30 · Consultant lobbyist · Communication report no. 101')).toBeInTheDocument();
-  expect(within(lobby).getByText(/^Reports dated 2025-05-01 to 2026-04-30\. Later reports are not included yet/)).toBeInTheDocument();
-  const lobbyQueries = mockState.queries.filter((q) => q.__col === 'member_lobbying');
-  expect(lobbyQueries).toHaveLength(1);
-  expect(lobbyQueries[0].constraints).toEqual([
-    { field: 'member_name', op: '==', value: 'Mark Carney' },
-    { field: 'dpoh_institution', op: '==', value: "Prime Minister's Office (PMO)" },
-  ]);
+  await screen.findByTestId('ca-pm-expenses');
+  expect(screen.queryByTestId('ca-pm-lobbying')).toBeNull();
+  expect(screen.queryByText(/Lobbying Communications/)).toBeNull();
 
   const ethics = await open('ca-pm-ethics', '💰 Ethics & Financial Disclosures');
   expect(within(ethics).getByText('Treaties 6, 7 & 8')).toBeInTheDocument();
@@ -120,10 +109,10 @@ test('PM & Executive: official sections with sources, documented-record lobbying
   expect(within(office).getByText('Leader of the Liberal Party since')).toBeInTheDocument();
   expect(within(office).getByText('45th Parliament')).toBeInTheDocument();
 
-  // No full activity scan, no Canada Gazette read, no ministers' department_heads read, no writes.
+  // No full activity scan, no lobbying or senior_advisors read, no Canada Gazette read, no writes.
   expect(mockState.queries.some((q) => q.__col === 'member_recent_activity')).toBe(false);
   expect(mockState.queries.some((q) => q.__col === 'executive_actions')).toBe(false);
-  for (const col of ['member_attendance', 'member_bios', 'member_corporate', 'member_disclosures']) expect(mockState.queries.some((q) => q.__col === col)).toBe(false);
+  for (const col of ['member_lobbying', 'senior_advisors', 'member_attendance', 'member_bios', 'member_corporate', 'member_disclosures']) expect(mockState.queries.some((q) => q.__col === col)).toBe(false);
   expect(mockState.writes.filter(([, col]) => col !== 'user_events')).toEqual([]);
 
   // Cabinet card → MP profile → back to the Prime Minister screen.
@@ -132,5 +121,5 @@ test('PM & Executive: official sections with sources, documented-record lobbying
   fireEvent.click(await within(list).findByRole('button', { name: 'Open the MP profile of Dominic LeBlanc' }));
   await screen.findByText('← Back to Prime Minister');
   fireEvent.click(screen.getByText('← Back to Prime Minister'));
-  expect(await screen.findByTestId('ca-pm-lobbying')).toBeInTheDocument();
+  expect(await screen.findByTestId('ca-pm-expenses')).toBeInTheDocument();
 }, 90000); // full app render

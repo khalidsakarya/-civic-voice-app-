@@ -40,13 +40,12 @@ describe('Canadian PM profile', () => {
     expect(body).not.toContain('memberCorporateData');
     expect(body).not.toMatch(/PMO Phone|tel:${sec.phone}/); // unverified phone number is not displayed
   });
-  test('lobbying and disclosures come only from official records, never the name-matched or summarised documents', () => {
-    // Lobbying: PMO communication reports under their own key; ethics: the registry declarations document.
-    expect(body).toContain('preparePmLobbying(memberLobbyingData[CA_PM_LOBBY_KEY])');
+  test('no lobbying section (registry downloads cannot be retrieved automatically); disclosures only from the registry document', () => {
+    expect(body).not.toContain('memberLobbyingData');
+    expect(body).not.toContain('Lobbying Communications');
+    expect(app).toContain("so the stored reports (to 2026-05-01) would go stale; they stay in member_lobbying, unread.");
     expect(body).toContain('prepareEthicsDisclosures(cpd.ethics_disclosures)');
-    expect(body).not.toContain("memberLobbyingData['Mark Carney']");
     expect(body).not.toContain("memberDisclosureData['Mark Carney']");
-    expect(body).toContain('does not establish a personal relationship, an agreement, a conflict of interest or any wrongdoing');
   });
   test('the federal hub card no longer shows a controversy counter', () => {
     expect(app).toContain('meta="24th PM · Mark Carney"');
