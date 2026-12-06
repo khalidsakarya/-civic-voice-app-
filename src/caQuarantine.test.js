@@ -34,12 +34,18 @@ describe('helpers', () => {
 
 describe('Canadian PM profile', () => {
   const body = fnBody('renderCarneyDetail');
-  test('controversies, promises, lobbying, corporate affiliations and financial disclosures are gated', () => {
+  test('controversies, promises and corporate affiliations stay gated', () => {
     expect(body).toContain("{!CA_QUARANTINE.controversies && renderControversiesSection('Mark Carney'");
     expect(body).toContain("{!CA_QUARANTINE.promiseTracker && renderPromiseTrackerSection('Mark Carney'");
-    expect(body).toContain('{!CA_QUARANTINE.lobbying && (() => {');
     expect(body).toContain('{!CA_QUARANTINE.corporateAffiliations && (() => {');
-    expect(body).toContain('{!CA_QUARANTINE.financialDisclosures && (() => {');
+  });
+  test('lobbying and disclosures come only from official records, never the name-matched or summarised documents', () => {
+    // Lobbying: PMO communication reports under their own key; ethics: the registry declarations document.
+    expect(body).toContain('preparePmLobbying(memberLobbyingData[CA_PM_LOBBY_KEY])');
+    expect(body).toContain('prepareEthicsDisclosures(cpd.ethics_disclosures)');
+    expect(body).not.toContain("memberLobbyingData['Mark Carney']");
+    expect(body).not.toContain("memberDisclosureData['Mark Carney']");
+    expect(body).toContain('does not establish a personal relationship, an agreement, a conflict of interest or any wrongdoing');
   });
   test('the federal hub card no longer shows a controversy counter', () => {
     expect(app).toContain('meta="24th PM · Mark Carney"');
