@@ -87,7 +87,13 @@ test('official senators only, derived counts and groups, Canada-only votes by se
   // Panel: official fields and link, the same vote selection, no legacy senator sections or reads.
   fireEvent.click(within(adler).getByText('Charles S. Adler'));
   const profile = await screen.findByTestId('ca-senator-official-profile');
-  expect(within(profile).getByRole('link')).toHaveAttribute('href', 'https://sencanada.ca/en/senators/adler-x/');
+  expect(within(profile).getByRole('link', { name: /Charles S\. Adler on sencanada\.ca/ })).toHaveAttribute('href', 'https://sencanada.ca/en/senators/adler-x/');
+  expect(within(profile).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
+    'https://sencanada.ca/en/senators/adler-x/', 'https://sencanada.ca/en/in-the-chamber/votes/45-1', 'https://sencanada.ca/en/attendance/',
+    'https://sencanada.ca/en/committees/', 'https://sencanada.ca/en/proactive/', 'https://seo-cse.sencanada.ca/en/public-registry/',
+  ]);
+  expect(screen.queryByText(/Corporate Connections/)).toBeNull(); // placeholder card removed
+  expect(screen.queryByText(/live feed coming/)).toBeNull();
   expect(screen.getByText('On the advice of Trudeau, Justin (Lib.)')).toBeInTheDocument();
   expect(screen.getByText('Supporting')).toBeInTheDocument();
   for (const heading of [/Voting History/, /Attendance Record/, /Office Expense Reports/, /Biography/, /Financial Disclosures/, /Contact Your Senator/]) expect(screen.queryByText(heading)).toBeNull();

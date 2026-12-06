@@ -87,13 +87,18 @@ import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
 import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, loadCachedCanadianBills, saveCachedCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 import { loadCaBillVotes, saveCaBillVotes, nextCaBillVote } from './utils/canadianBillVotes';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
+import CaMpRecords from './components/CaMpRecords';
+import { CA_HOUSE_DIVISIONS_DOC, caMpRecordId } from './utils/canadianMpRecords';
+
 import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
 import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './utils/mpVoteDisplay';
 import { CA_QUARANTINE, CA_OFFICIAL_SPENDING_LINKS, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
 import { CA_CABINET_ACTIVATION, CA_MINISTRY_COLLECTION, CA_MINISTRY_FILTERS, CA_MINISTRY_LIMIT, CA_CABINET_OFFICIAL_URL, CA_SECRETARIES_OFFICIAL_URL, CA_MINISTRY_HOC_URL, prepareMinistry, caPmHeaderFields } from './utils/canadianCabinet';
 import { CA_PM_NAME, CA_PM_HOC_PROFILE_URL, CA_PM_HOC_EXPENDITURES_URL, CA_PM_NEWS_URL, CA_ETHICS_REGISTRY_URL, CA_GEDS_DATASET_URL, decodeHtmlEntities, dateOnly, isVerifiedPmoStaff, pmNewsFromProfile, prepareEthicsDisclosures } from './utils/canadianPmProfile';
-import { CA_SENATE_ACTIVATION, CA_SENATE_FILTERS, CA_SENATE_LIMIT, CA_SENATE_SEATS, CA_SENATE_CACHE_KEY, CA_SENATE_CACHE_TTL_MS, CA_SENATORS_OFFICIAL_URL, prepareOfficialSenators, senatorVoteId, senateSeatSummary, senateGroups, senateLabel } from './utils/canadianSenators';
+import { CA_SENATE_ACTIVATION, CA_SENATE_FILTERS, CA_SENATE_LIMIT, CA_SENATE_SEATS, CA_SENATE_CACHE_KEY, CA_SENATE_CACHE_TTL_MS, CA_SENATORS_OFFICIAL_URL, caSenatorOfficialLinks, prepareOfficialSenators, senatorVoteId, senateSeatSummary, senateGroups, senateLabel } from './utils/canadianSenators';
+/** A Canadian MP from the official House of Commons roster (src/utils/canadianMps.js mapOfficialMp). */
+const isCaOfficialMp = (m) => !!m && m.officialSource === 'ourcommons' && Number.isInteger(m.personId);
 
 /** Canadian province/territory display names shared by voting location gate and `getRegionCountry` (see docs/SUBNATIONAL_DATA_MODEL.md). */
 const CANADA_PROVINCE_TERRITORY_NAMES_REGION_GATE = [
@@ -2976,6 +2981,9 @@ function App() {
   const [memberLobbyingLoading, setMemberLobbyingLoading] = useState({});
   const [lobbyShowAll, setLobbyShowAll] = useState(false);
   const [memberVotesData, setMemberVotesData] = useState({});
+  // Official House of Commons records of Canadian MPs (engine/canada-house-records-update.cjs), keyed by PersonId.
+  const [caMpRecords, setCaMpRecords] = useState({});
+  const [caHouseDivisions, setCaHouseDivisions] = useState(undefined);
   const [memberVotesLoading, setMemberVotesLoading] = useState({});
   const [memberAttendanceData, setMemberAttendanceData] = useState({});
   const [memberAttendanceLoading, setMemberAttendanceLoading] = useState({});
@@ -3745,7 +3753,7 @@ function App() {
   // Fetch voting records when Canadian MP detail opens; reset lobbying show-more; auto-expand sections
   useEffect(() => {
     if (view !== 'member-detail' || !selectedMember?.name) return;
-    fetchMemberVotes(selectedMember);
+    if (!isCaOfficialMp(selectedMember)) fetchMemberVotes(selectedMember); // official MPs: House records (CaMpRecords)
     setLobbyShowAll(false);
     setExpandedSections(prev => ({ ...prev, voting: true, attendance: true }));
   }, [view, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -3917,7 +3925,7 @@ function App() {
   // Fetch attendance when Canadian MP detail or PM detail opens
   useEffect(() => {
     if (view === 'canada-pm-detail') return; // the PM screen has no attendance section
-    if (view !== 'member-detail' || !selectedMember?.name) return;
+    if (view !== 'member-detail' || !selectedMember?.name || isCaOfficialMp(selectedMember)) return;
     fetchMemberAttendance(selectedMember);
   }, [view, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -4209,10 +4217,30 @@ function App() {
     fetchMemberCommittees(selectedMember);
   }, [showMemberPanel, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fetch committees when Canadian MP detail opens
+  // Fetch committees when Canadian MP detail opens (official MPs: House records below)
   useEffect(() => {
-    if (view !== 'member-detail' || !selectedMember?.name) return;
+    if (view !== 'member-detail' || !selectedMember?.name || isCaOfficialMp(selectedMember)) return;
     fetchMemberCommittees(selectedMember);
+  }, [view, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Official House of Commons records of a Canadian MP: 3 document reads per MP, plus the shared division list once.
+  useEffect(() => {
+    if (view !== 'member-detail' || !isCaOfficialMp(selectedMember)) return;
+    const pid = selectedMember.personId;
+    if (caMpRecords[pid]) return;
+    setCaMpRecords(prev => ({ ...prev, [pid]: { loading: true } }));
+    const read = async (col, id) => {
+      try { const snap = await getDoc(doc(db, col, id)); return snap.exists() ? snap.data() : null; }
+      catch (err) { console.warn(`[CaMpRecords] ${col}/${id} read failed:`, err.message); return null; }
+    };
+    (async () => {
+      const [votes, committees, expenses, divisions] = await Promise.all([
+        read('member_votes', caMpRecordId(pid)), read('member_committees', caMpRecordId(pid)), read('member_expenses', caMpRecordId(pid)),
+        caHouseDivisions !== undefined ? Promise.resolve(caHouseDivisions) : read('member_votes', CA_HOUSE_DIVISIONS_DOC),
+      ]);
+      if (caHouseDivisions === undefined) setCaHouseDivisions(divisions);
+      setCaMpRecords(prev => ({ ...prev, [pid]: { loading: false, votes, committees, expenses } }));
+    })();
   }, [view, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch committees when UK MP detail opens
@@ -4264,7 +4292,7 @@ function App() {
   useEffect(() => {
     const leaderNames = { 'canada-pm-detail': 'Mark Carney', 'president-detail': 'Donald Trump', 'uk-pm-detail': 'Keir Starmer', 'albanese-detail': 'Anthony Albanese' };
     const isLeader = view in leaderNames;
-    const name = leaderNames[view] ?? (view === 'member-detail' ? selectedMember?.name : null);
+    const name = leaderNames[view] ?? (view === 'member-detail' && !isCaOfficialMp(selectedMember) ? selectedMember?.name : null);
     if (!name) return;
     fetchMemberExpenses({ name }, { skipDocTypeFilter: isLeader });
   }, [view, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -33309,8 +33337,13 @@ function App() {
           );
         })()}
 
+        {/* Official Canadian MP: committees and roles, voting record, expenditures, parliamentary work, ethics registry */}
+        {isCaOfficialMp(selectedMember) && (
+          <CaMpRecords member={selectedMember} records={{ ...(caMpRecords[selectedMember.personId] || { loading: true }), divisions: caHouseDivisions }} />
+        )}
+
         {/* MP COMMITTEES */}
-        {(() => {
+        {!isCaOfficialMp(selectedMember) && (() => {
           const liveCom = memberCommitteeData[selectedMember.name];
           const isLoadingCom = !!memberCommitteeLoading[selectedMember.name];
           const hasLive = liveCom && liveCom.length > 0;
@@ -33344,7 +33377,7 @@ function App() {
           );
         })()}
 
-        {(() => {
+        {!isCaOfficialMp(selectedMember) && (() => {
           const liveDocs = memberVotesData[selectedMember.name];
           const isLiveVotes = liveDocs && liveDocs.length > 0;
           const isLoadingVotes = !!memberVotesLoading[selectedMember.name];
@@ -33424,7 +33457,7 @@ function App() {
           );
         })()}
 
-        {(() => {
+        {!isCaOfficialMp(selectedMember) && (() => {
           const liveDocs  = memberAttendanceData[selectedMember.name];
           const liveDoc   = liveDocs && liveDocs.length > 0 ? liveDocs[0] : null;
           const isLive    = !!liveDoc;
@@ -33535,7 +33568,7 @@ function App() {
           );
         })()}
 
-        {(() => {
+        {!isCaOfficialMp(selectedMember) && (() => {
           const liveExp = memberExpenseData[selectedMember.name];
           const isLoadingExp = !!memberExpenseLoading[selectedMember.name];
           const hasLiveExp = liveExp && liveExp.length > 0;
@@ -36802,11 +36835,16 @@ function App() {
             </div>
           </div>
 
-          {/* Official profile: biography, committees, contact details, votes and attendance are published by the Senate */}
+          {/* Official Senate records. The Senate publishes biographies, committee memberships, votes, attendance and expenses
+              on sencanada.ca; they are linked here (not copied) while the Senate's reuse terms are being clarified. */}
           <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 mb-6" data-testid="ca-senator-official-profile">
-            <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-2">Official Senate profile</h3>
-            <p className="text-sm text-gray-600 mb-3">The senator's biography, committee memberships, contact details and Senate votes are published by the Senate of Canada.</p>
-            <a href={senProfileUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline font-medium text-sm">{s.name} on sencanada.ca ↗</a>
+            <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-2">Official Senate records</h3>
+            <p className="text-sm text-gray-600 mb-3">Published by the Senate of Canada and the Senate Ethics Officer. Each link opens the official page.</p>
+            <ul className="space-y-1 text-sm">
+              {caSenatorOfficialLinks(s, senProfileUrl).map(l => (
+                <li key={l.key}><a href={l.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline">{l.label} ↗</a>{l.note && <span className="text-xs text-gray-500"> · {l.note}</span>}</li>
+              ))}
+            </ul>
           </div>
 
           {/* Canadian v1 quarantine: senator records of unverified origin (see CA_QUARANTINE.senateLegacyRecords) */}
@@ -37158,37 +37196,6 @@ function App() {
             );
           })()}
 
-          {/* Corporate Connections */}
-          <div className="bg-white rounded-lg shadow-md mb-6">
-            <div onClick={() => toggleSection('corporate')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-              <div className="flex items-center gap-3">
-                <Briefcase className="w-6 h-6 text-indigo-600" />
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold text-gray-800">💼 Corporate Connections</h2>
-                  {coverageBadge('partial', 'Registered lobbying records only', 'Unregistered connections not included')}
-                </div>
-              </div>
-              {expandedSections.corporate ? <ChevronDown className="w-6 h-6" /> : <ChevronRight className="w-6 h-6" />}
-            </div>
-            {expandedSections.corporate && (
-              <div className="px-6 pb-6">
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-5">
-                  <div className="flex items-start gap-3">
-                    <span className="text-2xl flex-shrink-0">🏢</span>
-                    <div>
-                      <p className="text-sm font-bold text-blue-900 mb-2">Official data available — live feed coming</p>
-                      <p className="text-sm text-blue-800 leading-relaxed mb-3">
-                        Corporate connections can be derived from <strong>Canada's Lobbying Registry</strong> — showing which companies have registered to lobby this senator and on what issues. We are building this connection.
-                      </p>
-                      <p className="text-xs text-amber-700 italic mt-2">
-                        ⚠️ Only registered lobbying relationships are captured. Informal, unregistered, or prior-to-appointment corporate roles are not included in any public database.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
     </div>
