@@ -1,5 +1,7 @@
 # Weekly refresh of the Prime Minister profile documents in leader_profile_data (senior PMO staff from GEDS open data,
-# Ethics Commissioner public-registry declarations, pm.gc.ca news). Script: engine/canada-pm-profile-update.cjs.
+# Ethics Commissioner public-registry declarations, pm.gc.ca news, PSPC ministers' office expenses), plus read-only checks
+# of the stored term, mandate-priority and contact records (a difference fails the run; nothing is corrected automatically).
+# Script: engine/canada-pm-profile-update.cjs.
 #
 # - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_PM_PROFILE_AUTO_UPDATE_ENABLED is 'true'.
 # - Manual runs default to "check": nothing is written.

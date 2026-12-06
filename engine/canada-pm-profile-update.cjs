@@ -1,5 +1,6 @@
 /**
- * Prime Minister profile refresh: three documents of `leader_profile_data` (see engine/lib/canada-pm-profile.cjs).
+ * Prime Minister profile refresh: four documents of `leader_profile_data` (see engine/lib/canada-pm-profile.cjs), plus
+ * read-only consistency checks of the term, mandate-priority and contact records (differences are reported, not written).
  * Workflow: .github/workflows/canada-pm-profile-update.yml (weekly, disabled until CA_PM_PROFILE_AUTO_UPDATE_ENABLED=true).
  *
  * DRY RUN BY DEFAULT. Modes (anything else is refused):
@@ -27,7 +28,9 @@ const P = require('./lib/canada-pm-profile.cjs');
 
 const MANAGED_BY = 'civic-voice-app engine/canada-pm-profile-update.cjs';
 const PLAN_FILE = 'pm-profile-plan.json';
-const SOURCES = ['advisors', 'ethics', 'activity'];
+const SOURCES = ['advisors', 'ethics', 'activity', 'expenses'];
+/** Stored records compared read-only with their official sources each run (drift is reported, never written here). */
+const CHECKED_DOCS = { term_information: 'ca-carney-term-information', key_policy_areas: 'ca-carney-key-policy-areas', contact_information: 'ca-carney-contact-information' };
 
 function parseArgs(argv) {
   const out = { write: false, reportDir: null, applyPlan: null, approvePlan: null };
@@ -51,12 +54,14 @@ function parseArgs(argv) {
 /** Default fetchers: each returns { doc, errors, warnings }. */
 function defaultFetchers({ retrievedAt, today }) {
   return {
-    advisors: async () => { const doc = await P.fetchAdvisors({ retrievedAt }); return { doc, errors: P.validateAdvisorsDoc(doc) }; },
+    advisors: async () => { const { doc, pmoAddress } = await P.fetchAdvisors({ retrievedAt }); return { doc, pmoAddress, errors: P.validateAdvisorsDoc(doc) }; },
     ethics: async () => {
       const r = await P.fetchEthics({ retrievedAt });
       return { doc: r.doc, errors: P.validateEthicsDoc(r.doc, { clientIds: r.clientIds, expectedTotal: r.total, today }) };
     },
     activity: async () => { const doc = await P.fetchActivity({ retrievedAt }); return { doc, errors: P.validateActivityDoc(doc, { today }) }; },
+    expenses: async () => { const doc = await P.fetchExpenses({ retrievedAt }); return { doc, errors: P.validateExpensesDoc(doc, { today }) }; },
+    checks: () => P.fetchChecks(),
   };
 }
 
@@ -85,11 +90,13 @@ function renderSummary(r) {
   const lines = [`## Prime Minister profile refresh: ${r.mode}`, '', `Result: **${r.status}** · project \`${r.firebase_project || 'n/a'}\` · started ${r.started_at}`, ''];
   for (const d of r.docs) lines.push(`- \`${P.COLLECTION}/${d.id}\` (${d.source}): **${d.decision || 'n/a'}**${d.count != null ? ` · ${d.count} entries` : ''}${d.error ? ` · ${String(d.error).replace(/\|/g, '/')}` : ''}`);
   if (r.plan_sha256) lines.push('', `Plan: \`${PLAN_FILE}\` · SHA-256 \`${r.plan_sha256}\``);
+  if (r.drift && r.drift.length) lines.push('', '**Stored records that differ from the official source (correct them through an approved write):**', ...r.drift.map((x) => `- ${x.replace(/\|/g, '/')}`));
+  if (r.check_error) lines.push('', `Consistency check could not run: ${String(r.check_error).replace(/\|/g, '/')}`);
   if (r.error) lines.push('', `**${String(r.error).replace(/\|/g, '/')}**`);
   return `${lines.join('\n')}\n`;
 }
 
-const countOf = (doc) => (doc ? (doc.advisors || doc.declarations || doc.items || []).length : null);
+const countOf = (doc) => (doc ? (doc.advisors || doc.declarations || doc.items || doc.periods || []).length : null);
 
 async function runUpdate({
   write = false,
@@ -106,7 +113,7 @@ async function runUpdate({
   const startedAt = now.toISOString();
   const today = startedAt.slice(0, 10);
   const mode = applyPlan ? 'apply_plan' : write ? 'scheduled_write' : 'dry_run';
-  const r = { mode, started_at: startedAt, status: null, firebase_project: null, docs: [], plan_sha256: null, error: null, backups: [] };
+  const r = { mode, started_at: startedAt, status: null, firebase_project: null, docs: [], plan_sha256: null, error: null, backups: [], drift: [], check_error: null };
   let db = null;
   fs.mkdirSync(reportDir, { recursive: true });
   try {
@@ -141,7 +148,7 @@ async function runUpdate({
     for (const s of SOURCES) {
       try {
         const out = await f[s]();
-        fetched[s] = out.errors && out.errors.length ? { error: `validation failed: ${out.errors.slice(0, 5).join('; ')}` } : { doc: out.doc };
+        fetched[s] = out.errors && out.errors.length ? { error: `validation failed: ${out.errors.slice(0, 5).join('; ')}` } : { doc: out.doc, pmoAddress: out.pmoAddress };
       } catch (err) {
         fetched[s] = { error: String((err && err.message) || err).slice(0, 300) };
       }
@@ -180,13 +187,28 @@ async function runUpdate({
         entry.decision = 'updated';
       }
     }
+    // Read-only consistency checks: a source that cannot be reached is reported; differences are reported as drift.
+    try {
+      const official = f.checks ? await f.checks() : null;
+      if (official) {
+        const stored = {};
+        for (const [section, id] of Object.entries(CHECKED_DOCS)) {
+          const snap = await db.collection(P.COLLECTION).doc(id).get();
+          stored[section] = snap.exists ? snap.data() : null;
+        }
+        r.drift = P.compareChecks({ ...official, pmoAddress: fetched.advisors && fetched.advisors.pmoAddress }, stored);
+      }
+    } catch (err) {
+      r.check_error = String((err && err.message) || err).slice(0, 300);
+    }
+
     if (planWrites.length) {
       const text = `${JSON.stringify({ created_at: startedAt, firebase_project: r.firebase_project, collection: P.COLLECTION, writes: planWrites }, null, 2)}\n`;
       fs.writeFileSync(path.join(reportDir, PLAN_FILE), text, 'utf8');
       r.plan_sha256 = P.sha256(text);
     }
     const failed = r.docs.filter((d) => d.decision === 'source_failed' || d.decision === 'refuse_other_owner').length;
-    r.status = failed === SOURCES.length ? 'FAILED' : failed ? 'PARTIAL' : write ? 'DONE' : 'DRY_RUN';
+    r.status = failed === SOURCES.length ? 'FAILED' : failed ? 'PARTIAL' : r.drift.length || r.check_error ? 'DRIFT' : write ? 'DONE' : 'DRY_RUN';
   } catch (err) {
     r.status = 'FAILED';
     r.error = String((err && err.message) || err).slice(0, 500);
@@ -210,10 +232,12 @@ if (require.main === module) {
   runUpdate({ write: args.write, applyPlan: args.applyPlan, approvePlan: args.approvePlan, ...(args.reportDir && { reportDir: args.reportDir }) }).then((r) => {
     console.log(`[pm-profile] ${r.mode}: ${r.status}${r.firebase_project ? ` (project ${r.firebase_project})` : ''}`);
     for (const d of r.docs) console.log(`[pm-profile]   ${d.id}: ${d.decision}${d.count != null ? ` (${d.count})` : ''}${d.error ? ` - ${d.error}` : ''}`);
+    for (const x of r.drift || []) console.log(`[pm-profile]   drift: ${x}`);
+    if (r.check_error) console.log(`[pm-profile]   consistency check could not run: ${r.check_error}`);
     if (r.plan_sha256) console.log(`[pm-profile] plan ${PLAN_FILE} SHA-256 ${r.plan_sha256}`);
     if (r.error) console.log(`[pm-profile] ${r.error}`);
-    if (['FAILED', 'PARTIAL'].includes(r.status)) process.exitCode = 1;
+    if (['FAILED', 'PARTIAL', 'DRIFT'].includes(r.status)) process.exitCode = 1;
   });
 }
 
-module.exports = { MANAGED_BY, PLAN_FILE, parseArgs, decide, withProvenance, renderSummary, runUpdate };
+module.exports = { MANAGED_BY, PLAN_FILE, SOURCES, CHECKED_DOCS, parseArgs, decide, withProvenance, renderSummary, runUpdate };

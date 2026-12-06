@@ -23,6 +23,11 @@ const mockProfile = {
     { id: 'A1', type: 'Gifts (Act)', law: 'Conflict of Interest Act', date_label: 'Disclosed', date: '2026-11-09', fields: [{ label: 'Nature', value: 'Three blankets' }, { label: 'Source', value: 'Treaties 6, 7 & 8' }], url: 'https://www.ethicscanada.ca/en/public-registry/Details?declarationId=A1' },
     { id: 'B2', type: 'Summary Statements (Act)', law: 'Conflict of Interest Act', date_label: 'Disclosed', date: '2025-07-01', fields: [{ label: 'Description', value: 'A blind trust', excerpt: true }], url: 'https://www.ethicscanada.ca/en/public-registry/Details?declarationId=B2' },
   ] },
+  office_expenses: { retrieved_at: '2026-12-06T12:00:00.000Z', source_url: 'https://open.canada.ca/data/en/dataset/508edfe7-0cba-4d76-afe8-d19e42e9df8a', periods: [
+    { fiscal_year: '2025/2026', organization: 'Privy Council Office', title: 'Prime Minister', start_date: '2025-04-01', end_date: '2026-03-31', breakdown: [{ label: 'Personnel', amount: 10470478 }], total: 11612536 },
+    { fiscal_year: '2024/2025', organization: 'Privy Council Office', title: 'Prime Minister', start_date: '2025-03-14', end_date: '2025-03-31', breakdown: [{ label: 'Personnel', amount: 309677 }], total: 319109 },
+  ] },
+  contact_information: { website: 'https://www.pm.gc.ca/en', contact_form: 'https://www.pm.gc.ca/en/connect', phone: '(613) 992-4211', office_name: 'Office of the Prime Minister', mailing_address: { street: '80 Wellington Street', city: 'Ottawa', province: 'Ontario', postal: 'K1A 0A2' } },
   recent_activity: { retrieved_at: '2026-12-06T12:00:00.000Z', items: [{ id: 'n1', title: 'Prime Minister speaks with President of Indonesia', date: '2026-12-05', category: 'readout', description: 'Today, the Prime Minister spoke with Prabowo&nbsp;Subianto.', source_url: 'https://www.pm.gc.ca/en/news/readouts/2026/12/05/x' }] },
 };
 const mockLobby = [
@@ -77,7 +82,7 @@ test('PM & Executive: official sections with sources, documented-record lobbying
   expect(within(lobby).getAllByText('3')[0]).toBeInTheDocument(); // one per report number, since 2025-03-14
   expect(within(lobby).queryByText('Org Before Term')).toBeNull();
   expect(within(lobby).getByText('2026-04-30 · Consultant lobbyist · Communication report no. 101')).toBeInTheDocument();
-  expect(within(lobby).getByText('Reports dated 2025-05-01 to 2026-04-30.')).toBeInTheDocument();
+  expect(within(lobby).getByText(/^Reports dated 2025-05-01 to 2026-04-30\. Later reports are not included yet/)).toBeInTheDocument();
   const lobbyQueries = mockState.queries.filter((q) => q.__col === 'member_lobbying');
   expect(lobbyQueries).toHaveLength(1);
   expect(lobbyQueries[0].constraints).toEqual([
@@ -102,6 +107,15 @@ test('PM & Executive: official sections with sources, documented-record lobbying
   expect(within(act).getByText('Today, the Prime Minister spoke with Prabowo Subianto.')).toBeInTheDocument();
   expect(within(act).getByText(/Latest: 2026-12-05/)).toBeInTheDocument();
 
+  const exp = await open('ca-pm-expenses', '🧾 Office Expenses');
+  expect(within(exp).getByText('CA$11,612,536')).toBeInTheDocument();
+  expect(within(exp).getByText(/2024\/2025 · Prime Minister \(2025-03-14 – 2025-03-31\)/)).toBeInTheDocument();
+
+  const contact = screen.getByTestId('ca-pm-contact');
+  expect(within(contact).getByText('Office of the Prime Minister, 80 Wellington Street, Ottawa Ontario K1A 0A2')).toBeInTheDocument();
+  expect(within(contact).queryByText('(613) 992-4211')).toBeNull();
+  for (const gone of [/Controversies/, /Promise Tracker/, /Corporate Affiliations/]) expect(screen.queryByText(gone)).toBeNull();
+
   const office = await open('ca-pm-office', '🗓️ Office & Term');
   expect(within(office).getByText('Leader of the Liberal Party since')).toBeInTheDocument();
   expect(within(office).getByText('45th Parliament')).toBeInTheDocument();
@@ -109,6 +123,7 @@ test('PM & Executive: official sections with sources, documented-record lobbying
   // No full activity scan, no Canada Gazette read, no ministers' department_heads read, no writes.
   expect(mockState.queries.some((q) => q.__col === 'member_recent_activity')).toBe(false);
   expect(mockState.queries.some((q) => q.__col === 'executive_actions')).toBe(false);
+  for (const col of ['member_attendance', 'member_bios', 'member_corporate', 'member_disclosures']) expect(mockState.queries.some((q) => q.__col === col)).toBe(false);
   expect(mockState.writes.filter(([, col]) => col !== 'user_events')).toEqual([]);
 
   // Cabinet card → MP profile → back to the Prime Minister screen.

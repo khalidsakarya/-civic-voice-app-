@@ -3929,7 +3929,7 @@ function App() {
 
   // Fetch attendance when Canadian MP detail or PM detail opens
   useEffect(() => {
-    if (view === 'canada-pm-detail') { fetchMemberAttendance({ name: 'Mark Carney' }); return; }
+    if (view === 'canada-pm-detail') return; // the PM screen has no attendance section
     if (view !== 'member-detail' || !selectedMember?.name) return;
     fetchMemberAttendance(selectedMember);
   }, [view, selectedMember]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -4005,12 +4005,6 @@ function App() {
         setTrumpCabinetLoading(false);
       }
     })();
-  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Fetch bio for Mark Carney from member_bios when PM profile opens
-  useEffect(() => {
-    if (view !== 'canada-pm-detail') return;
-    fetchMemberBio({ name: 'Mark Carney' });
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Official federal ministry (ministers/ca-min-<PersonId>). No read while the display is pending; the obsolete Canadian
@@ -16741,56 +16735,61 @@ function App() {
           {/* Single-column section layout */}
           <div className="space-y-4">
 
-              {/* Controversies */}
-              {!CA_QUARANTINE.controversies && renderControversiesSection('Mark Carney', toggleCarneySection, expandedCarneySections, '#EF4444')}
-
-              {/* Promise Tracker */}
-              {!CA_QUARANTINE.promiseTracker && renderPromiseTrackerSection('Mark Carney', toggleCarneySection, expandedCarneySections, '#EF4444')}
-
-              {/* Expenses */}
+              {/* Expenses: the Prime Minister's office in PSPC's ministers' offices expenses (refreshed document, else the stored record) */}
               {(() => {
-                const expDocs = memberExpenseData['Mark Carney'];
-                const isLoadingExp = !!memberExpenseLoading['Mark Carney'];
-                const exp = expDocs?.[0] ?? null;
+                const legacy = memberExpenseData['Mark Carney']?.[0] ?? null;
+                const isLoadingExp = !!memberExpenseLoading['Mark Carney'] || cpdLoading;
+                const refreshed = Array.isArray(cpd.office_expenses?.periods) && cpd.office_expenses.periods.length > 0 ? cpd.office_expenses : null;
+                const periods = refreshed ? refreshed.periods : legacy ? [{
+                  fiscal_year: legacy.fiscal_year, organization: legacy.organization, title: legacy.title, start_date: legacy.period_start, end_date: legacy.period_end,
+                  breakdown: Object.entries(legacy.expenses_breakdown || {}).map(([label, amount]) => ({ label, amount })), total: legacy.total_cad,
+                }] : [];
+                const latestYear = periods[0]?.fiscal_year;
+                const current = periods.filter(p => p.fiscal_year === latestYear);
+                const earlier = periods.filter(p => p.fiscal_year !== latestYear);
+                const money = (n) => `CA$${Number(n ?? 0).toLocaleString()}`;
                 return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
+                  <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-expenses">
                     <div onClick={() => toggleCarneySection('expenses')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-xl font-bold text-gray-800">🧾 Expenses</h3>
-                        {isLoadingExp && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {exp && !isLoadingExp && liveBadge(null, 'Quarterly')}
-                        {coverageBadge('limited', 'Ministers and Senior Officials Only', 'Backbench MPs not included')}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-xl font-bold text-gray-800">🧾 Office Expenses</h3>
+                        {isLoadingExp && !periods.length && spinner}
+                        {latestYear && asOf('Fiscal year', latestYear)}
                       </div>
                       <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.expenses ? 'rotate-0' : '-rotate-90'}`} />
                     </div>
                     {expandedCarneySections.expenses && (
                       <div className="px-6 pb-6 space-y-4">
-                        <p className="text-xs text-gray-400 bg-blue-50 border border-blue-100 rounded-lg px-4 py-2">ℹ️ Ministers' office expenses are published quarterly by the Treasury Board Secretariat.{exp?.period ? ` Showing: ${exp.period}.` : ' New quarters typically appear 3–4 months after period end.'}</p>
-                        {exp ? (
+                        <p className="text-xs text-gray-600 bg-blue-50 border border-blue-100 rounded-lg px-4 py-2">Expenses of the Prime Minister's office, paid through the Privy Council Office, as published by Public Services and Procurement Canada for each fiscal year (April to March).</p>
+                        {current.length > 0 ? (
                           <>
-                            <div className="bg-green-50 border border-green-200 rounded-xl p-4 flex items-center justify-between">
-                              <div>
-                                <p className="text-xs text-gray-500 mb-0.5">{exp.fiscal_year ?? ''}{exp.organization ? ` · ${exp.organization}` : ''}</p>
-                                <p className="text-2xl font-bold text-green-700">CA${Number(exp.total_cad ?? 0).toLocaleString()}</p>
-                                {(exp.period_start || exp.period_end) && <p className="text-xs text-gray-400 mt-0.5">{exp.period_start}{exp.period_start && exp.period_end ? ' – ' : ''}{exp.period_end}</p>}
-                              </div>
-                            </div>
-                            {exp.expenses_breakdown && Object.keys(exp.expenses_breakdown).length > 0 && (
-                              <div className="space-y-2">
-                                <p className="text-sm font-semibold text-gray-700">Breakdown</p>
-                                {Object.entries(exp.expenses_breakdown).map(([cat, amt], i) => (
-                                  <div key={i} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100">
-                                    <span className="text-sm text-gray-700">{cat}</span>
-                                    <span className="text-sm font-bold text-gray-900">CA${Number(amt).toLocaleString()}</span>
+                            {current.map((p) => (
+                              <div key={`${p.title}|${p.start_date}`} className="border border-gray-200 rounded-xl p-4 space-y-2">
+                                <div>
+                                  <p className="text-xs text-gray-500">{p.fiscal_year} · {p.title}{p.organization ? ` · ${p.organization}` : ''}</p>
+                                  <p className="text-2xl font-bold text-green-700">{money(p.total)}</p>
+                                  <p className="text-xs text-gray-400">{p.start_date} – {p.end_date}</p>
+                                </div>
+                                {p.breakdown?.length > 0 && p.breakdown.map((b) => (
+                                  <div key={b.label} className="flex items-center justify-between p-2 bg-gray-50 rounded-lg border border-gray-100">
+                                    <span className="text-sm text-gray-700">{b.label}</span>
+                                    <span className="text-sm font-bold text-gray-900">{money(b.amount)}</span>
                                   </div>
                                 ))}
                               </div>
+                            ))}
+                            {earlier.length > 0 && (
+                              <div className="space-y-1">
+                                <p className="text-sm font-semibold text-gray-700">Earlier fiscal years</p>
+                                {earlier.map((p) => <p key={`${p.fiscal_year}|${p.title}|${p.start_date}`} className="text-xs text-gray-600">{p.fiscal_year} · {p.title} ({p.start_date} – {p.end_date}): <strong>{money(p.total)}</strong></p>)}
+                              </div>
                             )}
-                            {exp.source_url && <a href={exp.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center gap-1">📄 View official source</a>}
-                            <a href={CA_PM_HOC_EXPENDITURES_URL} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center gap-1">📄 Member's office expenditures (House of Commons) ↗</a>
+                            <p className="text-xs text-gray-400">
+                              Source: Public Services and Procurement Canada, <a href={refreshed?.source_url || legacy?.source_url || 'https://open.canada.ca/data/en/dataset/508edfe7-0cba-4d76-afe8-d19e42e9df8a'} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Ministers' offices expenses ↗</a> (open data){refreshed?.retrieved_at ? `, retrieved ${dateOnly(refreshed.retrieved_at)}` : ''}. His expenses as Member of Parliament for Nepean are published by the House of Commons: <a href={CA_PM_HOC_EXPENDITURES_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">member expenditures ↗</a>.
+                            </p>
                           </>
                         ) : (
-                          <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoadingExp ? 'Loading…' : 'No expense records found in official database.'}</p>
+                          <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoadingExp ? 'Loading…' : 'Office expenses are not available right now.'}</p>
                         )}
                       </div>
                     )}
@@ -16826,7 +16825,7 @@ function App() {
                             <p className="text-xs text-gray-500 mt-1">Client organizations</p>
                           </div>
                         </div>
-                        <p className="text-xs text-gray-500">Reports dated {pmLobby.firstDate} to {pmLobby.lastDate}.</p>
+                        <p className="text-xs text-gray-500">Reports dated {pmLobby.firstDate} to {pmLobby.lastDate}. Later reports are not included yet: the registry's download site does not allow automated retrieval.</p>
                         <h4 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Organizations with the most reports</h4>
                         <div className="space-y-2">
                           {pmLobby.organizations.slice(0, 10).map((org) => (
@@ -16860,38 +16859,6 @@ function App() {
                   </div>
                 )}
               </div>
-
-              {/* Corporate Affiliations — Canadian v1 quarantine */}
-              {!CA_QUARANTINE.corporateAffiliations && (() => {
-                const liveCorp = memberCorporateData['Mark Carney'];
-                const isLoadingCorp = !!memberCorporateLoading['Mark Carney'];
-                return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                    <div onClick={() => toggleCarneySection('stockTrades')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-xl font-bold text-gray-800">🏢 Corporate Affiliations</h3>
-                        {isLoadingCorp && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {liveCorp?.length > 0 && !isLoadingCorp && liveBadge(null, 'Monthly')}
-                        {coverageBadge('partial', 'Registered interests and lobbying records only', 'Undisclosed holdings not included')}
-                      </div>
-                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 ${expandedCarneySections.stockTrades ? 'rotate-0' : '-rotate-90'}`} />
-                    </div>
-                    <div className={`px-6 pb-6 space-y-3 ${expandedCarneySections.stockTrades ? '' : 'hidden'}`}>
-                      {liveCorp?.length > 0 ? (
-                        liveCorp.map((aff, i) => (
-                          <div key={i} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50">
-                            <p className="font-semibold text-gray-800 text-sm">{aff.company || aff.organization}</p>
-                            {aff.role && <p className="text-xs text-blue-600 font-medium mt-0.5">{aff.role}</p>}
-                            {aff.period && <p className="text-xs text-gray-400 mt-0.5">{aff.period}</p>}
-                          </div>
-                        ))
-                      ) : (
-                        <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoadingCorp ? 'Loading…' : 'No corporate affiliation records found in official database.'}</p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
 
               {/* Ethics disclosures: public declarations in the Ethics Commissioner's registry (refreshed document) */}
               <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-ethics">
@@ -16946,57 +16913,6 @@ function App() {
                   </div>
                 )}
               </div>
-
-              {/* Attendance Record — removed per product decision */}
-              {false && (() => {
-                const attDocs = memberAttendanceData['Mark Carney'];
-                const isLoadingAtt = !!memberAttendanceLoading['Mark Carney'];
-                const att = attDocs?.[0] ?? null;
-                return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                    <div onClick={() => toggleCarneySection('attendance')} className="p-6 cursor-pointer flex items-center justify-between hover:bg-gray-50">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-xl font-bold text-gray-800">📈 Attendance Record</h3>
-                        {isLoadingAtt && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {att && !isLoadingAtt && liveBadge(null, 'Session')}
-                        {coverageBadge('partial', 'Based on recorded votes only', 'Unrecorded absences not included')}
-                      </div>
-                      <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform duration-200 flex-shrink-0 ${expandedCarneySections.attendance ? 'rotate-0' : '-rotate-90'}`} />
-                    </div>
-                    {expandedCarneySections.attendance && (
-                      <div className="px-6 pb-6">
-                        {att ? (
-                          <div className="space-y-3">
-                            {att.session && <p className="text-xs text-gray-500 font-medium uppercase tracking-wide">{att.session}</p>}
-                            <div className="grid grid-cols-3 gap-3">
-                              {att.attendance_percentage != null && (
-                                <div className="bg-green-50 rounded-lg p-3 text-center">
-                                  <p className="text-2xl font-bold text-green-700">{att.attendance_percentage}%</p>
-                                  <p className="text-xs text-gray-500 mt-0.5">Attendance</p>
-                                </div>
-                              )}
-                              {att.votes_participated != null && (
-                                <div className="bg-blue-50 rounded-lg p-3 text-center">
-                                  <p className="text-2xl font-bold text-blue-700">{att.votes_participated}</p>
-                                  <p className="text-xs text-gray-500 mt-0.5">Votes Participated</p>
-                                </div>
-                              )}
-                              {att.total_votes != null && (
-                                <div className="bg-gray-50 rounded-lg p-3 text-center">
-                                  <p className="text-2xl font-bold text-gray-700">{att.total_votes}</p>
-                                  <p className="text-xs text-gray-500 mt-0.5">Total Votes</p>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{isLoadingAtt ? 'Loading…' : 'No attendance records found in official database.'}</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
 
               {/* Cabinet and ministry — official records only (ministers/ca-min-<PersonId>); staged by CA_CABINET_ACTIVATION */}
               {(() => {
@@ -17073,9 +16989,11 @@ function App() {
               {/* Contact Information */}
               {(() => {
                 const sec = cpd['contact_information'];
-                const hasData = sec && (sec.email || sec.phone || sec.address || sec.website || sec.office_address);
+                // Only details published on pm.gc.ca/en/connect (form, website) or in GEDS (mailing address) are shown. The stored
+                // phone and fax numbers appear on neither, so they are not displayed (the record is unchanged).
+                const hasData = sec && (sec.address || sec.website || sec.office_address || sec.mailing_address || sec.contact_form);
                 return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
+                  <div className="bg-white rounded-lg shadow-md overflow-hidden" data-testid="ca-pm-contact">
                     <div onClick={() => toggleCarneySection('contact')} className="p-6 cursor-pointer sm:cursor-default flex items-center justify-between hover:bg-gray-50 sm:hover:bg-white">
                       <div className="flex items-center gap-2">
                         <h3 className="text-xl font-bold text-gray-800">📧 Contact Information</h3>
@@ -17087,18 +17005,6 @@ function App() {
                     <div className={`px-6 pb-6 ${expandedCarneySections.contact ? '' : 'hidden sm:block'}`}>
                       {hasData ? (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {sec.email && (
-                            <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                              <p className="text-sm text-gray-600 mb-2 font-medium">Official Email</p>
-                              <a href={`mailto:${sec.email}`} className="text-red-600 hover:text-red-800 font-medium break-all">{sec.email}</a>
-                            </div>
-                          )}
-                          {sec.phone && (
-                            <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                              <p className="text-sm text-gray-600 mb-2 font-medium">PMO Phone</p>
-                              <a href={`tel:${sec.phone}`} className="text-green-600 hover:text-green-800 font-medium text-lg">{sec.phone}</a>
-                            </div>
-                          )}
                           {(() => {
                             const ma = sec.mailing_address;
                             const mailing = ma && typeof ma === 'object' ? [sec.office_name, ma.street, [ma.city, ma.province, ma.postal].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
@@ -17117,41 +17023,10 @@ function App() {
                               {sec.contact_form && <a href={sec.contact_form} target="_blank" rel="noopener noreferrer" className="block text-blue-600 hover:underline text-sm mt-1">Contact the Prime Minister (official form) ↗</a>}
                             </div>
                           )}
+                          <p className="text-xs text-gray-400 md:col-span-2">Sources: Office of the Prime Minister (pm.gc.ca/en/connect); mailing address as listed for the Prime Minister's Office in the Government of Canada employee directory (GEDS).</p>
                         </div>
                       ) : (
                         <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{cpdLoading ? 'Loading…' : 'No contact information available yet.'}</p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Key Policy Areas — removed per product decision */}
-              {false && (() => {
-                const sec = cpd['key_policy_areas'];
-                const policies = sec?.policies ?? sec?.items ?? [];
-                return (
-                  <div className="bg-white rounded-lg shadow-md overflow-hidden">
-                    <div onClick={() => toggleCarneySection('policies')} className="p-6 cursor-pointer sm:cursor-default flex items-center justify-between hover:bg-gray-50 sm:hover:bg-white">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-xl font-bold text-gray-800">📋 Key Policy Areas</h3>
-                        {cpdLoading && <span className="text-xs text-blue-500 flex items-center gap-1"><span className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin inline-block" />Fetching…</span>}
-                        {policies.length > 0 && !cpdLoading && liveBadge(null, 'Live')}
-                      </div>
-                      <ChevronDown className={`w-5 h-5 text-gray-400 sm:hidden transition-transform duration-200 ${expandedCarneySections.policies ? 'rotate-0' : '-rotate-90'}`} />
-                    </div>
-                    <div className={`px-6 pb-6 ${expandedCarneySections.policies ? '' : 'hidden sm:block'}`}>
-                      {policies.length > 0 ? (
-                        <div className="flex flex-wrap gap-2">
-                          {policies.map((policy, i) => (
-                            <span key={i} className="flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-800 text-sm font-medium px-3 py-1.5 rounded-full">
-                              <Scale className="w-3.5 h-3.5 flex-shrink-0" />
-                              {typeof policy === 'string' ? policy : policy.name ?? policy.label ?? JSON.stringify(policy)}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-gray-500 italic bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">{cpdLoading ? 'Loading…' : 'No policy data available yet.'}</p>
                       )}
                     </div>
                   </div>
