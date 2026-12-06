@@ -11,8 +11,8 @@ const rec = (personId, role, precedence, extra = {}) => ({
   data_source_retrieved_at: '2026-12-05T12:00:00.000Z', ...extra,
 });
 
-test('the official cabinet display ships pending; the query filters match the proposed read rule', () => {
-  expect(CA_CABINET_ACTIVATION).toBe('pending');
+test('the official cabinet display is activated; the query filters match the deployed read rule', () => {
+  expect(CA_CABINET_ACTIVATION).toBe('official');
   expect(CA_MINISTRY_COLLECTION).toBe('ministers');
   expect(CA_MINISTRY_FILTERS).toEqual([['jurisdiction', '==', 'CA'], ['officialSource', '==', 'ourcommons-ministry']]);
 });

@@ -1,11 +1,13 @@
 /**
- * Shipped state (CA_CABINET_ACTIVATION = 'pending'): the Prime Minister screen shows a "pending official data" cabinet notice
+ * Rollback state (CA_CABINET_ACTIVATION = 'pending', simulated here; the shipped value is 'official'): the Prime Minister screen shows a "pending official data" cabinet notice
  * with pm.gc.ca links, makes no read of `ministers` and no Canadian read of the obsolete `department_heads`, shows no "Live"
  * badge for the cabinet, uses the verified name and riding in the header, and hides senior-advisor biographies while keeping
  * names and titles. Firestore is mocked (no network); every query and write is recorded.
  */
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import App from './App';
+
+jest.mock('./utils/canadianCabinet', () => ({ ...jest.requireActual('./utils/canadianCabinet'), CA_CABINET_ACTIVATION: 'pending' }));
 
 const mockState = { queries: [], writes: [] };
 jest.mock('firebase/firestore', () => {

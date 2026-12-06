@@ -15,7 +15,9 @@
  */
 
 /** 'pending' | 'official' */
-export const CA_CABINET_ACTIVATION = 'pending';
+// 'official' since 2026-12-06: import verified (CV-REC-001-2026-12-05-MINISTRY-IMPORT-CA) and rules 1.2 deployed and verified.
+// Rollback: set back to 'pending' (no data change needed).
+export const CA_CABINET_ACTIVATION = 'official';
 
 export const CA_MINISTRY_COLLECTION = 'ministers';
 export const CA_MINISTRY_FILTERS = [
