@@ -78,6 +78,41 @@ test('pm.gc.ca news: decoded text from the published body, English links, newest
   assert.match(P.validateActivityDoc({ items: doc.items.slice(0, 3) }, { today: TODAY }).join(';'), /at least 5/);
 });
 
+const MOE_2526 = fs.readFileSync(path.join(FIX, 'moe-2025-2026.csv'), 'utf8');
+const MOE_2425 = fs.readFileSync(path.join(FIX, 'moe-2024-2025.csv'), 'utf8');
+const expensesDoc = () => P.buildExpensesDoc({ rows: [...P.parseMoeRows(MOE_2526), ...P.parseMoeRows(MOE_2425)], files: [{ name: 'Data file 2025 - 2026', url: 'https://donnees-data.tpsgc-pwgsc.gc.ca/x.csv', last_modified: null }], retrievedAt: T });
+
+test('Ministers\' office expenses: Prime Minister rows only, labelled standard objects, totals as published, newest first', () => {
+  const doc = expensesDoc();
+  assert.deepStrictEqual(doc.periods.map((p) => [p.fiscal_year, p.title, p.start_date, p.end_date, p.total]), [
+    ['2025/2026', 'Prime Minister', '2025-04-01', '2026-03-31', 11612536],
+    ['2025/2026', 'Prime Minister—Exempt Staff working in Ministers\' Regional Offices', '2025-12-01', '2026-03-31', 156133], // footnote marker dropped
+    ['2024/2025', 'Prime Minister', '2025-03-14', '2025-03-31', 319109], // equals the record already in member_expenses
+  ]);
+  assert.deepStrictEqual(doc.periods[0].breakdown[0], { label: 'Personnel', amount: 10470478 });
+  assert.deepStrictEqual(P.validateExpensesDoc(doc, { today: TODAY }), []);
+  assert.throws(() => P.parseMoeRows(MOE_2526.replace('Minister-title_Titre-ministre_eng', 'Title')), /missing column/);
+  assert.match(P.validateExpensesDoc({ periods: doc.periods.slice(1, 2) }).join(';'), /no "Prime Minister"/);
+});
+
+test('consistency checks: House of Commons term, mandate priorities and GEDS address match the stored records; drift is listed', () => {
+  const houseTerm = P.parseHouseTerm(fs.readFileSync(path.join(FIX, 'house-profile-28286-2026-12-06.xml'), 'utf8'));
+  assert.deepStrictEqual(houseTerm, { prime_minister_current: true, date_sworn_pm: '2025-03-14', date_party_leader: '2025-03-09', date_elected_mp: '2025-04-28', riding: 'Nepean', province: 'Ontario', parliament_number: '45' });
+  const mandate = P.parseMandatePriorities(fs.readFileSync(path.join(FIX, 'pm-mandate-letter-excerpt-2026-12-06.html'), 'utf8'));
+  assert.strictEqual(mandate.length, 7);
+  const pmoAddress = P.pmoAddressFromRows(P.parseGedsPmoRows(GEDS));
+  const stored = {
+    term_information: { date_sworn_pm: '2025-03-14', date_party_leader: '2025-03-09', date_elected_mp: '2025-04-28', riding: 'Nepean', province: 'Ontario', parliament_number: '45' },
+    key_policy_areas: { mandate_priorities: mandate },
+    contact_information: { mailing_address: { street: '80 Wellington Street', city: 'Ottawa' } },
+  };
+  const official = { houseTerm, mandate, connectHtml: '<h2>Contact the Prime Minister</h2>', pmoAddress };
+  assert.deepStrictEqual(P.compareChecks(official, stored), []);
+  const drift = P.compareChecks({ ...official, houseTerm: { ...houseTerm, riding: 'Ottawa Centre' }, mandate: mandate.slice(1) }, stored);
+  assert.strictEqual(drift.length, 2);
+  assert.match(drift.join(';'), /term_information.riding.*Ottawa Centre/);
+});
+
 test('isoFromLongDate and decodeEntities', () => {
   assert.strictEqual(P.isoFromLongDate('November 9, 2026'), '2026-11-09');
   assert.strictEqual(P.isoFromLongDate('February 30, 2026'), null);
@@ -105,6 +140,8 @@ const fetchers = (o = {}) => ({
   advisors: async () => ({ doc: o.advisors || advisorsDoc(), errors: [] }),
   ethics: async () => { const e = ethicsDoc(); return { doc: o.ethics || e.doc, errors: [] }; },
   activity: async () => (o.activityError ? { doc: null, errors: ['stale source'] } : { doc: o.activity || activityDoc(), errors: [] }),
+  expenses: async () => ({ doc: expensesDoc(), errors: [] }),
+  ...(o.checks && { checks: o.checks }),
 });
 const OLD_ADVISORS = { member_name: 'Mark Carney', section: 'senior_advisors', advisors: [{ name: 'Someone', title: 'Chief of Staff', bio: 'x' }], note: 'as announced', last_updated: '2026-06-14T01:01:14.580Z' };
 const common = (db, extra = {}) => ({ now: new Date(T), env: {}, getDb: () => db, verifyProject: async () => 'civic-voice-5ea94', backupWriter: async ({ docId }) => ({ path: `backup-${docId}` }), ...extra });
@@ -114,12 +151,12 @@ test('dry run: nothing written; unmanaged and missing documents go into a plan f
   const dir = tmp();
   const r = await U.runUpdate({ ...common(db), reportDir: dir, fetchers: fetchers() });
   assert.strictEqual(r.status, 'DRY_RUN');
-  assert.deepStrictEqual(r.docs.map((d) => d.decision), ['replace_needs_approval', 'create_needs_approval', 'create_needs_approval']);
+  assert.deepStrictEqual(r.docs.map((d) => d.decision), ['replace_needs_approval', 'create_needs_approval', 'create_needs_approval', 'create_needs_approval']);
   assert.strictEqual(db.writes.length, 0);
   const text = fs.readFileSync(path.join(dir, U.PLAN_FILE), 'utf8');
   assert.strictEqual(P.sha256(text), r.plan_sha256);
   const plan = JSON.parse(text);
-  assert.deepStrictEqual(plan.writes.map((w) => w.id), ['ca-carney-senior-advisors', 'ca-carney-ethics-disclosures', 'ca-carney-recent-activity']);
+  assert.deepStrictEqual(plan.writes.map((w) => w.id), ['ca-carney-senior-advisors', 'ca-carney-ethics-disclosures', 'ca-carney-recent-activity', 'ca-carney-office-expenses']);
   assert.strictEqual(plan.writes[0].previous_fingerprint, P.fingerprintStored(OLD_ADVISORS));
   assert.strictEqual(plan.writes[1].previous_fingerprint, null);
   assert.ok(plan.writes.every((w) => w.fields.member_name === 'Mark Carney' && w.fields.data_refresh.managed_by === U.MANAGED_BY));
@@ -142,18 +179,18 @@ test('apply: exact plan only, after hash and unchanged-state checks; then schedu
   assert.strictEqual(db.writes.length, 0);
   const ok = await U.runUpdate({ ...common(db), reportDir: tmp(), applyPlan: planFile, approvePlan: dry.plan_sha256 });
   assert.strictEqual(ok.status, 'WRITTEN', ok.error);
-  assert.deepStrictEqual(db.writes.map((w) => w.id), ['ca-carney-senior-advisors', 'ca-carney-ethics-disclosures', 'ca-carney-recent-activity']);
+  assert.deepStrictEqual(db.writes.map((w) => w.id), ['ca-carney-senior-advisors', 'ca-carney-ethics-disclosures', 'ca-carney-recent-activity', 'ca-carney-office-expenses']);
   assert.deepStrictEqual(ok.backups, [{ path: 'backup-ca-carney-senior-advisors' }]); // only the existing document is backed up
   assert.ok(!('note' in db.store.get('ca-carney-senior-advisors')) && !('bio' in db.store.get('ca-carney-senior-advisors').advisors[0]), 'unsourced fields are replaced');
   const again = await U.runUpdate({ ...common(db), reportDir: tmp(), applyPlan: planFile, approvePlan: dry.plan_sha256 });
   assert.match(again.error, /changed since the plan/);
   const later = new Date('2026-12-07T12:00:00.000Z');
   const same = await U.runUpdate({ ...common(db), now: later, write: true, reportDir: tmp(), fetchers: fetchers() });
-  assert.deepStrictEqual(same.docs.map((d) => d.decision), ['skip_unchanged', 'skip_unchanged', 'skip_unchanged']);
+  assert.deepStrictEqual(same.docs.map((d) => d.decision), ['skip_unchanged', 'skip_unchanged', 'skip_unchanged', 'skip_unchanged']);
   const fresh = activityDoc();
   fresh.items = fresh.items.slice(1);
   const upd = await U.runUpdate({ ...common(db), now: later, write: true, reportDir: tmp(), fetchers: fetchers({ activity: fresh }) });
-  assert.deepStrictEqual(upd.docs.map((d) => d.decision), ['skip_unchanged', 'skip_unchanged', 'updated']);
+  assert.deepStrictEqual(upd.docs.map((d) => d.decision), ['skip_unchanged', 'skip_unchanged', 'updated', 'skip_unchanged']);
   assert.strictEqual(db.store.get('ca-carney-recent-activity').items.length, 7);
 });
 
@@ -161,9 +198,21 @@ test('a failing source leaves its document unchanged and is reported; another ow
   const db = fakeDb({ 'ca-carney-recent-activity': { section: 'recent_activity', data_refresh: { managed_by: 'someone else' } } });
   const r = await U.runUpdate({ ...common(db), write: true, reportDir: tmp(), fetchers: fetchers({ activityError: true }) });
   assert.strictEqual(r.status, 'PARTIAL');
-  assert.deepStrictEqual(r.docs.map((d) => d.decision), ['create_needs_approval', 'create_needs_approval', 'source_failed']);
+  assert.deepStrictEqual(r.docs.map((d) => d.decision), ['create_needs_approval', 'create_needs_approval', 'source_failed', 'create_needs_approval']);
   assert.strictEqual(U.decide({ data_refresh: { managed_by: 'someone else' } }, {}), 'refuse_other_owner');
   assert.strictEqual(db.writes.length, 0);
+});
+
+test('consistency drift is reported (status DRIFT, exit 1) and never written; an unreachable check source is reported too', async () => {
+  const stored = { 'ca-carney-term-information': { riding: 'Nepean', date_sworn_pm: '2025-03-14' } };
+  const db = fakeDb(stored);
+  const checks = async () => ({ houseTerm: { prime_minister_current: true, riding: 'Ottawa Centre', date_sworn_pm: '2025-03-14' }, mandate: null, connectHtml: null });
+  const r = await U.runUpdate({ ...common(db), reportDir: tmp(), fetchers: fetchers({ checks }) });
+  assert.strictEqual(r.status, 'DRIFT');
+  assert.deepStrictEqual(r.drift, ['term_information.riding: stored "Nepean", House of Commons "Ottawa Centre"']);
+  assert.strictEqual(db.writes.length, 0);
+  const down = await U.runUpdate({ ...common(fakeDb()), reportDir: tmp(), fetchers: fetchers({ checks: async () => { throw new Error('HTTP 503'); } }) });
+  assert.deepStrictEqual([down.status, down.check_error], ['DRIFT', 'HTTP 503']);
 });
 
 test('arguments: unknown, partial or mixed approval arguments are refused', () => {
