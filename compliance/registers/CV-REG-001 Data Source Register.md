@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.6 |
+| **Version** | 0.7 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -199,6 +199,36 @@ to display factual data.
 | **Manual Review Flag Needed?** | Yes when the sources disagree about a person (rejected) or a Cabinet title does not contain the House title (warning; both stored) | Same |
 | **Notes** | **2026-12-06:** Added. Replaces the obsolete Canadian `department_heads` records on the Prime Minister screen. Those records are kept unchanged and are no longer read. Import record: CV-REC-001-2026-12-05-MINISTRY-IMPORT-CA (plan SHA-256 b674c0ddf2452ef23c896df3b7fffb7738b1508acd56af764c4faa8337e2fde2). | **2026-12-06:** Added. Displayed titles come from this source; the House title is kept as `titleHoc` for comparison. |
 
+
+### Federal Sources (continued): Government organizations
+
+| Field | SRC-FED-012 |
+|---|---|
+| **Source ID** | SRC-FED-012 |
+| **Jurisdiction** | Federal |
+| **Level** | Federal |
+| **Data Category** | Executive: federal departments, agencies, Crown corporations and agents of Parliament (identity, portfolio, appropriate minister titles, mandate, links); Public Accounts authorities and expenditures; transfer payments; planned and actual spending and FTEs |
+| **Source Name** | GC InfoBase open datasets (Inventory of Federal Organizations and Interests, Public Accounts, Departmental Plans and Departmental Results Reports) |
+| **Source Owner** | Treasury Board of Canada Secretariat |
+| **Source URL** | Dataset: https://open.canada.ca/data/en/dataset/a35cf382-690c-4221-a971-cf0fd189a46f (files used: organizations, reference values, expenditures and authorities by vote, transfer payments, planned and actual results by program) · Website and evaluation links: https://cdn-rdc.ea-ad.ca/InfoBase/lookups_en.json.js · Open-government organization codes (for proactive-disclosure search links): https://open.canada.ca/data/api/3/action/organization_list?all_fields=true&limit=1000 · Organization profile (linked in the app): https://www.tbs-sct.canada.ca/ems-sgd/edb-bdd/index-eng.html#infographic/dept/{orgId}/intro |
+| **Licence / Terms** | Open Government Licence – Canada (https://open.canada.ca/en/open-government-licence-canada) |
+| **Licence Status** | **Approved** (OGL-Canada 2.0) |
+| **Reporting Period** | Organizations: the latest inventory year in the file. Public Accounts: the latest five fiscal years (2025-26 at the 2026-12-06 offline check). Planned figures: the latest Departmental Plan year (2025-26). Actual FTEs: the latest Departmental Results year (2024-25). Each figure carries its fiscal year on screen. |
+| **Update Frequency** | Inventory: as organizations change; Public Accounts: annually (autumn); Departmental Plans and Results: annually |
+| **App Update Frequency** | Weekly guarded refresh (`.github/workflows/canada-federal-organizations-update.yml`), **disabled** until `CA_ORGANIZATIONS_AUTO_UPDATE_ENABLED` is set (separate approval). The first creation requires Founder approval of the exact content SHA-256. |
+| **Fetch Method** | CSV and JSON over HTTPS; deterministic normalisation, no AI (`engine/lib/canada-federal-organizations.cjs`); guarded updater `engine/canada-federal-organizations-update.cjs` (one managed document; writes only when the content hash changes; refuses a count drop over 10 %, more than 10 removed organizations or a Public Accounts year going backwards; backup before every write) |
+| **Machine Readable?** | Yes (CSV, JSON) |
+| **Personal Information Risk** | None: organizational and financial data. Ministers are not copied; the screen shows the office holder from SRC-FED-010 / SRC-FED-011 only when exactly one current member of the ministry holds the exact official title. |
+| **Public Figure / Official Data?** | Official organizational data |
+| **Transformation Performed** | Field selection; active organizations of seven institutional forms only (ministerial departments, departmental agencies, service agencies, special operating agencies, departmental corporations, agents of Parliament, Crown corporations); Public Accounts summed by organization and fiscal year across votes and statutory items; transfer payments summed by type; FTEs and planned spending summed across programs. No scores, ratings, efficiency or waste measures. |
+| **Display Location in App** | Federal hub → Government Ministries (browse, search, type and portfolio filters) → organization page (mandate, responsible ministers, spending, transfers, people and plans, transparency links) |
+| **Firestore Collection** | `federal_departments`, single document `ca-federal-organizations` (`officialSource: 'gc-infobase'`, `data_refresh.managed_by` set by the updater). The older hand-entered Canadian documents in the same collection, and `department_expenses`, `budget_validation` and `department_heads` for Canada, are kept unchanged and are no longer read. |
+| **Last Fetched Date** | 2026-12-06 (offline check only; not yet written to Firestore) |
+| **Last Verified Date** | 2026-12-06 (offline: 162 organizations; Health Canada figures checked against GC InfoBase) |
+| **Verification Status** | **Needs Review** until the first approved write and read-back |
+| **Manual Review Flag Needed?** | Yes when a safety limit refuses a run, or when a GC InfoBase minister title matches no current minister (the title is shown alone, never guessed) |
+| **Notes** | **2026-12-06:** Added. Replaces the hard-coded list of 15 ministries and the hand-entered budgets, FTEs, grants, travel and hospitality figures and minister names. Citizen-opinion counters of those 15 ministries keep their `department_votes` ids. Deputy heads are not shown (no maintainable official dataset). Audit coverage is a link to the Office of the Auditor General's reports, not a per-organization record. Runbook: `docs/federal-organizations.md`. |
+
 ---
 
 ### Ontario Sources
@@ -269,6 +299,9 @@ fetched date for each cycle.
 **Federal ministry (SRC-FED-010, SRC-FED-011):** *(Licence: Public Registry, Parliament of Canada website terms, reuse clarification pending; pm.gc.ca non-commercial reproduction)*
 > "Source: House of Commons of Canada, Current Ministry (ourcommons.ca); titles: Office of the Prime Minister, Cabinet and Secretaries of State (pm.gc.ca), retrieved [date]. Not an official version."
 
+**GC InfoBase (SRC-FED-012):** *(Licence: Approved — OGL-Canada 2.0)*
+> "Source: Treasury Board of Canada Secretariat, GC InfoBase (open.canada.ca), retrieved [date]. Contains information licensed under the Open Government Licence – Canada. Not an official version."
+
 **Conflict of Interest and Ethics Commissioner:** *(Licence: Public Registry — Parliament website terms)*
 > "Source: Office of the Conflict of Interest and Ethics Commissioner of Canada (ciec-ccie.parl.gc.ca). [Report name and date]. [Direct link to official report.]"
 
@@ -335,3 +368,4 @@ fetched date for each cycle.
 | 0.4 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-008 LEGISinfo (official URLs, Parliament of Canada website terms and reproduction permissions, attribution, "not an official version" presentation requirement, Firestore collection, verification of the 2026-12-01 import: CV-REC-001-2026-12-01-LEGISINFO-IMPORT-CA). Reuse clarification pending. |
 | 0.5 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-009 Senate of Canada senators list (official URLs, Parliament of Canada website terms and the Senate's Permission to Reproduce, attribution, Firestore collection, update approach, verification of the 2026-12-05 import: CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA). Display not yet activated. Reuse clarification pending. |
 | 0.6 | 2026-12-06 | Founder / Data Lead | Added SRC-FED-010 House of Commons Current Ministry and SRC-FED-011 Office of the Prime Minister Cabinet and Secretaries of State pages (official URLs, terms, attribution, Firestore collection, update approach, verification of the 2026-12-05 import: CV-REC-001-2026-12-05-MINISTRY-IMPORT-CA). Rule not deployed; display not yet activated. House reuse clarification pending. |
+| 0.7 | 2026-12-06 | Founder / Data Lead | Added SRC-FED-012 GC InfoBase open datasets (Treasury Board of Canada Secretariat; OGL-Canada) for the Government Ministries section: official URLs, attribution, Firestore document, guarded weekly refresh (disabled until approved), preserved legacy records. First write pending approval of the content hash. |
