@@ -61,12 +61,50 @@ describe('Canadian bills are filtered and cannot be voted on', () => {
 });
 
 describe('Canadian bills browsing (search, filters, 20 per page)', () => {
-  test('both Canadian bills screens render through the shared browser, which receives the official sorted list', () => {
-    expect((app.match(/<CanadianBillBrowser /g) || []).length).toBe(2);
-    expect(app).toMatch(/<CanadianBillBrowser bills=\{mappedBills\}/);
+  test('the Legislative Hub renders the bills through the shared browser, which receives the official sorted list', () => {
+    // The former duplicate "Parliamentary Bills" page (view 'bills', no entry point, broken fields) was removed.
+    expect((app.match(/<CanadianBillBrowser /g) || []).length).toBe(1);
     expect(app).toMatch(/<CanadianBillBrowser bills=\{caBillSource\}/);
     expect(app).not.toMatch(/caBillSource\.map\(bill/);
-    expect(app).not.toMatch(/mappedBills\.map\(bill/);
+    expect(app).not.toMatch(/renderBills\(\)/);
+  });
+
+  test('the Canadian bill detail is the official CaBillDetail view: no generated arguments, summaries or predictions', () => {
+    const start = app.indexOf('const renderBillDetail = () => {');
+    const body = app.slice(start, start + 2500);
+    expect(body).toMatch(/<CaBillDetail/);
+    expect(body).toMatch(/billRecordedVotes\(bill, caBillDivisions\.house, caBillDivisions\.senate\)/);
+    expect(body).toMatch(/canVoteOnCanadianBill\(bill\.id, bills\)/);
+    expect(body).not.toMatch(/prosArguments|consArguments|selectedBill\.summary|selectedBill\.category/);
+    const map = app.slice(app.indexOf('const mapFirestoreBillToCA = '), app.indexOf('const mapFirestoreBillToUS = '));
+    expect(map).not.toMatch(/argumentsFor|argumentsAgainst|citizenImpactScore|predictedOutcome|supportVotes/);
+  });
+
+  test('bill cards show the shared citizen totals (vote_counts), labelled as not a vote in Parliament', () => {
+    const start = app.indexOf('<CanadianBillBrowser bills={caBillSource}');
+    const card = app.slice(start, start + 7000);
+    expect(card).toMatch(/getVC\(vcId, 'support'\)/);
+    expect(card).toMatch(/getVC\(vcId, 'oppose'\)/);
+    expect(card).toMatch(/not a vote in Parliament/);
+    expect(card).not.toMatch(/bill\.pros|bill\.cons|bill\.supportVotes/);
+  });
+
+  test('a failed counter write puts the stored bill choice back, so totals and choices stay consistent', () => {
+    const body = functionBody('voteBill');
+    expect(body).toMatch(/submitVote\(toVoteId\('ca-bill', billId\), 'CA', prev, next\)\.then/);
+    expect(body).toMatch(/ok !== false/);
+    const submit = app.slice(app.indexOf('const submitVote = async'), app.indexOf('const submitVote = async') + 2200);
+    expect(submit).toMatch(/return false;/);
+    expect(submit).toMatch(/return true;/);
+  });
+
+  test('the federal Acts search no longer shows invented enactment dates or unattributed descriptions', () => {
+    const start = app.indexOf('const canadaLawsData = [');
+    const data = app.slice(start, app.indexOf('setLaws(canadaLawsData)'));
+    expect(data).not.toMatch(/dateEnacted|summary:/);
+    expect(app).not.toMatch(/Search for any law, act, or regulation below/);
+    const hub = app.slice(app.indexOf('const renderLegislativeHub = () => {'), app.indexOf('const renderUSLegislativeHub = () => {'));
+    expect(hub).not.toMatch(/dateEnacted|law\.summary|Popular Topics/);
   });
 
   test('the official sort and query are unchanged by the browser (sorting happens once, in fetchBills)', () => {

@@ -26,7 +26,25 @@ const SESSION_RE = /^(\d{1,3})-(\d{1,2})$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Fields that change on every run and must never influence "has this bill changed?" or the plan hash. */
-const VOLATILE_FIELDS = ['last_updated', 'fetched_at', 'data_source_retrieved_at'];
+const VOLATILE_FIELDS = ['last_updated', 'fetched_at', 'data_source_retrieved_at', 'data_refresh'];
+
+const CHAMBERS = ['House of Commons', 'Senate'];
+const MAX_STAGES = 30;
+const MAX_PUBLICATIONS = 20;
+/**
+ * Bill-text publication types whose parl.ca DocumentViewer address was checked against the live site (2026-12-06, C-5):
+ * /DocumentViewer/en/45-1/bill/C-5/first-reading | third-reading | royal-assent, and S-2 and S-205 third-reading. "As passed
+ * by the House of Commons" (or "by the Senate") is the third-reading text only for a bill of that chamber (C- or S-), so the
+ * mapping is limited to those. Any other type ("As amended by committee") is listed without a direct link (the LEGISinfo page
+ * links every version).
+ */
+const PUBLICATION_SLUGS = [
+  { type: 'first reading', slug: 'first-reading' },
+  { type: 'as passed by the house of commons', slug: 'third-reading', prefix: 'C' },
+  { type: 'as passed by the senate', slug: 'third-reading', prefix: 'S' },
+  { type: 'royal assent', slug: 'royal-assent' },
+];
+const PUBLICATION_URL_RE = /^https:\/\/www\.parl\.ca\/DocumentViewer\/en\/\d{1,3}-\d{1,2}\/bill\/[CS]-\d{1,4}\/(first-reading|third-reading|royal-assent)$/;
 
 /** Official status wording -> a closed set of categories used by the UI counters. Unknown wording becomes 'other' (and a warning). */
 const STATUS_CATEGORY = new Map([
@@ -80,6 +98,34 @@ function officialDate(value) {
 const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 /**
+ * The bill's stages in each chamber, as LEGISinfo lists them (BillStages.HouseBillStages / SenateBillStages): the stage
+ * name, its state ("Completed", ...) and the date of that state. The chamber of origin comes first. null when the detail
+ * record carries no stage list (never guessed).
+ */
+function normalizeStages(detail, originatingChamber) {
+  const st = detail && detail.BillStages;
+  if (!st || typeof st !== 'object') return null;
+  const map = (list, chamber) => (Array.isArray(list) ? list : [])
+    .map((s) => ({ chamber, stage: text(s && s.BillStageNameEn), state: text(s && s.StateNameEn), date: officialDate(s && s.StateAsOfDate) }))
+    .filter((s) => s.stage);
+  const house = map(st.HouseBillStages, 'House of Commons');
+  const senate = map(st.SenateBillStages, 'Senate');
+  return originatingChamber === 'Senate' ? [...senate, ...house] : [...house, ...senate];
+}
+
+/** Published versions of the bill's text: [{ type, url }], url only for the address patterns verified above. */
+function normalizePublications(detail, session, numberCode) {
+  const list = detail && Array.isArray(detail.Publications) ? detail.Publications : null;
+  if (!list) return null;
+  const prefix = String(numberCode).charAt(0);
+  return list.map((p) => {
+    const type = text(p && p.PublicationTypeNameEn);
+    const known = PUBLICATION_SLUGS.find((x) => type && x.type === type.toLowerCase() && (!x.prefix || x.prefix === prefix));
+    return { type, url: known ? `https://${LEGISINFO_HOST}/DocumentViewer/en/${session}/bill/${numberCode}/${known.slug}` : null };
+  }).filter((p) => p.type);
+}
+
+/**
  * @param {object} row   one element of the official list feed
  * @param {object|null} detail  the matching per-bill JSON element (sponsor etc.), or null if it could not be fetched
  * @param {{ session: string, retrievedAt: string }} ctx
@@ -104,6 +150,7 @@ function normalizeBill(row, detail, ctx) {
   const d = detail || {};
   const sponsorName = text(d.SponsorPersonName);
   const url = billPageUrl(ctx.session, numberCode);
+  const originatingChamber = row.IsSenateBill ? 'Senate' : row.IsHouseBill ? 'House of Commons' : null;
 
   return {
     id: docIdFor(ctx.session, numberCode),
@@ -123,7 +170,7 @@ function normalizeBill(row, detail, ctx) {
     statusCategory: cat.category,
     latestStage: text(row.LatestCompletedMajorStageNameEn),
     billType: text(row.BillDocumentTypeNameEn),
-    originatingChamber: row.IsSenateBill ? 'Senate' : row.IsHouseBill ? 'House of Commons' : null,
+    originatingChamber,
     sponsor: sponsorName
       ? { name: sponsorName, constituency: text(d.SponsorConstituencyNameEn), title: text(d.SponsorAffiliationTitleEn) }
       : null,
@@ -131,6 +178,8 @@ function normalizeBill(row, detail, ctx) {
     latestStageDate: activity.length ? activity[activity.length - 1] : null,
     royalAssentDate: officialDate(row.ReceivedRoyalAssentDateTime),
     hasLegislativeSummary: d.IsFullLegislativeSummaryAvailable === true || !!text(d.ShortLegislativeSummaryEn),
+    stages: normalizeStages(detail, originatingChamber),
+    publications: normalizePublications(detail, ctx.session, numberCode),
     url,
     sourceUrl: url,
     data_source: {
@@ -194,12 +243,44 @@ function validateBillDoc(doc, { session } = {}) {
   if (!doc.introducedDate) warnings.push('no first-reading date supplied');
   if (!doc.sponsor) warnings.push('no sponsor supplied by LEGISinfo');
 
+  // Legislative history and bill-text versions (optional: records written before they existed have neither).
+  if (doc.stages != null) {
+    if (!Array.isArray(doc.stages)) err('stages must be a list');
+    else {
+      if (doc.stages.length > MAX_STAGES) err(`stages lists ${doc.stages.length} entries (maximum ${MAX_STAGES})`);
+      doc.stages.forEach((s, i) => {
+        const keys = s && typeof s === 'object' ? Object.keys(s).sort().join(',') : '';
+        if (keys !== 'chamber,date,stage,state') { err(`stage ${i + 1} has unexpected fields`); return; }
+        if (!CHAMBERS.includes(s.chamber)) err(`stage ${i + 1} has an unknown chamber`);
+        if (!text(s.stage)) err(`stage ${i + 1} has no name`);
+        if (s.state != null && !text(s.state)) err(`stage ${i + 1} has an empty state`);
+        if (s.date != null && !ISO_DATE_RE.test(s.date)) err(`stage ${i + 1} date is not YYYY-MM-DD`);
+        else if (s.date != null && s.date > today) err(`stage ${i + 1} date is in the future`);
+      });
+    }
+  }
+  if (doc.publications != null) {
+    if (!Array.isArray(doc.publications)) err('publications must be a list');
+    else {
+      if (doc.publications.length > MAX_PUBLICATIONS) err(`publications lists ${doc.publications.length} entries (maximum ${MAX_PUBLICATIONS})`);
+      doc.publications.forEach((p, i) => {
+        const keys = p && typeof p === 'object' ? Object.keys(p).sort().join(',') : '';
+        if (keys !== 'type,url') { err(`publication ${i + 1} has unexpected fields`); return; }
+        if (!text(p.type)) err(`publication ${i + 1} has no type`);
+        if (p.url != null) {
+          if (!PUBLICATION_URL_RE.test(p.url)) err(`publication ${i + 1} link is not a parl.ca bill-text address`);
+          else if (doc.billNumber && !p.url.includes(`/${doc.parliamentSession}/bill/${doc.billNumber}/`)) err(`publication ${i + 1} link is for another bill`);
+        }
+      });
+    }
+  }
+
   // Only these keys may exist (nothing generated, nothing unvetted).
   const allowed = new Set([
     'id', 'country', 'jurisdiction', 'officialSource', 'parliament', 'session', 'parliamentSession', 'billNumber', 'sourceId',
     'legisinfoId', 'title', 'shortTitle', 'longTitle', 'status', 'statusCategory', 'latestStage', 'billType', 'originatingChamber',
-    'sponsor', 'introducedDate', 'latestStageDate', 'royalAssentDate', 'hasLegislativeSummary', 'url', 'sourceUrl', 'data_source',
-    'data_source_retrieved_at', 'last_updated',
+    'sponsor', 'introducedDate', 'latestStageDate', 'royalAssentDate', 'hasLegislativeSummary', 'stages', 'publications', 'url',
+    'sourceUrl', 'data_source', 'data_source_retrieved_at', 'last_updated', 'data_refresh',
   ]);
   for (const k of Object.keys(doc)) if (!allowed.has(k)) err(`unexpected field "${k}"`);
   return { errors, warnings };
@@ -261,8 +342,8 @@ function planHash(docs) {
 }
 
 module.exports = {
-  LEGISINFO_HOST, LEGISINFO_BASE, OFFICIAL_SOURCE, DOC_ID_RE, VOLATILE_FIELDS,
+  LEGISINFO_HOST, LEGISINFO_BASE, OFFICIAL_SOURCE, DOC_ID_RE, VOLATILE_FIELDS, PUBLICATION_URL_RE,
   parseSession, listUrl, billPageUrl, billDetailUrl, docIdFor, toVoteId, voteIdForDoc,
-  statusCategory, officialDate, normalizeBill, validateBillDoc, validateFeed, detailMatchesRow,
+  statusCategory, officialDate, normalizeStages, normalizePublications, normalizeBill, validateBillDoc, validateFeed, detailMatchesRow,
   stableDoc, fingerprint, changedFields, planHash,
 };

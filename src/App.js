@@ -87,6 +87,8 @@ import { FirestoreDebugPanel } from './dev/FirestoreDebugPanel';
 import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBills, loadCachedCanadianBills, saveCachedCanadianBills, CA_OFFICIAL_BILLS_FILTERS, CA_OFFICIAL_BILLS_LIMIT, CA_BILLS_UNAVAILABLE_MESSAGE, CA_BILLS_OFFICIAL_URL } from './utils/canadianBills';
 import { loadCaBillVotes, saveCaBillVotes, nextCaBillVote } from './utils/canadianBillVotes';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
+import CaBillDetail from './components/CaBillDetail';
+import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
 import CaSenatorRecords from './components/CaSenatorRecords';
 import { CA_SENATE_DIVISIONS_DOC, caSenRecordId } from './utils/canadianSenatorRecords';
@@ -1952,11 +1954,12 @@ function App() {
   const [congressError, setCongressError] = useState(null);
   const [auMemberVotes, setAuMemberVotes] = useState(() => { try { return JSON.parse(localStorage.getItem('cvAuMemberVotes') || '{}'); } catch { return {}; } });
   const [expandedAuBills, setExpandedAuBills] = useState({});
-  const [expandedCaBills, setExpandedCaBills] = useState({});
   const [expandedUsBills, setExpandedUsBills] = useState({});
   // The visitor's own vote per Canadian bill (kept across reloads); the ref is read synchronously by voteBill.
   const [caBillVotes, setCaBillVotes] = useState(() => loadCaBillVotes(typeof window !== 'undefined' ? window.localStorage : null));
   const caBillVotesRef = useRef(caBillVotes);
+  // The House and Senate recorded-vote lists (two shared documents), read once when a Canadian bill is first opened.
+  const [caBillDivisions, setCaBillDivisions] = useState({ status: 'idle', house: null, senate: null });
   const [selectedAuState, setSelectedAuState] = useState(null);
   const [showAuEconomicModal, setShowAuEconomicModal] = useState(false);
   const [showAuTaxExemptModal, setShowAuTaxExemptModal] = useState(false);
@@ -2113,9 +2116,9 @@ function App() {
     }
     if ((view === 'bill-detail' || view === 'us-bill-detail') && selectedBill) {
       const num = selectedBill.billNumber || selectedBill.number || '';
-      const raw = (selectedBill.description || selectedBill.summary || '').slice(0, 160);
+      const raw = (selectedBill.description || selectedBill.summary || selectedBill.longTitle || '').slice(0, 160);
       return {
-        title: `${num}: ${selectedBill.title} | Civic Voice`,
+        title: `${num}: ${selectedBill.title || selectedBill.shortTitle || ''} | Civic Voice`,
         description: `${selectedBill.status} — ${raw}`.trim(),
       };
     }
@@ -3424,6 +3427,21 @@ function App() {
     const country = selectedBill.jurisdiction || selectedBill.country || null;
     logEvent('view_bill', { country, itemId: String(selectedBill.id || selectedBill.billNumber || '').slice(0, 200) });
   }, [selectedBill]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ─── Canadian bill detail: recorded House and Senate votes (2 reads, once per visit) ──
+  useEffect(() => {
+    if (view !== 'bill-detail' || !selectedBill || caBillDivisions.status !== 'idle') return;
+    setCaBillDivisions({ status: 'loading', house: null, senate: null });
+    Promise.all([
+      getDoc(doc(db, 'member_votes', CA_BILL_HOUSE_DIVISIONS_DOC)),
+      getDoc(doc(db, 'member_votes', CA_BILL_SENATE_DIVISIONS_DOC)),
+    ]).then(([h, s]) => {
+      setCaBillDivisions({ status: 'ready', house: h.exists() ? h.data() : null, senate: s.exists() ? s.data() : null });
+    }).catch((err) => {
+      console.error('Error loading recorded votes for bills:', err);
+      setCaBillDivisions({ status: 'error', house: null, senate: null });
+    });
+  }, [view, selectedBill]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Analytics: politician profile views ─────────────────────────────────────
   useEffect(() => {
@@ -5185,140 +5203,113 @@ function App() {
   };
 
   const initializeCanadaLaws = () => {
+    // A short reference list of major federal Acts (title, topic tag, search keywords, official Justice Laws link). Enactment
+    // dates and descriptions were removed: several dates were not real enactment dates and some descriptions were out of date.
+    // The official text and history of each Act are on laws-lois.justice.gc.ca.
     const canadaLawsData = [
       {
         id: 'ca-law-1',
         title: 'Canadian Charter of Rights and Freedoms',
         category: 'Constitutional',
-        dateEnacted: '1982-04-17',
         keywords: ['charter', 'rights', 'freedoms', 'constitution', 'equality', 'liberty', 'fundamental'],
-        summary: 'Constitutionally entrenched bill of rights protecting fundamental freedoms (expression, religion, assembly), democratic rights (voting), mobility rights, legal rights (fair trial, legal counsel), equality rights, and language rights.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/const/page-12.html'
       },
       {
         id: 'ca-law-2',
         title: 'Canadian Human Rights Act',
         category: 'Civil Rights',
-        dateEnacted: '1977-07-14',
         keywords: ['discrimination', 'human rights', 'equality', 'employment', 'harassment', 'protected grounds'],
-        summary: 'Prohibits discrimination on the basis of race, national or ethnic origin, colour, religion, age, sex, sexual orientation, marital status, family status, disability and conviction for which a pardon has been granted or a record suspended.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/h-6/'
       },
       {
         id: 'ca-law-3',
         title: 'Employment Insurance Act',
         category: 'Employment',
-        dateEnacted: '1996-06-20',
         keywords: ['EI', 'unemployment', 'employment insurance', 'benefits', 'maternity', 'parental leave', 'sickness'],
-        summary: 'Provides temporary financial assistance to unemployed Canadians while they look for work or upgrade their skills. Also supports workers who are sick, pregnant, caring for a newborn or newly adopted child, or caring for a family member who is seriously ill.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/E-5.6/'
       },
       {
         id: 'ca-law-4',
         title: 'Canada Labour Code',
         category: 'Employment',
-        dateEnacted: '1985-07-01',
         keywords: ['labour', 'employment', 'workplace', 'hours of work', 'minimum wage', 'unions', 'collective bargaining'],
-        summary: 'Regulates labour relations in federally regulated industries. Covers labour standards (hours, wages, vacations, holidays), industrial relations (unions, collective bargaining), and occupational health and safety.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/l-2/'
       },
       {
         id: 'ca-law-5',
         title: 'Immigration and Refugee Protection Act',
         category: 'Immigration',
-        dateEnacted: '2002-06-28',
         keywords: ['immigration', 'refugee', 'visa', 'citizenship', 'permanent residence', 'asylum', 'deportation'],
-        summary: 'Governs Canadian immigration policy, including who may enter Canada, how long they may stay, and under what conditions they may be removed. Establishes refugee protection system and temporary/permanent residence programs.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/i-2.5/'
       },
       {
         id: 'ca-law-6',
         title: 'Income Tax Act',
         category: 'Tax Law',
-        dateEnacted: '1985-01-01',
         keywords: ['income tax', 'CRA', 'tax return', 'deductions', 'credits', 'RRSP', 'TFSA'],
-        summary: 'Comprehensive legislation governing income taxation in Canada. Defines taxable income, tax rates, deductions, credits, and filing requirements for individuals and corporations. Administered by the Canada Revenue Agency.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/i-3.3/'
       },
       {
         id: 'ca-law-7',
         title: 'Canada Health Act',
         category: 'Healthcare',
-        dateEnacted: '1984-04-17',
         keywords: ['healthcare', 'medicare', 'universal healthcare', 'medical services', 'health insurance'],
-        summary: 'Establishes criteria and conditions for insured health services and extended health care services that provinces and territories must meet to receive full federal health transfer payments. Ensures universal access to medically necessary hospital and physician services.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/c-6/'
       },
       {
         id: 'ca-law-8',
         title: 'Criminal Code of Canada',
         category: 'Criminal Law',
-        dateEnacted: '1985-01-01',
         keywords: ['criminal', 'crime', 'offence', 'assault', 'theft', 'fraud', 'sentence', 'police'],
-        summary: 'Codifies most criminal offences and procedures in Canada. Defines criminal acts, sets out criminal procedures, and establishes sentences for various offences. Covers offences against persons, property, public order, and administration of justice.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/c-46/'
       },
       {
         id: 'ca-law-9',
         title: 'Divorce Act',
         category: 'Family Law',
-        dateEnacted: '1985-06-01',
         keywords: ['divorce', 'separation', 'custody', 'child support', 'spousal support', 'family law', 'marriage'],
-        summary: 'Governs divorce proceedings and corollary relief (child custody, access, child support, and spousal support) in Canada. Establishes grounds for divorce, procedures for divorce orders, and provisions for child and spousal support.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/d-3.4/'
       },
       {
         id: 'ca-law-10',
         title: 'Employment Equity Act',
         category: 'Employment',
-        dateEnacted: '1995-12-15',
         keywords: ['employment equity', 'discrimination', 'workplace diversity', 'equal opportunity', 'affirmative action'],
-        summary: 'Requires federally regulated employers to engage in proactive employment practices to increase representation of four designated groups: women, Aboriginal peoples, persons with disabilities, and members of visible minorities.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/e-5.401/'
       },
       {
         id: 'ca-law-11',
         title: 'Personal Information Protection and Electronic Documents Act (PIPEDA)',
         category: 'Privacy',
-        dateEnacted: '2000-04-13',
         keywords: ['privacy', 'personal information', 'data protection', 'consent', 'PIPEDA', 'data breach'],
-        summary: 'Governs how private sector organizations collect, use, and disclose personal information in the course of commercial activities. Gives individuals the right to access and correct their personal information held by organizations.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/p-8.6/'
       },
       {
         id: 'ca-law-12',
         title: 'Canada Consumer Product Safety Act',
         category: 'Consumer Protection',
-        dateEnacted: '2011-06-20',
         keywords: ['consumer protection', 'product safety', 'recalls', 'dangerous products', 'consumer rights'],
-        summary: 'Protects the public by addressing dangers to human health or safety posed by consumer products. Prohibits manufacture, import, or sale of consumer products that pose danger. Requires reporting of incidents and defects.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/c-1.68/'
       },
       {
         id: 'ca-law-13',
         title: 'Old Age Security Act',
         category: 'Social Welfare',
-        dateEnacted: '1985-01-01',
         keywords: ['old age security', 'OAS', 'pension', 'retirement', 'seniors', 'guaranteed income supplement'],
-        summary: 'Provides basic income security for seniors. Old Age Security (OAS) pension available to most Canadians 65 or older. Guaranteed Income Supplement (GIS) provides additional income-tested benefits for low-income seniors.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/o-9/'
       },
       {
         id: 'ca-law-14',
         title: 'Bankruptcy and Insolvency Act',
         category: 'Finance',
-        dateEnacted: '1985-01-01',
         keywords: ['bankruptcy', 'insolvency', 'debt', 'creditors', 'consumer proposal', 'financial relief'],
-        summary: 'Governs bankruptcy and insolvency proceedings in Canada. Provides individuals and businesses with relief from overwhelming debt through bankruptcy or consumer proposals while ensuring fair treatment of creditors.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/b-3/'
       },
       {
         id: 'ca-law-15',
         title: 'Access to Information Act',
         category: 'Government',
-        dateEnacted: '1983-07-01',
         keywords: ['access to information', 'transparency', 'government records', 'public documents', 'disclosure'],
-        summary: 'Provides Canadian citizens, permanent residents, and any person or corporation present in Canada a right to access information in records under the control of federal government institutions, subject to limited exemptions.',
         officialLink: 'https://laws-lois.justice.gc.ca/eng/acts/a-1/'
       }
     ];
@@ -5572,16 +5563,17 @@ function App() {
     saveCaBillVotes(window.localStorage, stored);
     setCaBillVotes(stored);
     logEvent('vote_bill', { country: 'CA', itemId: String(billId) });
-    submitVote(toVoteId('ca-bill', billId), 'CA', prev, next);
-    setBills(list => list.map(b => {
-      if (b.id !== billId) return b;
-      let { supportVotes = 0, opposeVotes = 0 } = b;
-      if (prev === 'support') supportVotes = Math.max(0, supportVotes - 1);
-      if (prev === 'oppose') opposeVotes = Math.max(0, opposeVotes - 1);
-      if (next === 'support') supportVotes += 1;
-      if (next === 'oppose') opposeVotes += 1;
-      return { ...b, supportVotes, opposeVotes, userVote: next };
-    }));
+    // Totals shown on screen are the shared vote_counts (getVC); submitVote updates them optimistically. If the counter
+    // write fails, the stored choice goes back to what the counters still hold, so a later retraction cannot subtract a vote
+    // that was never counted.
+    submitVote(toVoteId('ca-bill', billId), 'CA', prev, next).then((ok) => {
+      if (ok !== false || caBillVotesRef.current[billId] !== (next || undefined)) return;
+      const restored = { ...caBillVotesRef.current };
+      if (prev) restored[billId] = prev; else delete restored[billId];
+      caBillVotesRef.current = restored;
+      saveCaBillVotes(window.localStorage, restored);
+      setCaBillVotes(restored);
+    });
   };
 
   const voteUsBill = (billId, vote) => {
@@ -5882,25 +5874,33 @@ function App() {
 
   const getVC = (id, type) => (firestoreVoteCounts[id] || {})[type] || 0;
 
+  // Returns true when the counter write succeeded (or nothing needed writing), false when it failed; on failure the
+  // optimistic on-screen change is undone so the displayed totals stay equal to the stored counters.
   const submitVote = async (politicianId, country, prevVote, newVote) => {
+    const step = (counts, from, to) => {
+      const next = { ...(counts || { support: 0, oppose: 0, concerned: 0 }) };
+      if (from) next[from] = Math.max(0, (next[from] || 0) - 1);
+      if (to) next[to] = (next[to] || 0) + 1;
+      return next;
+    };
     // Optimistic local update
-    setFirestoreVoteCounts(prev => {
-      const cur = prev[politicianId] || { support: 0, oppose: 0, concerned: 0 };
-      const next = { ...cur };
-      if (prevVote) next[prevVote] = Math.max(0, (next[prevVote] || 0) - 1);
-      if (newVote) next[newVote] = (next[newVote] || 0) + 1;
-      return { ...prev, [politicianId]: next };
-    });
+    setFirestoreVoteCounts(prev => ({ ...prev, [politicianId]: step(prev[politicianId], prevVote, newVote) }));
     // Persist to Firestore
-    try {
-      const updates = {};
-      if (prevVote) updates[prevVote] = increment(-1);
-      if (newVote) updates[newVote] = increment(1);
-      if (Object.keys(updates).length > 0) {
+    const updates = {};
+    if (prevVote) updates[prevVote] = increment(-1);
+    if (newVote) updates[newVote] = increment(1);
+    if (Object.keys(updates).length > 0) {
+      try {
         await setDoc(doc(db, 'vote_counts', politicianId), updates, { merge: true });
         removeCache(browserStorage(), 'vote_counts'); // the next visit reads fresh aggregates including this vote
+      } catch (err) {
+        console.error('Firestore vote error:', err);
+        setFirestoreVoteCounts(prev => ({ ...prev, [politicianId]: step(prev[politicianId], newVote, prevVote) }));
+        return false;
       }
-      if (newVote) {
+    }
+    if (newVote) {
+      try {
         await addDoc(collection(db, 'citizen_votes'), {
           politicianId,
           voteType: newVote,
@@ -5908,10 +5908,11 @@ function App() {
           country,
           timestamp: serverTimestamp(),
         });
+      } catch (err) {
+        console.error('Firestore vote record error:', err); // the counter is the aggregate; the record is an audit trail
       }
-    } catch (err) {
-      console.error('Firestore vote error:', err);
     }
+    return true;
   };
 
   // ── HOME REGION (locked once set, used to gate votes) ────────────────────────
@@ -18834,25 +18835,30 @@ function App() {
     oppose: 0,
   });
 
+  // Official LEGISinfo fields only (see engine/lib/legisinfo.cjs). Citizen totals are not part of a bill: they are read
+  // from vote_counts (getVC) where they are displayed. No summary, arguments or predictions exist for official records.
   const mapFirestoreBillToCA = (fb) => ({
     id: fb.id || fb.sourceId,
+    jurisdiction: 'CA',
     billNumber: fb.billNumber || fb.sourceId?.split(':')[0] || fb.id,
     shortTitle: fb.title || 'Untitled Bill',
     longTitle: fb.longTitle || null,
     sponsor: fb.sponsor?.name || null,
     sponsorTitle: fb.sponsor?.title || null,
+    sponsorConstituency: fb.sponsor?.constituency || null,
     status: fb.status || 'Status not available',
     statusCategory: fb.statusCategory || null,
+    billType: fb.billType || null,
+    originatingChamber: fb.originatingChamber || null,
+    parliamentSession: fb.parliamentSession || null,
     introducedDate: fb.introducedDate || null,
     latestStageDate: fb.latestStageDate || null,
-    // Official LEGISinfo records carry no generated summary; nothing is invented here.
-    summary: fb.summary || '',
-    supportVotes: 0,
-    opposeVotes: 0,
-    pros: fb.argumentsFor || [],
-    cons: fb.argumentsAgainst || [],
-    citizenImpactScore: fb.citizenImpactScore || null,
-    predictedOutcome: fb.predictedOutcome || null,
+    royalAssentDate: fb.royalAssentDate || null,
+    hasLegislativeSummary: fb.hasLegislativeSummary === true,
+    stages: Array.isArray(fb.stages) ? fb.stages : null,
+    publications: Array.isArray(fb.publications) ? fb.publications : null,
+    retrievedAt: fb.data_source_retrieved_at || null,
+    summary: '',
     url: fb.sourceUrl || fb.url || null,
   });
 
@@ -28394,8 +28400,8 @@ function App() {
         id: `bill-ca-${b.id || b.billNumber}`, category: 'Bills', flag: '🇨🇦',
         name: b.title || b.billNumber || 'Canadian Bill',
         type: 'Canadian Bill',
-        desc: b.description || b.summary || b.status || '',
-        nav: () => { setSelectedBill(b); setView('bill-detail'); },
+        desc: b.status || '',
+        nav: () => { setSelectedBill(mapFirestoreBillToCA(b)); setView('bill-detail'); },
       });
     });
 
@@ -29964,165 +29970,29 @@ function App() {
     );
   };
 
-  const renderBills = () => {
-    const mappedBills = bills.map(mapFirestoreBillToCA);
+  // Canadian federal bill detail (official LEGISinfo record, progress, recorded votes, citizen opinions).
+  const renderBillDetail = () => {
+    const bill = selectedBill;
+    const vcId = toVoteId('ca-bill', bill.id);
+    const recorded = caBillDivisions.status === 'ready'
+      ? { status: 'ready', ...billRecordedVotes(bill, caBillDivisions.house, caBillDivisions.senate) }
+      : { status: caBillDivisions.status === 'error' ? 'error' : 'loading', house: [], senate: [] };
     return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white shadow-sm sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
-          <button
-            onClick={() => setView('legislative-hub')}
-            className="text-blue-600 hover:text-blue-800 flex items-center gap-2"
-          >
-            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Legislative Hub</span>
-          </button>
-
-          <h1 className="text-2xl font-bold text-gray-800">Parliamentary Bills</h1>
-
-          <div className="w-20"></div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <div className="bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200 rounded-lg p-6 mb-8">
-          <h2 className="text-2xl font-bold text-gray-800 mb-2">📜 Ongoing Parliamentary and Signed Bills</h2>
-          <p className="text-gray-600">Vote to show your support or opposition for each bill</p>
-        </div>
-
-        {mappedBills.length === 0 ? (
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center">
-            <AlertCircle className="w-12 h-12 text-yellow-600 mx-auto mb-3" />
-            <h3 className="text-lg font-semibold text-gray-800 mb-2">Bills temporarily unavailable</h3>
-            <p className="text-gray-600">{CA_BILLS_UNAVAILABLE_MESSAGE}</p>
-            <a href={CA_BILLS_OFFICIAL_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-blue-700 underline font-medium">View current bills on the official LEGISinfo site</a>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <CanadianBillBrowser bills={mappedBills} renderBill={(bill) => (
-              <div
-                key={bill.id}
-                className="relative bg-white rounded-lg shadow-md hover:shadow-xl transition-shadow border-2 border-transparent hover:border-blue-500"
-              >
-                <button onClick={(e) => handleShare(e, { id: bill.id, type: 'bill', title: `${bill.billNumber}: ${bill.shortTitle}`, text: bill.summary, meta: `Status: ${bill.status}` })} className={`absolute top-3 right-3 p-1.5 rounded-lg transition-colors z-10 ${copiedShareId === bill.id ? 'text-green-500 bg-green-50' : 'text-blue-500 hover:text-blue-700 hover:bg-blue-50'}`} aria-label="Share">{copiedShareId === bill.id ? <CheckCircle className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}</button>
-                <div className="p-6">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-3 mb-2">
-                        <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-bold">
-                          {bill.billNumber}
-                        </span>
-                        <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(bill.status)}`}>
-                          {bill.status}
-                        </span>
-                        <span className="bg-gray-100 text-gray-700 px-3 py-1 rounded-full text-sm">
-                          {bill.category}
-                        </span>
-                      </div>
-                      
-                      <h2 className="text-2xl font-bold text-gray-800 mb-2">{bill.shortTitle}</h2>
-                      
-                      <div className="flex items-center gap-4 text-sm text-gray-600 mb-3">
-                        <div className="flex items-center gap-1">
-                          <Users className="w-4 h-4" />
-                          <span>{bill.sponsor}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Calendar className="w-4 h-4" />
-                          <span>{bill.dateIntroduced}</span>
-                        </div>
-                      </div>
-
-                      <p className="text-gray-700 mb-4">{bill.summary}</p>
-
-                      <button
-                        onClick={() => {
-                          setSelectedBill(bill);
-                          setView('bill-detail');
-                        }}
-                        className="text-blue-600 hover:text-blue-800 font-medium text-sm flex items-center gap-1"
-                      >
-                        View Full Details & Arguments
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="border-t pt-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                      <div className="flex gap-4 sm:gap-6">
-                        <div className="flex items-center gap-2">
-                          <ThumbsUp className="w-5 h-5 text-green-600" />
-                          <span className="font-semibold text-gray-800">{bill.supportVotes}</span>
-                          <span className="text-sm text-gray-600">Support</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <ThumbsDown className="w-5 h-5 text-red-600" />
-                          <span className="font-semibold text-gray-800">{bill.opposeVotes}</span>
-                          <span className="text-sm text-gray-600">Oppose</span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
-                        <button
-                          onClick={() => requireRegion(() => voteBill(bill.id, 'support'))}
-                          className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors text-sm ${
-                            caBillVotes[bill.id] === 'support'
-                              ? 'bg-green-600 text-white'
-                              : 'bg-green-50 text-green-700 hover:bg-green-100'
-                          }`}
-                        >
-                          <ThumbsUp className="w-4 h-4" />
-                          <span>{caBillVotes[bill.id] === 'support' ? 'Supporting' : 'Support'}</span>
-                        </button>
-                        <button
-                          onClick={() => requireRegion(() => voteBill(bill.id, 'concerned'))}
-                          className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors text-sm ${
-                            caBillVotes[bill.id] === 'concerned'
-                              ? 'bg-orange-600 text-white'
-                              : 'bg-orange-50 text-orange-700 hover:bg-orange-100'
-                          }`}
-                        >
-                          <AlertCircle className="w-4 h-4" />
-                          <span>{caBillVotes[bill.id] === 'concerned' ? 'Concerned' : 'Concerned'}</span>
-                        </button>
-                        <button
-                          onClick={() => requireRegion(() => voteBill(bill.id, 'oppose'))}
-                          className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors text-sm ${
-                            caBillVotes[bill.id] === 'oppose'
-                              ? 'bg-red-600 text-white'
-                              : 'bg-red-50 text-red-700 hover:bg-red-100'
-                          }`}
-                        >
-                          <ThumbsDown className="w-4 h-4" />
-                          <span>{caBillVotes[bill.id] === 'oppose' ? 'Opposing' : 'Oppose'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )} />
-          </div>
-        )}
-      </div>
-    </div>
-  );};
-
-  const renderBillDetail = () => (
     <div className="min-h-screen bg-gray-50">
       <div className="bg-white shadow-sm">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
           <button
             onClick={() => {
               setSelectedBill(null);
-              setView('bills');
+              setLegislativeTab('parliamentary');
+              setView('legislative-hub');
             }}
             className="text-blue-600 hover:text-blue-800 flex items-center gap-2"
           >
             <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Bills</span>
           </button>
           <button
-            onClick={(e) => handleShare(e, { id: selectedBill.id, title: `${selectedBill.billNumber}: ${selectedBill.title}`, text: selectedBill.description || selectedBill.summary || '', url: window.location.href })}
+            onClick={(e) => handleShare(e, { id: bill.id, title: `${bill.billNumber}: ${bill.shortTitle}`, text: bill.status || '', url: window.location.href })}
             className="p-2 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
             aria-label="Share"
           >
@@ -30132,196 +30002,63 @@ function App() {
       </div>
 
       <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="bg-white rounded-lg shadow-md p-8 mb-6">
-          <div className="flex items-center gap-3 mb-4">
-            <span className="bg-blue-100 text-blue-800 px-4 py-2 rounded-full text-lg font-bold">
-              {selectedBill.billNumber}
-            </span>
-            <span className={`px-4 py-2 rounded-full font-medium ${getStatusColor(selectedBill.status)}`}>
-              {selectedBill.status}
-            </span>
-            <span className="bg-gray-100 text-gray-700 px-4 py-2 rounded-full">
-              {selectedBill.category}
-            </span>
-          </div>
-
-          <h1 className="text-3xl font-bold text-gray-800 mb-4">{selectedBill.title}</h1>
-
-          <div className="flex items-center gap-6 text-gray-600 mb-6">
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5" />
-              <span>{selectedBill.sponsor}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Calendar className="w-5 h-5" />
-              <span>Introduced: {selectedBill.dateIntroduced}</span>
-            </div>
-          </div>
-
-          <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
-            <h3 className="font-bold text-gray-800 mb-2">Summary</h3>
-            <p className="text-gray-700">{selectedBill.summary}</p>
-          </div>
-
-          {/* TAKE ACTION SECTION */}
-          {userMP && (
+        <CaBillDetail
+          bill={bill}
+          votes={recorded}
+          citizen={{
+            counts: { support: getVC(vcId, 'support'), concerned: getVC(vcId, 'concerned'), oppose: getVC(vcId, 'oppose') },
+            userVote: caBillVotes[bill.id] || null,
+            canVote: canVoteOnCanadianBill(bill.id, bills),
+            onVote: (type) => requireRegion(() => voteBill(bill.id, type)),
+            extra: locInfoBtn(),
+          }}
+          action={userMP ? (
             <div className="bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-400 rounded-lg p-6 mb-6 shadow-md">
               <h3 className="text-2xl font-bold text-gray-800 mb-4">📞 Take Action on This Bill</h3>
               <div className="bg-white rounded-lg p-5 mb-4 border-2 border-green-300">
                 <p className="text-sm text-gray-600 mb-2 font-medium uppercase">Contact YOUR Representative:</p>
                 <p className="text-2xl font-bold text-gray-800">{userMP.name}</p>
                 <p className="text-lg text-gray-600 mb-4">{userMP.riding} • {userMP.party}</p>
-                
                 <div className="space-y-3">
-                  <a 
-                    href={`tel:${userMP.phone}`}
-                    className="flex items-center gap-3 text-blue-600 hover:text-blue-800 font-medium text-lg transition-colors"
-                  >
-                    📞 Parliament: {userMP.phone}
-                  </a>
+                  {userMP.phone && (
+                    <a href={`tel:${userMP.phone}`} className="flex items-center gap-3 text-blue-600 hover:text-blue-800 font-medium text-lg transition-colors">
+                      📞 Parliament: {userMP.phone}
+                    </a>
+                  )}
                   {userMP.constituencyPhone && (
-                    <a 
-                      href={`tel:${userMP.constituencyPhone}`}
-                      className="flex items-center gap-3 text-blue-600 hover:text-blue-800 font-medium text-lg transition-colors"
-                    >
+                    <a href={`tel:${userMP.constituencyPhone}`} className="flex items-center gap-3 text-blue-600 hover:text-blue-800 font-medium text-lg transition-colors">
                       📞 Constituency: {userMP.constituencyPhone}
                     </a>
                   )}
-                  <a 
-                    href={`mailto:${userMP.email}?subject=${encodeURIComponent(`Regarding ${selectedBill.billNumber}`)}`}
-                    className="flex items-center gap-3 text-blue-600 hover:text-blue-800 font-medium transition-colors"
-                  >
-                    📧 {userMP.email}
-                  </a>
+                  {userMP.email && (
+                    <a href={`mailto:${userMP.email}?subject=${encodeURIComponent(`Regarding ${bill.billNumber}`)}`} className="flex items-center gap-3 text-blue-600 hover:text-blue-800 font-medium transition-colors">
+                      📧 {userMP.email}
+                    </a>
+                  )}
                 </div>
               </div>
-
               <div className="bg-blue-50 border-2 border-blue-300 rounded-lg p-5">
-                <p className="font-bold text-gray-800 mb-3 text-lg flex items-center gap-2">
-                  💬 Sample Script:
-                </p>
+                <p className="font-bold text-gray-800 mb-3 text-lg flex items-center gap-2">💬 Sample Script:</p>
                 <p className="text-gray-800 leading-relaxed">
-                  "Hi, my name is <strong>[YOUR NAME]</strong> and I'm a constituent from <strong>{userMP.riding}</strong>. 
-                  I'm calling about <strong>{selectedBill.billNumber} - {selectedBill.title}</strong>. 
-                  I <strong>[support/oppose]</strong> this bill because <strong>[YOUR REASON]</strong>. 
+                  "Hi, my name is <strong>[YOUR NAME]</strong> and I'm a constituent from <strong>{userMP.riding}</strong>.
+                  I'm calling about <strong>{bill.billNumber} - {bill.shortTitle}</strong>.
+                  I <strong>[support/oppose]</strong> this bill because <strong>[YOUR REASON]</strong>.
                   I'd like to know how you plan to vote on this bill. Thank you."
                 </p>
               </div>
             </div>
-          )}
-
-          {!userMP && (
+          ) : (
             <div className="bg-yellow-50 border-2 border-yellow-300 rounded-lg p-5 mb-6">
               <p className="text-gray-800 text-lg">
-                📍 <button 
-                  onClick={findMyMP}
-                  className="text-blue-600 hover:text-blue-800 font-bold underline"
-                >
-                  Find your MP
-                </button> to contact them about this bill!
+                📍 <button onClick={findMyMP} className="text-blue-600 hover:text-blue-800 font-bold underline">Find your MP</button> to contact them about this bill!
               </p>
             </div>
           )}
-
-          <div className="border-t pt-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex gap-8">
-                <div className="flex items-center gap-3">
-                  <ThumbsUp className="w-6 h-6 text-green-600" />
-                  <div>
-                    <div className="text-2xl font-bold text-gray-800">{selectedBill.supportVotes}</div>
-                    <div className="text-sm text-gray-600">Support</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <ThumbsDown className="w-6 h-6 text-red-600" />
-                  <div>
-                    <div className="text-2xl font-bold text-gray-800">{selectedBill.opposeVotes}</div>
-                    <div className="text-sm text-gray-600">Oppose</div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-3 items-center">
-                {locInfoBtn()}
-                <button
-                  onClick={() => requireRegion(() => voteBill(selectedBill.id, 'support'))}
-                  className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
-                    caBillVotes[selectedBill.id] === 'support'
-                      ? 'bg-green-600 text-white'
-                      : 'bg-green-50 text-green-700 hover:bg-green-100'
-                  }`}
-                >
-                  <ThumbsUp className="w-5 h-5" />
-                  <span className="text-sm sm:text-base">{caBillVotes[selectedBill.id] === 'support' ? 'Supporting' : 'Support This Bill'}</span>
-                </button>
-                <button
-                  onClick={() => requireRegion(() => voteBill(selectedBill.id, 'concerned'))}
-                  className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
-                    caBillVotes[selectedBill.id] === 'concerned'
-                      ? 'bg-orange-600 text-white'
-                      : 'bg-orange-50 text-orange-700 hover:bg-orange-100'
-                  }`}
-                >
-                  <AlertCircle className="w-5 h-5" />
-                  <span className="text-sm sm:text-base">{caBillVotes[selectedBill.id] === 'concerned' ? 'Concerned' : 'Concerned'}</span>
-                </button>
-                <button
-                  onClick={() => requireRegion(() => voteBill(selectedBill.id, 'oppose'))}
-                  className={`flex items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg font-medium transition-colors ${
-                    caBillVotes[selectedBill.id] === 'oppose'
-                      ? 'bg-red-600 text-white'
-                      : 'bg-red-50 text-red-700 hover:bg-red-100'
-                  }`}
-                >
-                  <ThumbsDown className="w-5 h-5" />
-                  <span className="text-sm sm:text-base">{caBillVotes[selectedBill.id] === 'oppose' ? 'Opposing' : 'Oppose This Bill'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-          <div className="flex items-center gap-3 mb-4">
-            <ThumbsUp className="w-6 h-6 text-green-600" />
-            <h2 className="text-2xl font-bold text-gray-800">Arguments in Favor</h2>
-          </div>
-          <div className="space-y-4">
-            {selectedBill.prosArguments.map((arg, index) => (
-              <div key={index} className="bg-green-50 border border-green-200 rounded-lg p-4">
-                <div className="flex items-start gap-3">
-                  <div className="bg-green-600 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    {index + 1}
-                  </div>
-                  <p className="text-gray-700 flex-1">{arg}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md p-6">
-          <div className="flex items-center gap-3 mb-4">
-            <ThumbsDown className="w-6 h-6 text-red-600" />
-            <h2 className="text-2xl font-bold text-gray-800">Arguments Against</h2>
-          </div>
-          <div className="space-y-4">
-            {selectedBill.consArguments.map((arg, index) => (
-              <div key={index} className="bg-red-50 border border-red-200 rounded-lg p-4">
-                <div className="flex items-start gap-3">
-                  <div className="bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    {index + 1}
-                  </div>
-                  <p className="text-gray-700 flex-1">{arg}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        />
       </div>
     </div>
-  );
+    );
+  };
 
   const renderExecutiveOrders = () => {
     const list = usExecutiveOrders;
@@ -31356,9 +31093,9 @@ function App() {
                 <div className="flex items-start gap-4">
                   <div className="text-4xl">🔍</div>
                   <div>
-                    <h2 className="text-2xl font-bold mb-1">Search Canadian Legislation</h2>
+                    <h2 className="text-2xl font-bold mb-1">Find a Federal Act</h2>
                     <p className="text-blue-100 text-sm leading-relaxed">
-                      Search for any law, act, or regulation below. Results will take you directly to the <strong>official Government of Canada website</strong> so you can read the real legal text.
+                      Search a short list of {laws.length} major federal Acts by name or topic. Each result opens the <strong>official consolidated text on the Justice Laws website</strong>. Every federal Act and regulation can be searched on Justice Laws.
                     </p>
                   </div>
                 </div>
@@ -31370,7 +31107,7 @@ function App() {
                   <Search className="absolute left-5 top-1/2 transform -translate-y-1/2 w-6 h-6 text-blue-500" />
                   <input
                     type="text"
-                    placeholder="e.g. tax, immigration, housing, cannabis, privacy..."
+                    placeholder="e.g. tax, immigration, privacy, criminal code..."
                     value={billSearch}
                     onChange={(e) => setBillSearch(e.target.value)}
                     className="w-full pl-14 pr-14 py-5 border-2 border-blue-300 rounded-2xl focus:ring-4 focus:ring-blue-200 focus:border-blue-500 text-lg font-medium shadow-inner"
@@ -31388,9 +31125,9 @@ function App() {
                 {/* Quick Topic Chips */}
                 {!billSearch && (
                   <div>
-                    <p className="text-sm font-semibold text-gray-500 mb-3">🔥 Popular Topics</p>
+                    <p className="text-sm font-semibold text-gray-500 mb-3">Suggested topics</p>
                     <div className="flex flex-wrap gap-2">
-                      {['Tax', 'Immigration', 'Housing', 'Healthcare', 'Cannabis', 'Privacy', 'Environment', 'Criminal Code', 'Employment', 'Indigenous Rights', 'Budget', 'Trade'].map(topic => (
+                      {['Tax', 'Immigration', 'Healthcare', 'Privacy', 'Criminal Code', 'Employment', 'Human rights', 'Old age'].map(topic => (
                         <button
                           key={topic}
                           onClick={() => setBillSearch(topic)}
@@ -31410,7 +31147,7 @@ function App() {
                       l.summary?.toLowerCase().includes(billSearch.toLowerCase()) ||
                       l.category?.toLowerCase().includes(billSearch.toLowerCase()) ||
                       l.keywords?.some(k => k.toLowerCase().includes(billSearch.toLowerCase()))
-                    ).length}</strong> results for "<strong>{billSearch}</strong>" — click any result to open on Canada.ca
+                    ).length}</strong> results for "<strong>{billSearch}</strong>" — each result opens on Justice Laws
                   </p>
                 )}
               </div>
@@ -31457,16 +31194,12 @@ function App() {
                           <div className="flex-1">
                             <div className="flex flex-wrap items-center gap-2 mb-2">
                               <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-bold">
-                                {law.category}
+                                Topic: {law.category}
                               </span>
-                              {law.dateEnacted && (
-                                <span className="text-xs text-gray-500">Enacted: {law.dateEnacted}</span>
-                              )}
                             </div>
-                            <h3 className="text-lg font-bold text-gray-800 group-hover:text-blue-700 transition-colors mb-1">
+                            <h3 className="text-lg font-bold text-gray-800 group-hover:text-blue-700 transition-colors mb-3">
                               {law.title || law.shortTitle}
                             </h3>
-                            <p className="text-sm text-gray-600 mb-3 line-clamp-2">{law.summary}</p>
                             <div className="flex flex-wrap gap-2">
                               {law.keywords?.slice(0, 4).map(k => (
                                 <span key={k} className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full text-xs">{k}</span>
@@ -31475,7 +31208,7 @@ function App() {
                           </div>
                           <div className="flex-shrink-0 flex flex-col items-center gap-1 text-blue-600 group-hover:text-blue-800">
                             <Globe className="w-6 h-6" />
-                            <span className="text-xs font-bold text-center">Canada.ca</span>
+                            <span className="text-xs font-bold text-center">Justice Laws</span>
                           </div>
                         </div>
                         <div className="mt-3 pt-3 border-t border-gray-100 flex items-center gap-2 text-blue-600 text-sm font-semibold">
@@ -31493,7 +31226,7 @@ function App() {
                 <div className="text-center py-12 bg-white rounded-2xl shadow border-2 border-dashed border-blue-200">
                   <Search className="w-16 h-16 text-blue-300 mx-auto mb-4" />
                   <h3 className="text-xl font-bold text-gray-600 mb-2">Start typing to search</h3>
-                  <p className="text-gray-400 mb-6">Search any topic and we'll find the relevant Canadian laws and link you directly to the official government source.</p>
+                  <p className="text-gray-400 mb-6">Search the list by Act name or topic. For any other Act or regulation, use the search on Justice Laws.</p>
                   <a
                     href="https://laws-lois.justice.gc.ca/eng/acts/"
                     target="_blank"
@@ -31511,7 +31244,7 @@ function App() {
               <div className="mt-6 bg-yellow-50 border border-yellow-200 rounded-xl p-4 flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
                 <p className="text-sm text-yellow-800">
-                  <strong>Note:</strong> All links open directly on the Government of Canada website (laws-lois.justice.gc.ca or canada.ca). Civic Voice does not store or display the legal text — you are always reading from the official source.
+                  <strong>Note:</strong> Each link opens the official consolidated text on the Justice Laws website (laws-lois.justice.gc.ca). Civic Voice does not store or summarise the legal text; topic tags are Civic Voice labels to help you search.
                 </p>
               </div>
             </div>
@@ -31531,7 +31264,10 @@ function App() {
                   {caLiveData && !caFirestoreLoading && caFirestoreBills.length > 0 && liveBadge(caFirestoreBills[0]?.last_updated, 'Weekly')}
                   {caFirestoreLoading && <span className="text-sm text-gray-400 animate-pulse">Fetching from Firestore…</span>}
                 </div>
-                <p className="text-gray-600">Bills currently moving through Parliament — being debated, reviewed, or voted on</p>
+                <p className="text-gray-600">Every federal bill of the 45th Parliament, 1st session, as recorded on LEGISinfo (Library of Parliament): bills before Parliament, bills that received royal assent, and bills that ended.</p>
+                {caBillSource.some(b => b.retrievedAt) && (
+                  <p className="text-xs text-gray-500 mt-1" data-testid="ca-bills-retrieved">Official data last retrieved {formatRetrieved(caBillSource.map(b => String(b.retrievedAt || '')).sort().pop())}. Opinions shown on each bill are from Civic Voice users and are not votes in Parliament.</p>
+                )}
                 <div className="flex flex-wrap gap-3 mt-4">
                   <div className="bg-white px-4 py-2 rounded-lg border-2 border-blue-200 shadow-sm">
                     <p className="text-sm text-gray-600">In Parliament</p>
@@ -31544,6 +31280,10 @@ function App() {
                   <div className="bg-white px-4 py-2 rounded-lg border-2 border-green-200 shadow-sm">
                     <p className="text-sm text-gray-600">Royal assent</p>
                     <p className="text-xl font-bold text-green-600">{caBillSource.filter(b => b.statusCategory === 'royal_assent').length}</p>
+                  </div>
+                  <div className="bg-white px-4 py-2 rounded-lg border-2 border-gray-200 shadow-sm">
+                    <p className="text-sm text-gray-600">Defeated or not proceeded with</p>
+                    <p className="text-xl font-bold text-gray-600">{caBillSource.filter(b => b.statusCategory === 'ended').length}</p>
                   </div>
                   {caLiveData && caFirestoreBills.length > 0 && (
                     <div className="bg-white px-4 py-2 rounded-lg border-2 border-green-300 shadow-sm">
@@ -31564,92 +31304,71 @@ function App() {
                   </div>
                 ) : (
                   <CanadianBillBrowser bills={caBillSource} renderBill={(bill) => {
-                    const isExpanded = expandedCaBills[bill.id] || false;
                     const uv = caBillVotes[bill.id] || null;
+                    const vcId = toVoteId('ca-bill', bill.id);
+                    const openBill = () => { setSelectedBill(bill); setView('bill-detail'); };
                     return (
                       <div
                         key={bill.id}
                         className="relative bg-white rounded-lg shadow-md hover:shadow-xl transition-shadow border-2 border-transparent hover:border-green-500"
                       >
-                        <button onClick={(e) => handleShare(e, { id: bill.id, type: 'bill', title: `${bill.billNumber}: ${bill.shortTitle}`, text: bill.summary, meta: `Status: ${bill.status}` })} className={`absolute top-3 right-3 p-1.5 rounded-lg transition-colors z-10 ${copiedShareId === bill.id ? 'text-green-500 bg-green-50' : 'text-blue-500 hover:text-blue-700 hover:bg-blue-50'}`} aria-label="Share">{copiedShareId === bill.id ? <CheckCircle className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}</button>
+                        <button onClick={(e) => handleShare(e, { id: bill.id, type: 'bill', title: `${bill.billNumber}: ${bill.shortTitle}`, text: bill.status, meta: `Status: ${bill.status}` })} className={`absolute top-3 right-3 p-1.5 rounded-lg transition-colors z-10 ${copiedShareId === bill.id ? 'text-green-500 bg-green-50' : 'text-blue-500 hover:text-blue-700 hover:bg-blue-50'}`} aria-label="Share">{copiedShareId === bill.id ? <CheckCircle className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}</button>
 
-                        {/* Collapsed header */}
-                        <div
-                          className="p-6 pr-12 cursor-pointer select-none"
-                          onClick={() => setExpandedCaBills(prev => ({ ...prev, [bill.id]: !prev[bill.id] }))}
-                        >
-                          <div className="flex items-center gap-3 mb-3">
+                        <div className="p-6 pr-12">
+                          <div className="flex flex-wrap items-center gap-2 mb-3">
                             <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-bold">
                               {bill.billNumber}
                             </span>
                             <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(bill.status)}`}>
                               {bill.status}
                             </span>
-                            {caLiveData && caFirestoreBills.length > 0 && liveBadge(bill.last_updated, 'Weekly')}
-                            <ChevronDown className="w-4 h-4 text-gray-400 ml-auto" style={{ transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+                            {bill.billType && <span className="bg-gray-100 text-gray-700 px-3 py-1 rounded-full text-xs">{bill.billType}</span>}
                           </div>
-                          <h3 className="text-xl sm:text-lg font-bold text-gray-800 mb-2">{bill.shortTitle}</h3>
-                          {bill.summary && <p className="text-sm text-gray-600 mb-2 leading-relaxed">{bill.summary}</p>}
-                          <div className="flex items-center justify-between gap-2">
-                            {bill.sponsor && <p className="text-sm sm:text-[13px] text-gray-500 font-bold sm:font-normal">Sponsor: <strong>{bill.sponsor}</strong></p>}
-                            {bill.last_updated && liveBadge(bill.last_updated, 'Weekly', 'shrink-0')}
-                          </div>
-                          {(bill.introducedDate || bill.url) && (
-                            <p className="text-xs text-gray-500 mt-2">
-                              {bill.introducedDate && <span>Introduced {bill.introducedDate}</span>}
-                              {bill.introducedDate && bill.url && <span> · </span>}
-                              {bill.url && <a href={bill.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-600 hover:underline">Official record on LEGISinfo ↗</a>}
-                            </p>
-                          )}
+                          <h3 className="text-xl sm:text-lg font-bold text-gray-800 mb-2">
+                            <button type="button" onClick={openBill} className="text-left hover:text-blue-700">{bill.shortTitle}</button>
+                          </h3>
+                          {bill.sponsor && <p className="text-sm sm:text-[13px] text-gray-500 font-bold sm:font-normal">Sponsor: <strong>{bill.sponsor}</strong>{bill.sponsorTitle ? ` · ${bill.sponsorTitle}` : ''}</p>}
+                          <p className="text-xs text-gray-500 mt-2">
+                            {[
+                              bill.originatingChamber && `Introduced in the ${bill.originatingChamber}`,
+                              bill.introducedDate && formatBillDate(bill.introducedDate),
+                              bill.latestStageDate && `latest activity ${formatBillDate(bill.latestStageDate)}`,
+                            ].filter(Boolean).join(' · ')}
+                            {bill.url && <span> · </span>}
+                            {bill.url && <a href={bill.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Official record on LEGISinfo ↗</a>}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={openBill}
+                            className="mt-3 text-blue-600 hover:text-blue-800 font-medium text-sm flex items-center gap-1"
+                          >
+                            Bill details, progress and recorded votes <ChevronRight className="w-4 h-4" />
+                          </button>
                         </div>
 
-                        {/* Expanded details */}
-                        {isExpanded && (
-                          <div className="px-6 border-t border-gray-100">
-                            <div className="py-2" />
-                            {bill.pros?.length > 0 && (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                                <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-                                  <p className="text-sm font-bold text-green-700 mb-2">✅ Arguments For</p>
-                                  <ul className="space-y-1">{bill.pros.slice(0,3).map((p,i) => <li key={i} className="text-sm text-green-800">• {p}</li>)}</ul>
-                                </div>
-                                <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-                                  <p className="text-sm font-bold text-red-700 mb-2">❌ Arguments Against</p>
-                                  <ul className="space-y-1">{bill.cons?.slice(0,3).map((c,i) => <li key={i} className="text-sm text-red-800">• {c}</li>)}</ul>
-                                </div>
-                              </div>
-                            )}
-                            {!caLiveData && (
-                              <button
-                                onClick={(e) => { e.stopPropagation(); setSelectedBill(bill); setView('bill-detail'); }}
-                                className="text-blue-600 hover:text-blue-800 font-medium text-sm flex items-center gap-1 mb-4"
-                              >
-                                View Full Details <ChevronRight className="w-4 h-4" />
-                              </button>
-                            )}
+                        {/* Citizen opinion buttons: not a parliamentary vote */}
+                        <div className="px-6 pb-6 pt-3 border-t border-gray-100">
+                          <p className="text-xs text-gray-500 mb-2">Your opinion (Civic Voice users; not a vote in Parliament)</p>
+                          <div className="flex gap-3">
+                            <button
+                              onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'support')); }}
+                              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'support' ? 'bg-green-600 text-white border-green-600' : 'bg-white text-green-700 border-green-300 hover:border-green-500 hover:bg-green-50'}`}
+                            >
+                              <ThumbsUp className="w-4 h-4" /> Support <span className="text-xs opacity-75">({getVC(vcId, 'support')})</span>
+                            </button>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'concerned')); }}
+                              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'concerned' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-orange-700 border-orange-300 hover:border-orange-500 hover:bg-orange-50'}`}
+                            >
+                              <AlertCircle className="w-4 h-4" /> Concerned <span className="text-xs opacity-75">({getVC(vcId, 'concerned')})</span>
+                            </button>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'oppose')); }}
+                              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'oppose' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-600 border-red-300 hover:border-red-500 hover:bg-red-50'}`}
+                            >
+                              <ThumbsDown className="w-4 h-4" /> Oppose <span className="text-xs opacity-75">({getVC(vcId, 'oppose')})</span>
+                            </button>
                           </div>
-                        )}
-
-                        {/* Vote buttons */}
-                        <div className="px-6 pb-6 pt-4 flex gap-3">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'support')); }}
-                            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'support' ? 'bg-green-600 text-white border-green-600' : 'bg-white text-green-700 border-green-300 hover:border-green-500 hover:bg-green-50'}`}
-                          >
-                            <ThumbsUp className="w-4 h-4" /> Support {bill.supportVotes > 0 && <span className="text-xs opacity-75">({bill.supportVotes})</span>}
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'concerned')); }}
-                            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'concerned' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-orange-700 border-orange-300 hover:border-orange-500 hover:bg-orange-50'}`}
-                          >
-                            <AlertCircle className="w-4 h-4" /> Concerned
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); requireRegion(() => voteBill(bill.id, 'oppose')); }}
-                            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${uv === 'oppose' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-600 border-red-300 hover:border-red-500 hover:bg-red-50'}`}
-                          >
-                            <ThumbsDown className="w-4 h-4" /> Oppose {bill.opposeVotes > 0 && <span className="text-xs opacity-75">({bill.opposeVotes})</span>}
-                          </button>
                         </div>
                       </div>
                     );
@@ -37788,7 +37507,6 @@ function App() {
         {view === 'members' && renderMembers()}
         {view === 'member-detail' && selectedMember && renderMemberDetail()}
         {view === 'analytics' && renderAnalytics()}
-        {view === 'bills' && renderBills()}
         {view === 'ca-tax-full' && renderCaTaxFull()}
         {view === 'ca-tax-calculator' && renderCaTaxCalculator()}
         {view === 'legislative-hub' && renderLegislativeHub()}

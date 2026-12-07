@@ -1,0 +1,115 @@
+# Refresh of the official Canadian federal bills (LEGISinfo, Library of Parliament) in Firestore `bills/legisinfo-*`:
+# new bills, status and stage changes, legislative history and bill-text versions. Script: engine/canada-legisinfo-update.cjs.
+#
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_BILLS_AUTO_UPDATE_ENABLED is 'true'.
+# - Manual runs default to "check": nothing is written.
+# - "write" creates new bills and rewrites official records whose published data changed. It never deletes, never touches
+#   seeded or legacy bill documents, and never reads or writes citizen votes.
+# - When LEGISinfo cannot be read or fails validation, nothing is written and the last verified records stay. A run with
+#   an unusually large change (more than 60 new or 80 changed bills, or a feed listing far fewer bills than are stored) is
+#   BLOCKED and writes nothing; such changes go through the reviewed, approval-gated plan (engine/canada-legisinfo-write.cjs).
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment, written to a private temp file for the run and deleted at the end; never printed.
+
+name: Update Canadian federal bills (LEGISinfo)
+
+on:
+  schedule:
+    # Tuesday to Saturday 10:20 UTC, after each sitting day is published. About 210 Firestore reads per run (one per stored
+    # bill); unchanged bills are not rewritten. About 210 requests to parl.ca, paced.
+    - cron: '20 10 * * 2-6'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = fetch, validate and compare only (nothing is written); write = create new bills and refresh changed ones'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canada-legisinfo-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh the federal bills
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_BILLS_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/legisinfo-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/legisinfo-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the federal bills refresh (validation, limits and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see above), so it is intentionally unquoted.
+        run: node engine/canada-legisinfo-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/legisinfo-update-summary.md" ]; then
+            cat "$REPORT_DIR/legisinfo-update-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legisinfo-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/legisinfo-run/*.json
+            ${{ runner.temp }}/legisinfo-run/*.md
+            ${{ runner.temp }}/legisinfo-run/backup
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"

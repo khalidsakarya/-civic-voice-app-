@@ -66,6 +66,9 @@ jobs:
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs
+      # Automatic LEGISinfo refresh: create/update decisions, source-failure handling, limits, workflow gates (in-memory Firestore).
+      - name: LEGISinfo automatic refresh
+        run: node engine/test-legisinfo-update.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs
