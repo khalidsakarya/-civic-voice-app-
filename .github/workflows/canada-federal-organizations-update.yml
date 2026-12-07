@@ -1,0 +1,116 @@
+# Refresh of the Canadian federal organizations (Government Ministries section) in Firestore
+# `federal_departments/ca-federal-organizations`, from the Treasury Board of Canada Secretariat's GC InfoBase open data:
+# organizations and their appropriate ministers, Public Accounts authorities and expenditures, transfer payments, and
+# Departmental Plan / Departmental Results Report FTEs. Script: engine/canada-federal-organizations-update.cjs.
+#
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_ORGANIZATIONS_AUTO_UPDATE_ENABLED is 'true'.
+# - Manual runs default to "check": nothing is written.
+# - "write" replaces the one managed document only when its content changed. The first creation is refused here: it needs
+#   the reviewed content hash (--approved-sha256), run once by hand after approval.
+# - When a source cannot be read or the result fails validation, nothing is written and the last verified document stays.
+#   A run that would drop many organizations, or move the Public Accounts year backwards, is BLOCKED and writes nothing.
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment, written to a private temp file for the run and deleted at the end; never printed.
+
+name: Update Canadian federal organizations (GC InfoBase)
+
+on:
+  schedule:
+    # Mondays 11:10 UTC. One Firestore read per run (and one write only when the published data changed). About 45 MB
+    # downloaded from open.canada.ca and GC InfoBase.
+    - cron: '10 11 * * 1'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = download, validate and compare only (nothing is written); write = replace the document if it changed'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canada-federal-organizations-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh the federal organizations
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_ORGANIZATIONS_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/federal-organizations-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/federal-organizations-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the federal organizations refresh (validation, limits and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see above), so it is intentionally unquoted.
+        run: node engine/canada-federal-organizations-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/federal-organizations-summary.md" ]; then
+            cat "$REPORT_DIR/federal-organizations-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: federal-organizations-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/federal-organizations-run/*.json
+            ${{ runner.temp }}/federal-organizations-run/*.md
+            ${{ runner.temp }}/federal-organizations-run/backup
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"

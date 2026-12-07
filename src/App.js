@@ -88,6 +88,9 @@ import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBill
 import { loadCaBillVotes, saveCaBillVotes, nextCaBillVote } from './utils/canadianBillVotes';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
 import CaBillDetail from './components/CaBillDetail';
+import CaMinistriesBrowser from './components/CaMinistriesBrowser';
+import CaOrganizationDetail from './components/CaOrganizationDetail';
+import { CA_ORGS_COLLECTION, CA_ORGS_DOC_ID, CA_ORGS_CACHE_KEY, prepareOrganizations, isManagedOrganizationsDoc, voteNameOf } from './utils/canadianOrganizations';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
 import CaSenatorRecords from './components/CaSenatorRecords';
@@ -740,49 +743,6 @@ const AU_DEPT_FIRESTORE_NAMES = {
 const AU_DEPT_DISPLAY_NAMES = Object.fromEntries(
   Object.entries(AU_DEPT_FIRESTORE_NAMES).map(([k, v]) => [v, k])
 );
-
-// Maps CA ministry display names → official Firestore 'name' field values in department_budgets
-const CA_DEPT_FIRESTORE_NAMES = {
-  'Health Canada':                                   'Department of Health',
-  'National Defence':                                'Department of National Defence',
-  'Finance Canada':                                  'Department of Finance',
-  'Justice Canada':                                  'Department of Justice',
-  'Transport Canada':                                'Department of Transport',
-  'Immigration, Refugees and Citizenship':           'Department of Citizenship and Immigration',
-  'Environment and Climate Change':                  'Department of the Environment',
-  'Employment and Social Development':               'Department of Employment and Social Development',
-  'Innovation, Science and Economic Development':    'Department of Industry',
-  'Public Safety Canada':                            'Public Safety Canada',
-  'Natural Resources Canada':                        'Natural Resources Canada',
-  'Indigenous Services Canada':                      'Department of Indigenous Services',
-  'Agriculture and Agri-Food Canada':                'Department of Agriculture and Agri-Food',
-  'Global Affairs Canada':                           'Department of Foreign Affairs, Trade and Development',
-  'Canadian Heritage':                               'Department of Canadian Heritage',
-};
-// Reverse map: Firestore English department name → CA ministry display name.
-// Explicit (not computed) so every entry is visible and easy to audit.
-// Must stay in sync with CA_DEPT_FIRESTORE_NAMES above.
-const CA_DEPT_DISPLAY_NAMES = {
-  'Department of Health':                                  'Health Canada',
-  'Department of National Defence':                        'National Defence',
-  'National Defence':                                      'National Defence',
-  'Department of Finance':                                 'Finance Canada',
-  'Department of Justice':                                 'Justice Canada',
-  'Department of Transport':                               'Transport Canada',
-  'Department of Citizenship and Immigration':             'Immigration, Refugees and Citizenship',
-  'Department of the Environment':                         'Environment and Climate Change',
-  'Department of Employment and Social Development':       'Employment and Social Development',
-  'Department of Industry':                                'Innovation, Science and Economic Development',
-  'Public Safety Canada':                                  'Public Safety Canada',
-  'Natural Resources Canada':                              'Natural Resources Canada',
-  'Department of Natural Resources':                       'Natural Resources Canada',
-  'Department of Indigenous Services':                     'Indigenous Services Canada',
-  'Department of Agriculture and Agri-Food':               'Agriculture and Agri-Food Canada',
-  'Department of Foreign Affairs, Trade and Development':  'Global Affairs Canada',
-  'Department of Canadian Heritage':                       'Canadian Heritage',
-};
-console.log('[CA_DEPT_DISPLAY_NAMES] entries:', CA_DEPT_DISPLAY_NAMES);
-console.log('[CA_DEPT_DISPLAY_NAMES] "Department of Health" →', CA_DEPT_DISPLAY_NAMES['Department of Health']);
 
 // Maps UK department display names → Firestore 'name' field values in department_budgets (and reverse)
 const UK_DEPT_FIRESTORE_NAMES = {
@@ -2275,7 +2235,9 @@ function App() {
   const [ridingSearch, setRidingSearch] = useState('');
 
   // Ministries state
-  const [selectedMinistry, setSelectedMinistry] = useState(null);
+  const [selectedMinistry, setSelectedMinistry] = useState(null); // an official organization from caOrgs
+  // Government Ministries: the official GC InfoBase organizations document ({ status: 'idle'|'loading'|'ready'|'unavailable', data }).
+  const [caOrgs, setCaOrgs] = useState({ status: 'idle', data: null });
   const [selectedDepartment, setSelectedDepartment] = useState(null);
   const [, setGrantsExpanded] = useState(false);
   const [selectedAuDepartment, setSelectedAuDepartment] = useState(null);
@@ -3040,26 +3002,6 @@ function App() {
   const [ukTaxSalary, setUkTaxSalary] = useState('');
   const [ukTaxRegion, setUkTaxRegion] = useState('London');
   const [ukTaxResult, setUkTaxResult] = useState(null);
-  // ministries: id, name, description, responsibilities are the only fields used by the UI.
-  // Minister names, budgets, employee counts, and grants all come from Firestore
-  // (federal_departments collection, seeded by caDepartmentHeadsSeeder + caDepartmentBudgetSeeder).
-  const [ministries, setMinistries] = useState([
-    { id: 1,  name: 'Health Canada',                              description: 'Responsible for helping Canadians maintain and improve their health',                              responsibilities: ['Public health', 'Healthcare policy', 'Drug regulation', 'Medical devices'] },
-    { id: 2,  name: 'National Defence',                           description: 'Responsible for defending Canada and Canadian interests and values',                               responsibilities: ['Canadian Armed Forces', 'Military operations', 'Defence policy', 'National security'] },
-    { id: 3,  name: 'Finance Canada',                             description: 'Responsible for economic and fiscal policy',                                                       responsibilities: ['Economic policy', 'Federal budget', 'Tax policy', 'Financial sector regulation'] },
-    { id: 4,  name: 'Immigration, Refugees and Citizenship',      description: 'Facilitating entry of people and their integration into Canadian society',                         responsibilities: ['Immigration policy', 'Refugee protection', 'Citizenship services', 'Settlement programs'] },
-    { id: 5,  name: 'Environment and Climate Change',             description: 'Preserving and enhancing the quality of the natural environment',                                  responsibilities: ['Climate policy', 'Environmental protection', 'Parks Canada', 'Wildlife conservation'] },
-    { id: 6,  name: 'Public Safety Canada',                       description: 'Protecting Canadians and maintaining a peaceful and safe society',                                 responsibilities: ['RCMP oversight', 'Border security', 'Emergency management', 'Crime prevention'] },
-    { id: 7,  name: 'Employment and Social Development',          description: 'Responsible for social programs and the labour market',                                            responsibilities: ['Employment Insurance', 'Canada Pension Plan', 'Old Age Security', 'Labour standards'] },
-    { id: 8,  name: 'Transport Canada',                           description: 'Responsible for transportation policies and programs',                                             responsibilities: ['Aviation safety', 'Marine safety', 'Rail safety', 'Road safety'] },
-    { id: 9,  name: 'Innovation, Science and Economic Development', description: 'Fostering a growing, competitive and knowledge-based Canadian economy',                          responsibilities: ['Innovation policy', 'Science funding', 'Telecommunications', 'Intellectual property'] },
-    { id: 10, name: 'Natural Resources Canada',                   description: 'Ensuring natural resources development is sustainable',                                            responsibilities: ['Energy policy', 'Mining regulation', 'Forestry', 'Geological surveys'] },
-    { id: 11, name: 'Justice Canada',                             description: 'Supporting the Minister in ensuring a fair and accessible justice system',                         responsibilities: ['Legal advice to government', 'Criminal law policy', 'Human rights', 'Family law'] },
-    { id: 12, name: 'Indigenous Services Canada',                 description: 'Working to improve access to services for First Nations, Inuit and Métis',                         responsibilities: ['Indigenous health', 'Education funding', 'Infrastructure', 'Child and family services'] },
-    { id: 13, name: 'Agriculture and Agri-Food Canada',           description: 'Responsible for policies governing agriculture production',                                        responsibilities: ['Farm support programs', 'Food safety', 'Agricultural research', 'Trade'] },
-    { id: 14, name: 'Global Affairs Canada',                      description: 'Managing diplomatic relations and providing consular services',                                    responsibilities: ['Foreign policy', 'International development', 'Trade promotion', 'Consular services'] },
-    { id: 15, name: 'Canadian Heritage',                          description: 'Promoting Canadian culture and heritage',                                                          responsibilities: ['Arts funding', 'Broadcasting', 'Official languages', 'Sport'] },
-  ]);
   
   // Legal page hash routing — handles direct links like #privacy, #terms, etc.
   useEffect(() => {
@@ -4025,7 +3967,7 @@ function App() {
   // Official federal ministry (ministers/ca-min-<PersonId>). No read while the display is pending; the obsolete Canadian
   // department_heads records are never read for Canada (they stay in Firestore, unchanged).
   useEffect(() => {
-    if (view !== 'canada-pm-detail' || CA_CABINET_ACTIVATION !== 'official' || carneyCabinetData !== null || carneyCabinetLoading) return;
+    if (!['canada-pm-detail', 'ministries', 'ministry-detail'].includes(view) || CA_CABINET_ACTIVATION !== 'official' || carneyCabinetData !== null || carneyCabinetLoading) return;
     setCarneyCabinetLoading(true);
     (async () => {
       try {
@@ -4037,6 +3979,27 @@ function App() {
       } finally {
         setCarneyCabinetLoading(false);
       }
+    })();
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Government Ministries: one read of federal_departments/ca-federal-organizations (the managed GC InfoBase document),
+  // through a 24 h browser cache; a stale copy is used if Firestore is unreadable. No other Canadian department record is read.
+  useEffect(() => {
+    if ((view !== 'ministries' && view !== 'ministry-detail') || caOrgs.status !== 'idle') return;
+    setCaOrgs({ status: 'loading', data: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(),
+        key: CA_ORGS_CACHE_KEY,
+        ttlMs: 24 * 60 * 60 * 1000,
+        fetcher: async () => {
+          const snap = await getDoc(doc(db, CA_ORGS_COLLECTION, CA_ORGS_DOC_ID));
+          return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        },
+        validate: (d) => isManagedOrganizationsDoc(d),
+      });
+      const data = prepareOrganizations(value);
+      setCaOrgs({ status: data ? 'ready' : 'unavailable', data });
     })();
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -5494,43 +5457,6 @@ function App() {
     }
   };
 
-  // Vote on ministry performance
-  // eslint-disable-next-line no-unused-vars -- retained on purpose: no current call site, kept so existing feature code is not lost
-  const voteMinistry = (ministryId, vote) => {
-    logEvent('vote_politician', { country: 'CA', itemId: String(ministryId) });
-    setMinistries(ministries.map(ministry => {
-      if (ministry.id === ministryId) {
-        const newMinistry = { ...ministry };
-        
-        // Remove previous vote if exists
-        if (ministry.userVote === 'approve') {
-          newMinistry.approveVotes--;
-        } else if (ministry.userVote === 'disapprove') {
-          newMinistry.disapproveVotes--;
-        }
-        
-        // Add new vote
-        if (vote === 'approve') {
-          newMinistry.approveVotes++;
-          newMinistry.userVote = 'approve';
-        } else if (vote === 'disapprove') {
-          newMinistry.disapproveVotes++;
-          newMinistry.userVote = 'disapprove';
-        } else {
-          newMinistry.userVote = null;
-        }
-        
-        // Update selectedMinistry if viewing detail
-        if (selectedMinistry && selectedMinistry.id === ministryId) {
-          setSelectedMinistry(newMinistry);
-        }
-        
-        return newMinistry;
-      }
-      return ministry;
-    }));
-  };
-
   // eslint-disable-next-line no-unused-vars -- retained on purpose: no current call site, kept so existing feature code is not lost
   const voteAuDepartment = (deptId, vote) => {
     logEvent('vote_politician', { country: 'AU', itemId: String(deptId) });
@@ -6288,7 +6214,6 @@ function App() {
   // Fetch federal departments from unified Firestore collection when a dept list or detail page opens
   useEffect(() => {
     const viewJurMap = {
-      ministries: 'CA', 'ministry-detail': 'CA',
       departments: 'US', 'department-detail': 'US',
       'uk-departments': 'UK', 'uk-department-detail': 'UK',
       'au-departments': 'AU', 'au-department-detail': 'AU',
@@ -6301,12 +6226,6 @@ function App() {
         const snap = await getDocs(query(collection(db, 'federal_departments'), where('jurisdiction', '==', jur)));
         console.log(`[FederalDepts] ${jur}: snap.empty=${snap.empty}, docs=${snap.docs.length}`);
         const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        if (jur === 'CA' && docs.length > 0) {
-          console.log('[FederalDepts] CA first doc (all fields):', JSON.stringify(docs[0], null, 2));
-          const ndDoc = docs.find(d => d.id.toLowerCase().includes('national-defence') || d.id.toLowerCase().includes('national_defence'));
-          console.log('[FederalDepts] CA national-defence doc search → id:', ndDoc?.id ?? 'NOT FOUND', '| budget_authority:', ndDoc?.budget_authority ?? 'MISSING');
-          if (ndDoc) console.log('[FederalDepts] CA national-defence full doc:', JSON.stringify(ndDoc, null, 2));
-        }
         setFederalDepts(prev => ({ ...prev, [jur]: docs }));
 
         // Compatibility shim: populate deptBudgetData and deptHeadsData with mapped field names
@@ -6339,34 +6258,9 @@ function App() {
           // Strip the French half after the pipe to get the English name for map lookups.
           const englishName = rawName.split('|')[0].trim();
           const displayName = jur === 'AU' ? (AU_DEPT_DISPLAY_NAMES[englishName] || englishName)
-                            : jur === 'CA' ? (CA_DEPT_DISPLAY_NAMES[englishName] || englishName)
                             : jur === 'UK' ? (UK_DEPT_DISPLAY_NAMES[englishName] || englishName)
                             : englishName;
           const key = `${jur}:${displayName}`;
-          if (jur === 'CA') {
-            console.log(`[FederalDepts] CA shim: id="${data.id}" name="${data.name}" → rawName="${rawName}" → englishName="${englishName}" → displayName="${displayName}" → key="${key}"`);
-            console.log(`[FederalDepts] CA shim fields: budget_authority=${data.budget_authority}, obligations=${data.obligations}, fiscal_year=${data.fiscal_year}, employees_count=${data.employees_count}, leader_name="${data.leader_name}", leader_title="${data.leader_title}", political_party="${data.political_party}"`);
-            if (englishName.includes('National Defence')) {
-              console.log(`[DEBUG National Defence] budget_authority=${data.budget_authority}`);
-            }
-            if (englishName === 'Department of Health' || englishName === 'Health Canada' ||
-                englishName === 'Department of National Defence' || englishName === 'National Defence') {
-              console.log(`[CA_DEPT_DISPLAY_NAMES] lookup "${englishName}" →`, CA_DEPT_DISPLAY_NAMES[englishName], '| chars:', [...englishName].map(c => c.charCodeAt(0)));
-            }
-          }
-          if (displayName === 'Health Canada' || displayName === 'National Defence') {
-            console.log(`[FederalDepts] ${displayName} raw Firestore doc:`, JSON.stringify({
-              id: data.id,
-              name: data.name,
-              department_name: data.department_name,
-              budget_authority: data.budget_authority,
-              obligations: data.obligations,
-              outlays: data.outlays,
-              remaining_balance: data.remaining_balance,
-              fiscal_year: data.fiscal_year,
-              currency: data.currency,
-            }, null, 2));
-          }
           const newBudgetEntry = {
             _loaded:           true,
             currency:          data.currency ?? null,
@@ -6401,13 +6295,6 @@ function App() {
             };
           }
         });
-        if (jur === 'CA') {
-          console.log('[FederalDepts] All CA budget keys:', Object.keys(budgetUpdates));
-          const hcBudget = budgetUpdates['CA:Health Canada'];
-          const hcHead   = headsUpdates['CA:Health Canada'];
-          console.log('[FederalDepts] deptBudgetData["CA:Health Canada"] will be set to:', hcBudget ? JSON.stringify(hcBudget, null, 2) : 'UNDEFINED — key was not generated');
-          console.log('[FederalDepts] deptHeadsData["CA:Health Canada"] will be set to:',  hcHead   ? JSON.stringify(hcHead,   null, 2) : 'UNDEFINED — key was not generated');
-        }
         setDeptBudgetData(prev => ({ ...prev, ...budgetUpdates }));
         setDeptHeadsData(prev =>  ({ ...prev, ...headsUpdates }));
         try {
@@ -6520,7 +6407,7 @@ function App() {
   useEffect(() => {
     console.log('[ExpensesEffect] fired — view:', view, '| selectedDepartment:', selectedDepartment?.name ?? null);
     const detailMap = {
-      'ministry-detail':      { country: 'CA', getName: () => selectedMinistry?.name },
+      'ministry-detail':      { country: 'CA', getName: () => (selectedMinistry ? voteNameOf(selectedMinistry) : null) },
       'department-detail':    { country: 'US', getName: () => selectedDepartment?.name },
       'uk-department-detail': { country: 'UK', getName: () => selectedUkDepartment?.name },
       'au-department-detail': { country: 'AU', getName: () => selectedAuDepartment?.name },
@@ -6532,7 +6419,7 @@ function App() {
     const key = `${entry.country}:${deptName}`;
     const existing = deptLiveExpenses[key];
     console.log('[ExpensesEffect] key:', key, '| existing value:', existing === undefined ? 'undefined (will fetch)' : JSON.stringify(existing).slice(0, 80));
-    if (existing === undefined) fetchDeptExpenses(deptName, entry.country);
+    if (existing === undefined && entry.country !== 'CA') fetchDeptExpenses(deptName, entry.country);
     fetchDeptVotes(entry.country, deptName);
   }, [view, selectedMinistry, selectedDepartment, selectedUkDepartment, selectedAuDepartment]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -6925,7 +6812,7 @@ function App() {
   const caContractsCardCount =
     liveContracts.CA !== undefined ? liveContracts.CA.length : (sumDash?.contractsCA ?? null);
   const usDeptHubCount = sumDash?.departmentsUS ?? (usDepartments.length > 0 ? usDepartments.length : null) ?? 15;
-  const caDeptHubCount = sumDash?.departmentsCA ?? ministries.length ?? 15;
+  const caDeptHubCount = caOrgs.data ? caOrgs.data.orgs.length : null; // official count once the section has been opened
   const auDeptHubCount = sumDash?.departmentsAU ?? 15;
 
   // ── LAUNCH FLAGS ──────────────────────────────────────────────────────────
@@ -18345,7 +18232,6 @@ function App() {
     const key = `${country}:${deptName}`;
     const fsName = country === 'UK' ? (UK_DEPT_EXPENSES_NAMES[deptName] || deptName)
                  : country === 'AU' ? (AU_DEPT_FIRESTORE_NAMES[deptName] || deptName)
-                 : country === 'CA' ? (CA_DEPT_FIRESTORE_NAMES[deptName] || deptName)
                  : deptName;
     console.log(`[DeptExpenses] querying: jurisdiction="${country}" department="${fsName}" (display name="${deptName}")`);
     try {
@@ -28427,13 +28313,13 @@ function App() {
       });
     });
 
-    // Departments — Canada (ministries)
-    ministries.forEach(m => {
+    // Departments — Canada (official federal organizations, once the Government Ministries section has loaded them)
+    (caOrgs.data ? caOrgs.data.orgs : []).forEach(o => {
       allItems.push({
-        id: `min-ca-${m.id}`, category: 'Departments', flag: '🇨🇦',
-        name: m.name, type: 'Canadian Ministry',
-        desc: `Minister: ${m.minister || 'N/A'} · Budget: ${m.budget || 'N/A'}`,
-        nav: () => { setSelectedMinistry(m); setView('ministry-detail'); },
+        id: `org-ca-${o.orgId}`, category: 'Departments', flag: '🇨🇦',
+        name: o.name, type: o.formLabel || 'Federal organization',
+        desc: o.ministry ? `${o.ministry} portfolio` : (o.formLabel || ''),
+        nav: () => { setSelectedMinistry(o); setView('ministry-detail'); },
       });
     });
 
@@ -28788,8 +28674,8 @@ function App() {
                 id="ministries"
                 icon={<Building2 className="w-6 h-6" />}
                 title="Government Ministries"
-                subtitle="Budgets, grants & performance"
-                meta={`${caDeptHubCount} Ministries`}
+                subtitle="Departments, agencies, ministers & spending"
+                meta={caDeptHubCount != null ? `${caDeptHubCount} federal organizations` : 'Departments, agencies & Crown corporations'}
                 accent="#ea580c"
                 onClick={() => { clearCaFollowNotif('ministries'); setView('ministries'); }}
               />
@@ -33761,402 +33647,66 @@ function App() {
   );
 
   // Render Ministries List
-  const renderMinistries = () => {
-    return (
-      <div className="min-h-screen bg-gray-50">
-        <div className="bg-white shadow-sm sticky top-0 z-10">
-          <div className="max-w-7xl mx-auto px-4 py-3 sm:py-4">
-            <button
-              onClick={() => setView('categories')}
-              className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-2 sm:mb-4 text-sm sm:text-base"
-            >
-              <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Government Levels</span>
-            </button>
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Government Ministries</h1>
-          </div>
-        </div>
-
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:py-8">
-          {/* Overview Stats */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 mb-6 sm:mb-8">
-            <div className="bg-gradient-to-br from-blue-50 to-blue-100 border-2 border-blue-300 rounded-lg p-4 sm:p-6">
-              <div className="flex items-center gap-2 sm:gap-3 mb-2">
-                <Building2 className="w-6 h-6 sm:w-8 sm:h-8 text-blue-600" />
-                <h3 className="text-base sm:text-lg font-bold text-gray-800">Total Ministries</h3>
-              </div>
-              <p className="text-2xl sm:text-3xl font-bold text-blue-600">{ministries.length}</p>
-            </div>
-            <div className="bg-gradient-to-br from-green-50 to-green-100 border-2 border-green-300 rounded-lg p-4 sm:p-6">
-              <div className="flex items-center gap-2 sm:gap-3 mb-2">
-                <DollarSign className="w-6 h-6 sm:w-8 sm:h-8 text-green-600" />
-                <h3 className="text-base sm:text-lg font-bold text-gray-800">Combined Budget</h3>
-              </div>
-              {(() => {
-                const total = ministries.reduce((sum, m) => {
-                  const v = deptBudgetData[`CA:${m.name}`]?.budget_authority;
-                  return sum + (typeof v === 'number' ? v : 0);
-                }, 0);
-                if (total === 0) return <p className="text-sm font-medium text-gray-400 italic">Loading…</p>;
-                const display = total >= 1e12 ? `CA$${(total/1e12).toFixed(2)}T` : `CA$${(total/1e9).toFixed(0)}B`;
-                return <><p className="text-2xl sm:text-3xl font-bold text-green-600">{display}</p><p className="text-xs text-gray-400 mt-1">2024-25 Main Estimates</p></>;
-              })()}
-            </div>
-            <div className="bg-gradient-to-br from-purple-50 to-purple-100 border-2 border-purple-300 rounded-lg p-4 sm:p-6">
-              <div className="flex items-center gap-2 sm:gap-3 mb-2">
-                <Users className="w-6 h-6 sm:w-8 sm:h-8 text-purple-600" />
-                <h3 className="text-base sm:text-lg font-bold text-gray-800">Total Employees</h3>
-              </div>
-              {(() => {
-                const total = ministries.reduce((sum, m) => {
-                  const v = deptBudgetData[`CA:${m.name}`]?.employee_count;
-                  return sum + (typeof v === 'number' ? v : 0);
-                }, 0);
-                if (total === 0) return <p className="text-sm font-medium text-gray-400 italic">Loading…</p>;
-                return <><p className="text-2xl sm:text-3xl font-bold text-purple-600">{total.toLocaleString()}</p><p className="text-xs text-gray-400 mt-1">Full-time equivalents (FTEs)</p></>;
-              })()}
-            </div>
-          </div>
-
-          {/* Ministries List */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-            {ministries.map(ministry => {
-              const bd = deptBudgetData[`CA:${ministry.name}`];
-              const hd = deptHeadsData[`CA:${ministry.name}`];
-              const hasLiveBudget = bd && (bd.budget_authority != null || bd.obligations != null || bd.fiscal_year);
-              const hasLiveHead = hd && hd.name;
-              const hasLive = hasLiveBudget || hasLiveHead;
-              const fmtB = (v) => { if (v == null) return null; if (typeof v === 'string') { const n = Number(v); if (!isNaN(n) && v.trim() !== '') v = n; else return v; } if (v >= 1e12) return `$${(v/1e12).toFixed(1)}T`; if (v >= 1e9) return `$${(v/1e9).toFixed(1)}B`; if (v >= 1e6) return `$${(v/1e6).toFixed(1)}M`; return `$${v.toLocaleString()}`; };
-              return (
-                <div
-                  key={ministry.id}
-                  onClick={() => { setSelectedMinistry(ministry); setView('ministry-detail'); }}
-                  className="bg-white rounded-lg shadow-md p-4 sm:p-6 cursor-pointer hover:shadow-xl transition-all border-2 border-transparent hover:border-orange-500 active:scale-95"
-                >
-                  <div className="flex items-start justify-between mb-2 sm:mb-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <h3 className="text-lg sm:text-xl font-bold text-gray-800">{ministry.name}</h3>
-                        {hasLive && liveBadge(bd?.last_updated, 'Quarterly', 'shrink-0')}
-                      </div>
-                      {hasLiveHead ? (
-                        <div className="mb-1">
-                          <p className="text-sm font-semibold text-gray-700">{hd.title || 'Minister'}: {hd.name}</p>
-                          {hd.party && <span className="inline-block mt-0.5 text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-medium">{hd.party}</span>}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-gray-400 italic mb-1">{hd?._loaded ? 'No data available' : 'Official data loading'}</p>
-                      )}
-                      <p className="text-xs sm:text-sm text-gray-500">{ministry.description}</p>
-                    </div>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <button onClick={(e) => handleShare(e, { id: ministry.id, type: 'ministry', title: ministry.name, text: ministry.description, meta: deptBudgetData[`CA:${ministry.name}`]?.budget_authority ? `Budget: CA$${(deptBudgetData[`CA:${ministry.name}`].budget_authority/1e9).toFixed(1)}B` : '' })} className={`p-2 rounded-lg transition-colors z-10 ${copiedShareId === ministry.id ? 'text-green-500 bg-green-50' : 'text-blue-500 hover:text-blue-700 hover:bg-blue-50'}`} aria-label="Share">{copiedShareId === ministry.id ? <CheckCircle className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}</button>
-                      <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 text-gray-400" />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 sm:gap-4">
-                    <div>
-                      <p className="text-xs text-gray-500 mb-1">Budget</p>
-                      {hasLiveBudget && bd.budget_authority != null ? <p className="text-sm font-bold text-green-600">{fmtB(bd.budget_authority)}</p> : <p className="text-xs font-medium text-gray-400 italic">{bd?._loaded ? 'No data available' : 'Official data loading'}</p>}
-                    </div>
-                    <div>
-                      <p className="text-xs text-gray-500 mb-1">Spent</p>
-                      {hasLiveBudget && bd.obligations != null ? <p className="text-sm font-bold text-blue-600">{fmtB(bd.obligations)}</p> : <p className="text-xs font-medium text-gray-400 italic">{bd?._loaded ? 'No data available' : 'Official data loading'}</p>}
-                    </div>
-                    <div>
-                      <p className="text-xs text-gray-500 mb-1">Fiscal Year</p>
-                      {hasLiveBudget && bd.fiscal_year ? <p className="text-sm font-bold text-purple-600">{bd.fiscal_year}</p> : <p className="text-xs font-medium text-gray-400 italic">{bd?._loaded ? 'No data available' : 'Official data loading'}</p>}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+  const caOrgsRetrieved = caOrgs.data && caOrgs.data.retrievedAt ? formatRetrieved(caOrgs.data.retrievedAt) : '';
+  const renderMinistries = () => (
+    <div className="min-h-screen bg-gray-50">
+      <div className="bg-white shadow-sm sticky top-0 z-10">
+        <div className="max-w-7xl mx-auto px-4 py-3 sm:py-4">
+          <button onClick={() => setView('categories')} className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-2 sm:mb-4 text-sm sm:text-base">
+            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Government Levels</span>
+          </button>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Government Ministries</h1>
         </div>
       </div>
-    );
-  };
+      <div className="max-w-7xl mx-auto px-4 py-4 sm:py-8">
+        <CaMinistriesBrowser
+          data={caOrgs.data}
+          status={caOrgs.status}
+          ministry={carneyCabinetData}
+          retrievedLabel={caOrgsRetrieved}
+          onOpen={(o) => { setSelectedMinistry(o); setView('ministry-detail'); }}
+        />
+      </div>
+    </div>
+  );
 
-  // Render Ministry Detail
+  // Render Ministry Detail (one official organization)
   const renderMinistryDetail = () => {
     if (!selectedMinistry) return null;
-
+    const org = selectedMinistry;
+    const voteName = voteNameOf(org); // the 15 ministries listed before keep their counters (department_votes/CA_<name>)
+    const voteKey = `CA:${voteName}`;
+    const approveCount = deptVoteCounts[voteKey]?.approve || 0;
+    const disapproveCount = deptVoteCounts[voteKey]?.disapprove || 0;
+    const userVote = deptUserVotes[voteKey] || null;
+    const opinion = (
+      <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6 mb-4" data-testid="ca-org-opinion">
+        <h2 className="text-lg font-bold text-gray-800 mb-1">Civic Voice users' opinions</h2>
+        <p className="text-sm text-gray-600 mb-4">Do you approve of how this organization serves Canadians? This is an informal, unverified poll of Civic Voice users (one per browser). It is not an official rating, audit or measure of performance.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button type="button" aria-pressed={userVote === 'approve'} onClick={() => requireRegion(() => submitDeptVote('CA', voteName, userVote, userVote === 'approve' ? null : 'approve'))} className={`py-3 rounded-lg font-semibold ${userVote === 'approve' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-800 border border-green-300 hover:bg-green-100'}`}>
+            {userVote === 'approve' ? '✓ You approve' : 'Approve'} <span className="font-normal">({approveCount.toLocaleString()})</span>
+          </button>
+          <button type="button" aria-pressed={userVote === 'disapprove'} onClick={() => requireRegion(() => submitDeptVote('CA', voteName, userVote, userVote === 'disapprove' ? null : 'disapprove'))} className={`py-3 rounded-lg font-semibold ${userVote === 'disapprove' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-800 border border-red-300 hover:bg-red-100'}`}>
+            {userVote === 'disapprove' ? '✓ You disapprove' : 'Disapprove'} <span className="font-normal">({disapproveCount.toLocaleString()})</span>
+          </button>
+        </div>
+      </section>
+    );
     return (
       <div className="min-h-screen bg-gray-50">
         <div className="bg-white shadow-sm">
-          <div className="max-w-6xl mx-auto px-4 py-4">
-            <button
-              onClick={() => {
-                setSelectedMinistry(null);
-                setView('ministries');
-              }}
-              className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-4"
-            >
+          <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+            <button onClick={() => { setSelectedMinistry(null); setView('ministries'); }} className="text-blue-600 hover:text-blue-800 flex items-center gap-2">
               <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Ministries</span>
             </button>
+            <button onClick={(e) => handleShare(e, { id: `org-ca-${org.orgId}`, type: 'ministry', title: org.name, text: org.formLabel || '', meta: org.ministry ? `${org.ministry} portfolio` : '' })} className={`p-2 rounded-lg transition-colors ${copiedShareId === `org-ca-${org.orgId}` ? 'text-green-500 bg-green-50' : 'text-blue-500 hover:text-blue-700 hover:bg-blue-50'}`} aria-label="Share">{copiedShareId === `org-ca-${org.orgId}` ? <CheckCircle className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}</button>
           </div>
         </div>
-
-        <div className="max-w-6xl mx-auto px-4 py-8">
-          {/* Ministry Header */}
-          <div className="relative bg-white rounded-lg shadow-md p-8 mb-6">
-            <button onClick={(e) => handleShare(e, { id: selectedMinistry.id, type: 'ministry', title: selectedMinistry.name, text: selectedMinistry.description, meta: deptBudgetData[`CA:${selectedMinistry.name}`]?.budget_authority ? `Budget: CA$${(deptBudgetData[`CA:${selectedMinistry.name}`].budget_authority/1e9).toFixed(1)}B · Minister: ${deptHeadsData[`CA:${selectedMinistry.name}`]?.name || ''}` : '' })} className={`absolute top-4 right-4 p-2 rounded-lg transition-colors z-10 ${copiedShareId === selectedMinistry.id ? 'text-green-500 bg-green-50' : 'text-blue-500 hover:text-blue-700 hover:bg-blue-50'}`} aria-label="Share">{copiedShareId === selectedMinistry.id ? <CheckCircle className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}</button>
-            <div className="flex items-start justify-between mb-6">
-              <div>
-                <h1 className="text-4xl font-bold text-gray-800 mb-2">{selectedMinistry.name}</h1>
-                {(() => { const hd = deptHeadsData[`CA:${selectedMinistry.name}`]; const hdName = hd?.name?.replace(/^The Honourable\s+/i, ''); return hdName ? <p className="text-xl text-gray-600 mb-2">{hd.title || 'Minister'}: <span className="font-semibold">{hdName}</span>{hd.party && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-medium">{hd.party}</span>}{coverageBadge('partial', 'Cabinet Ministers Only', 'Junior ministers may be missing')}</p> : <p className="text-sm text-gray-400 italic mb-2">Minister: Official data loading</p>; })()}
-                <p className="text-gray-700 max-w-3xl mb-4">{selectedMinistry.description}</p>
-                {deptInfoBar(deptBudgetData[`CA:${selectedMinistry.name}`]?.last_updated)}
-              </div>
-            </div>
-
-            {/* Key Stats */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-              <div className="bg-green-50 border-2 border-green-300 rounded-lg p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <DollarSign className="w-8 h-8 text-green-600" />
-                  <h3 className="text-lg font-bold text-gray-800">Annual Budget</h3>
-                  {deptBudgetData[`CA:${selectedMinistry.name}`]?.budget_authority != null && <span className="w-2 h-2 rounded-full bg-green-500 inline-block flex-shrink-0 ml-auto" />}
-                </div>
-                {(() => {
-                  const _bdCA = deptBudgetData[`CA:${selectedMinistry.name}`];
-                  const raw = _bdCA?.budget_authority;
-                  if (raw == null) return <p className="text-sm text-gray-400 italic">{_bdCA?._loaded ? 'No data available' : 'Official data loading'}</p>;
-                  const m = Number(raw) / 1_000_000;
-                  const display = m >= 1000 ? `CA$${(m/1000).toFixed(1)}B` : m >= 1 ? `CA$${m.toFixed(1)}M` : `CA$${(m*1000).toFixed(0)}K`;
-                  return <p className="text-2xl font-bold text-green-700">{display}</p>;
-                })()}
-              </div>
-
-              <div className="bg-blue-50 border-2 border-blue-300 rounded-lg p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <TrendingUp className="w-8 h-8 text-blue-600" />
-                  <h3 className="text-lg font-bold text-gray-800">Grants Given</h3>
-                </div>
-                <p className="text-sm text-gray-400 italic">Official data loading</p>
-              </div>
-
-              <div className="bg-purple-50 border-2 border-purple-300 rounded-lg p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <Users className="w-8 h-8 text-purple-600" />
-                  <h3 className="text-lg font-bold text-gray-800">Employees</h3>
-                  {deptBudgetData[`CA:${selectedMinistry.name}`]?.employee_count != null && <span className="w-2 h-2 rounded-full bg-green-500 inline-block flex-shrink-0 ml-auto" />}
-                </div>
-                {(() => { const _bd = deptBudgetData[`CA:${selectedMinistry.name}`]; const ec = _bd?.employee_count; if (ec == null) return <p className="text-sm text-gray-400 italic">{_bd?._loaded ? 'No data available' : 'Official data loading'}</p>; return <p className="text-2xl font-bold text-purple-700">{Number(ec).toLocaleString()}</p>; })()}
-              </div>
-            </div>
-
-            {/* Live Budget Detail */}
-            {(() => {
-              const _bKey = 'CA:' + selectedMinistry.name;
-              const _bLoading = !!deptBudgetLoading[_bKey];
-              const _bData = deptBudgetData[_bKey];
-              const _hasData = _bData?._loaded && (_bData.budget_authority != null || _bData.obligations != null || _bData.outlays != null || _bData.remaining_balance != null || _bData.fiscal_year || (_bData.programs && _bData.programs.length > 0));
-              const _sym = _bData?.currency === 'GBP' ? '£' : _bData?.currency === 'AUD' ? 'A$' : _bData?.currency === 'CAD' ? 'CA$' : '$';
-              const _fmt = (v) => { if (typeof v === 'string') { const n = Number(v); if (!isNaN(n) && v.trim() !== '') v = n; else return v; } if (typeof v !== 'number' || isNaN(v)) return ''; if (v >= 1e12) return `${_sym}${(v/1e12).toFixed(1)}T`; if (v >= 1e9) return `${_sym}${(v/1e9).toFixed(1)}B`; if (v >= 1e6) return `${_sym}${(v/1e6).toFixed(1)}M`; return `${_sym}${v.toLocaleString()}`; };
-              if (_bLoading) return <div className="mb-6 bg-gray-50 rounded-xl border border-gray-200 p-6 text-center"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-green-500 mx-auto mb-2" /><p className="text-gray-400 text-sm">Loading budget data…</p></div>;
-              if (!_bLoading && _bData !== undefined && !_hasData) return <div className="mb-6 bg-gray-50 rounded-xl border border-gray-200 p-6 text-center"><p className="text-gray-400 text-sm">No official budget data available yet.</p></div>;
-              if (!_hasData) return null;
-              return (
-                <div className="mb-6 bg-white rounded-xl border border-gray-200 p-6">
-                  <div className="flex items-center gap-2 mb-4">
-                    <TrendingUp className="w-5 h-5 text-green-600" />
-                    <h3 className="text-lg font-bold text-gray-800">Budget Detail</h3>
-                    <span className="w-2 h-2 rounded-full bg-green-500 inline-block flex-shrink-0" />
-                    {budgetValidBadge(budgetValidationData[_bKey])}
-                    {_bData.fiscal_year && <span className="text-xs text-gray-500 ml-auto">{_bData.fiscal_year}</span>}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-                    {_bData.budget_authority != null && <div className="bg-green-50 rounded-lg p-4"><p className="text-xs text-gray-500 mb-1">Budget Authority</p><p className="text-2xl font-bold text-green-700">{_fmt(_bData.budget_authority)}</p></div>}
-                    {_bData.obligations != null && <div className="bg-orange-50 rounded-lg p-4"><p className="text-xs text-gray-500 mb-1">Obligations</p><p className="text-2xl font-bold text-orange-700">{_fmt(_bData.obligations)}</p></div>}
-                    {_bData.outlays != null && <div className="bg-blue-50 rounded-lg p-4"><p className="text-xs text-gray-500 mb-1">Outlays</p><p className="text-2xl font-bold text-blue-700">{_fmt(_bData.outlays)}</p></div>}
-                    {_bData.remaining_balance != null && <div className="bg-purple-50 rounded-lg p-4"><p className="text-xs text-gray-500 mb-1">Remaining Balance</p><p className="text-2xl font-bold text-purple-700">{_fmt(_bData.remaining_balance)}</p></div>}
-                  </div>
-                  {_bData.programs && _bData.programs.length > 0 && <div><p className="text-sm font-semibold text-gray-700 mb-2">Key Programs</p><div className="flex flex-wrap gap-2">{_bData.programs.map((p, i) => <span key={i} className="text-xs bg-blue-50 text-blue-700 px-3 py-1 rounded-full border border-blue-200">{p}</span>)}</div></div>}
-                </div>
-              );
-            })()}
-
-            {/* Responsibilities */}
-            <div className="mb-6">
-              <h3 className="text-xl font-bold text-gray-800 mb-3">Key Responsibilities</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {selectedMinistry.responsibilities.map((resp, index) => (
-                  <div key={index} className="flex items-center gap-2">
-                    <CheckCircle className="w-5 h-5 text-green-500 flex-shrink-0" />
-                    <span className="text-gray-700">{resp}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Grants Given + Internal Spending */}
-            {(() => {
-              const bData = deptBudgetData[`CA:${selectedMinistry.name}`];
-              const grantsGiven = Array.isArray(bData?.grants_given) ? bData.grants_given : [];
-              const internalSpending = Array.isArray(bData?.internal_spending) ? bData.internal_spending : [];
-              const fmtAmt = (amount, cur) => { const n = Number(amount); if (isNaN(n) || amount == null) return '—'; const sym = cur === 'GBP' ? '£' : cur === 'AUD' ? 'A$' : cur === 'CAD' ? 'CA$' : '$'; if (n >= 1e12) return `${sym}${(n/1e12).toFixed(1)}T`; if (n >= 1e9) return `${sym}${(n/1e9).toFixed(1)}B`; if (n >= 1e6) return `${sym}${(n/1e6).toFixed(1)}M`; return `${sym}${n.toLocaleString()}`; };
-              return (
-                <>
-                  <div className="mb-6">
-                    <div className="flex items-center gap-3 mb-3">
-                      <DollarSign className="w-6 h-6 text-green-600" />
-                      <h3 className="text-xl font-bold text-gray-800">Grants Given</h3>
-                      {grantsGiven.length > 0 && <span className="w-2 h-2 rounded-full bg-green-500 inline-block flex-shrink-0" />}
-                    </div>
-                    {grantsGiven.length === 0 ? (
-                      <p className="text-sm text-gray-400 italic text-center py-4 bg-gray-50 rounded-lg">No grants data available yet.</p>
-                    ) : (
-                      <div className="space-y-3">
-                        {grantsGiven.map((g, i) => (
-                          <div key={i} className="bg-green-50 border border-green-200 rounded-lg p-4 flex items-start justify-between gap-4">
-                            <div className="flex-1 min-w-0">
-                              <p className="font-semibold text-gray-800 text-sm">{g.purpose || g.program_name || g.name || g.recipient || '—'}</p>
-                              {g.program && <p className="text-xs text-gray-500 mt-1">{g.program}</p>}
-                            </div>
-                            <div className="text-right shrink-0">
-                              <p className="text-lg font-bold text-green-700">{fmtAmt(g.amount, g.currency)}</p>
-                              <span className="text-xs font-bold bg-green-100 text-green-700 px-2 py-0.5 rounded-full">grant</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="mb-6">
-                    <div className="flex items-center gap-3 mb-3">
-                      <DollarSign className="w-6 h-6 text-blue-600" />
-                      <h3 className="text-xl font-bold text-gray-800">Internal Spending</h3>
-                      {internalSpending.length > 0 && <span className="w-2 h-2 rounded-full bg-green-500 inline-block flex-shrink-0" />}
-                    </div>
-                    {internalSpending.length === 0 ? (
-                      <p className="text-sm text-gray-400 italic text-center py-4 bg-gray-50 rounded-lg">No internal spending data available yet.</p>
-                    ) : (
-                      <div className="space-y-3">
-                        {internalSpending.map((s, i) => (
-                          <div key={i} className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-start justify-between gap-4">
-                            <div className="flex-1 min-w-0">
-                              <p className="font-semibold text-gray-800 text-sm">{s.category || s.name || '—'}</p>
-                            </div>
-                            <div className="text-right shrink-0">
-                              <p className="text-lg font-bold text-blue-700">{fmtAmt(s.amount, s.currency)}</p>
-                              <span className="text-xs font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">internal</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-
-          {/* Expenses */}
-          <div className="bg-white rounded-lg shadow-md mb-6 overflow-hidden">
-            <div className="h-1.5 w-full" style={{ background: 'linear-gradient(to right, #dc2626, #f97316)' }} />
-            <div className="p-6 sm:p-8">
-              {(() => {
-                const liveKey = `CA:${selectedMinistry.name}`;
-                const expDocs = deptLiveExpenses[liveKey];
-                const isLoading = expDocs === undefined;
-                const fmtCAD = (v) => { const n = Number(v); if (isNaN(n)) return '—'; if (n >= 1e9) return `CA$${(n/1e9).toFixed(1)}B`; if (n >= 1e6) return `CA$${(n/1e6).toFixed(1)}M`; if (n >= 1e3) return `CA$${(n/1e3).toFixed(0)}K`; return `CA$${n.toLocaleString()}`; };
-                const doc = expDocs && expDocs.length > 0 ? expDocs[0] : null;
-                const travelAmt = doc != null ? (doc.travel_expenses ?? doc.travel ?? null) : null;
-                const hospAmt = doc != null ? (doc.hospitality_expenses ?? doc.hospitality ?? null) : null;
-                const hasAny = travelAmt != null || hospAmt != null;
-                return (
-                  <>
-                    <div className="flex items-center gap-3 mb-5">
-                      <DollarSign className="w-7 h-7 text-orange-500" />
-                      <div>
-                        <h2 className="text-2xl font-bold text-gray-800">🧾 Expenses &amp; Spending</h2>
-                        <p className="text-sm text-gray-500">Official travel · hospitality</p>
-                      </div>
-                      {hasAny && <span className="w-2 h-2 rounded-full bg-green-500 inline-block flex-shrink-0" />}
-                      {isLoading && <div className="w-4 h-4 border-2 border-orange-400 border-t-transparent rounded-full animate-spin ml-auto" />}
-                    </div>
-                    {!isLoading && !hasAny ? (
-                      <p className="text-sm text-gray-400 italic text-center py-6 bg-gray-50 rounded-lg">No expenses data available yet.</p>
-                    ) : hasAny && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {travelAmt != null && (
-                          <div className="bg-sky-50 border border-sky-200 rounded-xl p-5 flex flex-col gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-2xl">✈️</span>
-                              <span className="text-sm font-semibold text-sky-700">Travel Expenses</span>
-                            </div>
-                            <p className="text-3xl font-extrabold text-sky-800">{fmtCAD(travelAmt)}</p>
-                            <span className="text-xs font-bold bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full self-start">travel</span>
-                          </div>
-                        )}
-                        {hospAmt != null && (
-                          <div className="bg-purple-50 border border-purple-200 rounded-xl p-5 flex flex-col gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-2xl">🍽️</span>
-                              <span className="text-sm font-semibold text-purple-700">Hospitality Expenses</span>
-                            </div>
-                            <p className="text-3xl font-extrabold text-purple-800">{fmtCAD(hospAmt)}</p>
-                            <span className="text-xs font-bold bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full self-start">hospitality</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-          </div>
-
-          {/* Approval Voting */}
-          {(() => {
-            const voteKey = `CA:${selectedMinistry.name}`;
-            const approveCount = deptVoteCounts[voteKey]?.approve || 0;
-            const disapproveCount = deptVoteCounts[voteKey]?.disapprove || 0;
-            const userVote = deptUserVotes[voteKey] || null;
-            return (
-              <div className="bg-white rounded-lg shadow-md p-8">
-                <h2 className="text-2xl font-bold text-gray-800 mb-6">Do You Approve of This Ministry's Performance?</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="bg-green-50 border-2 border-green-300 rounded-lg p-6">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center gap-3">
-                        <ThumbsUp className="w-10 h-10 text-green-600" />
-                        <div>
-                          <h3 className="text-xl font-bold text-gray-800">Approve</h3>
-                          <p className="text-sm text-gray-600">They're doing a good job</p>
-                        </div>
-                      </div>
-                      {approveCount > 0 && <div className="text-3xl font-bold text-green-600">{approveCount.toLocaleString()}</div>}
-                    </div>
-                    <button
-                      onClick={() => requireRegion(() => submitDeptVote('CA', selectedMinistry.name, userVote, userVote === 'approve' ? null : 'approve'))}
-                      className={`w-full py-3 rounded-lg font-bold text-lg transition-colors ${userVote === 'approve' ? 'bg-green-600 text-white' : 'bg-green-100 text-green-700 hover:bg-green-200'}`}
-                    >
-                      {userVote === 'approve' ? '✓ You Approve' : 'Vote Approve'}
-                    </button>
-                  </div>
-                  <div className="bg-red-50 border-2 border-red-300 rounded-lg p-6">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center gap-3">
-                        <ThumbsDown className="w-10 h-10 text-red-600" />
-                        <div>
-                          <h3 className="text-xl font-bold text-gray-800">Disapprove</h3>
-                          <p className="text-sm text-gray-600">They need to improve</p>
-                        </div>
-                      </div>
-                      {disapproveCount > 0 && <div className="text-3xl font-bold text-red-600">{disapproveCount.toLocaleString()}</div>}
-                    </div>
-                    <button
-                      onClick={() => requireRegion(() => submitDeptVote('CA', selectedMinistry.name, userVote, userVote === 'disapprove' ? null : 'disapprove'))}
-                      className={`w-full py-3 rounded-lg font-bold text-lg transition-colors ${userVote === 'disapprove' ? 'bg-red-600 text-white' : 'bg-red-100 text-red-700 hover:bg-red-200'}`}
-                    >
-                      {userVote === 'disapprove' ? '✓ You Disapprove' : 'Vote Disapprove'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+        <div className="max-w-5xl mx-auto px-4 py-6">
+          {caOrgs.data
+            ? <CaOrganizationDetail org={org} data={caOrgs.data} ministry={carneyCabinetData} retrievedLabel={caOrgsRetrieved} opinion={opinion} />
+            : <p className="text-sm text-gray-500 italic text-center py-8" role="status">Loading official data…</p>}
         </div>
       </div>
     );
