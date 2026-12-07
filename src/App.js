@@ -88,6 +88,8 @@ import { filterPublishableCanadianBills, canVoteOnCanadianBill, sortCanadianBill
 import { loadCaBillVotes, saveCaBillVotes, nextCaBillVote } from './utils/canadianBillVotes';
 import CanadianBillBrowser from './components/CanadianBillBrowser';
 import CaMpRecords from './components/CaMpRecords';
+import CaSenatorRecords from './components/CaSenatorRecords';
+import { CA_SENATE_DIVISIONS_DOC, caSenRecordId } from './utils/canadianSenatorRecords';
 import { CA_HOUSE_DIVISIONS_DOC, caMpRecordId } from './utils/canadianMpRecords';
 
 import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
@@ -2984,6 +2986,9 @@ function App() {
   // Official House of Commons records of Canadian MPs (engine/canada-house-records-update.cjs), keyed by PersonId.
   const [caMpRecords, setCaMpRecords] = useState({});
   const [caHouseDivisions, setCaHouseDivisions] = useState(undefined);
+  // Official Senate records of senators (engine/canada-senate-records-update.cjs), keyed by senatorId.
+  const [caSenatorRecords, setCaSenatorRecords] = useState({});
+  const [caSenateDivisions, setCaSenateDivisions] = useState(undefined);
   const [memberVotesLoading, setMemberVotesLoading] = useState({});
   const [memberAttendanceData, setMemberAttendanceData] = useState({});
   const [memberAttendanceLoading, setMemberAttendanceLoading] = useState({});
@@ -4254,6 +4259,25 @@ function App() {
     if (!showAuMemberPanel || !selectedAuMember?.name) return;
     fetchMemberCommittees(selectedAuMember);
   }, [showAuMemberPanel, selectedAuMember]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Official Senate records of a senator: 3 document reads per senator, plus the shared vote list once.
+  useEffect(() => {
+    const sid = selectedSenator && selectedSenator.officialSource === 'sencanada' ? selectedSenator.senatorId : null;
+    if (!showSenatorPanel || !Number.isInteger(sid) || caSenatorRecords[sid]) return;
+    setCaSenatorRecords(prev => ({ ...prev, [sid]: { loading: true } }));
+    const read = async (col, id) => {
+      try { const snap = await getDoc(doc(db, col, id)); return snap.exists() ? snap.data() : null; }
+      catch (err) { console.warn(`[CaSenatorRecords] ${col}/${id} read failed:`, err.message); return null; }
+    };
+    (async () => {
+      const [votes, attendance, expenses, divisions] = await Promise.all([
+        read('member_votes', caSenRecordId(sid)), read('member_attendance', caSenRecordId(sid)), read('member_expenses', caSenRecordId(sid)),
+        caSenateDivisions !== undefined ? Promise.resolve(caSenateDivisions) : read('member_votes', CA_SENATE_DIVISIONS_DOC),
+      ]);
+      if (caSenateDivisions === undefined) setCaSenateDivisions(divisions);
+      setCaSenatorRecords(prev => ({ ...prev, [sid]: { loading: false, votes, attendance, expenses } }));
+    })();
+  }, [showSenatorPanel, selectedSenator]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch committees when Canadian senator detail opens
   useEffect(() => {
@@ -36846,6 +36870,11 @@ function App() {
               ))}
             </ul>
           </div>
+
+          {/* Senate votes, attendance and expenses from official records (committees and ethics stay as links above) */}
+          {Number.isInteger(s.senatorId) && (
+            <CaSenatorRecords senator={s} records={{ ...(caSenatorRecords[s.senatorId] || { loading: true }), divisions: caSenateDivisions }} />
+          )}
 
           {/* Canadian v1 quarantine: senator records of unverified origin (see CA_QUARANTINE.senateLegacyRecords) */}
           {!CA_QUARANTINE.senateLegacyRecords && (<>

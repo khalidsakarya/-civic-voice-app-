@@ -74,7 +74,18 @@ Steps 1–7 were completed for the first import on 2026-12-05. They are kept as 
    - check that a test vote is not needed: the vote path is covered by `src/canadianSenateOfficial.test.js`.
 8. **Rollback** if needed: set `CA_SENATE_ACTIVATION` back to `'pending'`. No data change is needed.
 
-## Senate records: votes, attendance, expenses (staged, not yet imported)
+## Senate records: votes, attendance, expenses (imported 2026-12-06; profile display in review)
+
+- **Imported.** Approved plan `12c99b518ba36ad1c39765cc4f571a14e0cf8161577a573add77551ec948ba46` was applied after a fresh read-only validation. The fresh plan was identical in content to the approved one, apart from run timestamps.
+  - 276 documents were created: `member_votes` 93 (38 votes plus 92 senators), `member_attendance` 92 and `member_expenses` 91.
+  - Verified field for field (276 of 276, 4,416 fields). `members`, `citizen_votes` and `vote_counts` were unchanged.
+  - A read-only re-run reports `skip_unchanged` for all 276.
+  - Change record: `compliance/records/evidence/CV-REC-001-2026-12-06-SENATE-RECORDS-plan-manifest.txt`.
+- **Exclusions.**
+  - Vote no. 6 of 2025-06-26 is excluded: it is in the Journals but not in the Senate votes list, and has no per-senator page. It will be added only once the Senate publishes individual ballots for it.
+  - Thomas Pitfield (appointed 2026-09-18) has no expense document until a published quarter includes him.
+  - House Officer quarters carry no total.
+
 - **Pipeline.** `engine/canada-senate-records-update.cjs` with `engine/lib/canada-senate-records.cjs`. It reads the stored roster and never modifies it. Records are keyed by the same `ca-sen-<senatorId>` ids.
   - `member_votes/ca-senate-divisions` holds the session's recorded votes.
   - `member_votes/ca-sen-<id>` holds each senator's Yea / Nay / Abstention.
