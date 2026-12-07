@@ -16,6 +16,21 @@
 import { collection, addDoc } from 'firebase/firestore';
 import { db } from './firebase.js';
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * Events are sent only from deployed sites. The development server (NODE_ENV 'development') and any page served from a
+ * local host (localhost, 127.0.0.1, ::1, *.localhost — local builds, browser checks, tests) send nothing, so local
+ * verification never adds rows to the production `user_events` collection. Set REACT_APP_ANALYTICS_LOCAL=true to test
+ * analytics locally on purpose.
+ */
+export function analyticsEnabled({ env = process.env, hostname = typeof window !== 'undefined' && window.location ? window.location.hostname : '' } = {}) {
+  if (env.REACT_APP_ANALYTICS_LOCAL === 'true') return true;
+  if (env.NODE_ENV === 'development') return false;
+  const host = String(hostname || '').toLowerCase();
+  return !(LOCAL_HOSTS.has(host) || host.endsWith('.localhost'));
+}
+
 /**
  * @param {string} eventType
  * @param {object} [opts]
@@ -24,6 +39,7 @@ import { db } from './firebase.js';
  * @param {object|null} [opts.meta]     - optional extra fields (e.g. { durationMs })
  */
 export function logEvent(eventType, { country = null, itemId = null, meta = null } = {}) {
+  if (!analyticsEnabled()) return;
   const region = (() => {
     try { return localStorage.getItem('cvHomeRegion') || null; }
     catch (_) { return null; }
