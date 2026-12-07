@@ -85,3 +85,49 @@ describe('pagination', () => {
     expect(viewCanadianBills(null).total).toBe(0);
   });
 });
+
+describe('select filters (chamber of origin, bill type, current stage) read only official fields', () => {
+  // These imports are hoisted by Jest's module system; kept local to this block for readability.
+  const { currentStageOf, filterOptions, applySelectFilters } = require('./canadianBillBrowse');
+  const bills = [
+    mk('C-2', { status: 'At second reading in the House of Commons', originatingChamber: 'House of Commons', billType: 'House Government Bill' }),
+    mk('C-12', { status: 'At consideration in committee in the Senate', originatingChamber: 'House of Commons', billType: 'House Government Bill' }),
+    mk('S-2', { status: 'Senate bill awaiting first reading in the House of Commons', originatingChamber: 'Senate', billType: 'Senate Government Bill' }),
+    mk('C-3', { status: 'At consideration in the House of Commons of amendments made by the Senate', originatingChamber: 'House of Commons', billType: 'House Government Bill' }),
+    mk('C-4', { status: 'Royal assent received', statusCategory: 'royal_assent', originatingChamber: 'House of Commons', billType: 'House Government Bill' }),
+    mk('C-201', { status: 'Outside the Order of Precedence', statusCategory: 'outside_order_of_precedence', originatingChamber: 'House of Commons', billType: 'Private Member’s Bill' }),
+    mk('C-9', { status: 'Awaiting royal assent', originatingChamber: 'House of Commons', billType: 'House Government Bill' }),
+  ];
+  const nums = (opts) => viewCanadianBills(bills, opts).items.map((b) => b.billNumber);
+
+  test('the current stage and chamber come from the official status wording only', () => {
+    expect(currentStageOf(bills[0])).toEqual({ stage: 'Second reading', chamber: 'House of Commons' });
+    expect(currentStageOf(bills[1])).toEqual({ stage: 'Consideration in committee', chamber: 'Senate' });
+    expect(currentStageOf(bills[2])).toEqual({ stage: 'Awaiting first reading', chamber: 'House of Commons' });
+    expect(currentStageOf(bills[3])).toEqual({ stage: 'Consideration of amendments', chamber: 'House of Commons' });
+    expect(currentStageOf(bills[6])).toEqual({ stage: 'Awaiting royal assent', chamber: null });
+    expect(currentStageOf(bills[4])).toBeNull();
+    expect(currentStageOf(bills[5])).toBeNull();
+    expect(currentStageOf({ status: 'Something new' })).toBeNull();
+  });
+
+  test('options list only values present, stages in legislative order', () => {
+    const o = filterOptions(bills);
+    expect(o.chambers).toEqual(['House of Commons', 'Senate']);
+    expect(o.billTypes).toEqual(['House Government Bill', 'Private Member’s Bill', 'Senate Government Bill']);
+    expect(o.stages).toEqual(['Awaiting first reading', 'Second reading', 'Consideration in committee', 'Consideration of amendments', 'Awaiting royal assent']);
+    expect(o.currentChambers).toEqual(['House of Commons', 'Senate']);
+  });
+
+  test('filters combine with each other, with the status chips and with search', () => {
+    expect(nums({ chamber: 'Senate' })).toEqual(['S-2']);
+    expect(nums({ billType: 'Private Member’s Bill' })).toEqual(['C-201']);
+    expect(nums({ stage: 'Consideration in committee' })).toEqual(['C-12']);
+    expect(nums({ currentChamber: 'Senate' })).toEqual(['C-12']);
+    expect(nums({ currentChamber: 'House of Commons', chamber: 'Senate' })).toEqual(['S-2']);
+    expect(nums({ billType: 'House Government Bill', filter: 'royal_assent' })).toEqual(['C-4']);
+    expect(nums({ billType: 'House Government Bill', query: 'C-9' })).toEqual(['C-9']);
+    expect(nums({ chamber: 'all', billType: 'all', stage: 'all', currentChamber: 'all' })).toHaveLength(bills.length);
+    expect(applySelectFilters(bills, { chamber: 'House of Commons' })).toHaveLength(6);
+  });
+});

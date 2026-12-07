@@ -84,6 +84,52 @@ test('no AI/generated fields can appear in a normalised document', () => {
   assert.ok(L.validateBillDoc(d, { session: SESSION }).errors.some((e) => /unexpected field/.test(e)));
 });
 
+test('legislative history: C-5 stages come from the official stage lists, chamber of origin first, with official dates', () => {
+  const d = build('C-5');
+  assert.deepStrictEqual(d.stages.map((s) => `${s.chamber}|${s.stage}|${s.state}|${s.date}`), [
+    'House of Commons|First reading|Completed|2025-06-06',
+    'House of Commons|Second reading|Completed|2025-06-16',
+    'House of Commons|Consideration in committee|Completed|2025-06-19',
+    'House of Commons|Report stage|Completed|2025-06-20',
+    'House of Commons|Third reading|Completed|2025-06-20',
+    'Senate|First reading|Completed|2025-06-25',
+    'Senate|Second reading|Completed|2025-06-25',
+    'Senate|Third reading|Completed|2025-06-26',
+  ]);
+  // A Senate bill lists the Senate first; a detail record without a stage list gives null (never guessed).
+  const s = L.normalizeStages({ BillStages: { HouseBillStages: [{ BillStageNameEn: 'First reading', StateNameEn: 'Not reached', StateAsOfDate: null }], SenateBillStages: [{ BillStageNameEn: 'First reading', StateNameEn: 'Completed', StateAsOfDate: '2025-05-27T14:00:00' }] } }, 'Senate');
+  assert.deepStrictEqual(s.map((x) => x.chamber), ['Senate', 'House of Commons']);
+  assert.strictEqual(s[1].date, null);
+  assert.strictEqual(build('C-2').stages, null);
+  assert.deepStrictEqual(L.validateBillDoc(d, { session: SESSION }).errors, []);
+});
+
+test('bill-text versions: only verified parl.ca address patterns get a direct link', () => {
+  const d = build('C-5');
+  assert.deepStrictEqual(d.publications, [
+    { type: 'First Reading', url: 'https://www.parl.ca/DocumentViewer/en/45-1/bill/C-5/first-reading' },
+    { type: 'As amended by committee', url: null },
+    { type: 'As passed by the House of Commons', url: 'https://www.parl.ca/DocumentViewer/en/45-1/bill/C-5/third-reading' },
+    { type: 'Royal Assent', url: 'https://www.parl.ca/DocumentViewer/en/45-1/bill/C-5/royal-assent' },
+  ]);
+  // "As passed by the House of Commons" is not a Senate bill's third-reading text; "As passed by the Senate" is.
+  assert.strictEqual(L.normalizePublications({ Publications: [{ PublicationTypeNameEn: 'As passed by the House of Commons' }] }, '45-1', 'S-2')[0].url, null);
+  assert.strictEqual(L.normalizePublications({ Publications: [{ PublicationTypeNameEn: 'As passed by the Senate' }] }, '45-1', 'S-2')[0].url, 'https://www.parl.ca/DocumentViewer/en/45-1/bill/S-2/third-reading');
+});
+
+test('history and text-version validation refuses malformed, future-dated or foreign entries', () => {
+  const e = (mutate) => { const d = clone(build('C-5')); mutate(d); return L.validateBillDoc(d, { session: SESSION }).errors; };
+  assert.ok(e((d) => { d.stages[0].chamber = 'Parliament'; }).some((x) => /unknown chamber/.test(x)));
+  assert.ok(e((d) => { d.stages[0].date = '2999-01-01'; }).some((x) => /future/.test(x)));
+  assert.ok(e((d) => { d.stages[0].note = 'x'; }).some((x) => /unexpected fields/.test(x)));
+  assert.ok(e((d) => { d.stages = 'Completed'; }).some((x) => /must be a list/.test(x)));
+  assert.ok(e((d) => { d.publications[0].url = 'https://example.org/C-5'; }).some((x) => /parl\.ca bill-text/.test(x)));
+  assert.ok(e((d) => { d.publications[0].url = 'https://www.parl.ca/DocumentViewer/en/45-1/bill/C-6/first-reading'; }).some((x) => /another bill/.test(x)));
+  assert.deepStrictEqual(e((d) => { d.data_refresh = { managed_by: 'x' }; }), []); // provenance is allowed and volatile
+  const a = build('C-5'); const b = { ...clone(a), data_refresh: { refreshed_at: 'later' } };
+  assert.strictEqual(L.fingerprint(a), L.fingerprint(b));
+});
+
 // ── validation ────────────────────────────────────────────────────────────────────────────────────────
 const errsFor = (mutate) => { const d = clone(build('C-2')); mutate(d); return L.validateBillDoc(d, { session: SESSION }).errors; };
 

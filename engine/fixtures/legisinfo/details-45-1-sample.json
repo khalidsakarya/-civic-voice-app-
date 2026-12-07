@@ -243,7 +243,79 @@
   "StatuteChapter": 2,
   "SenatePreStudyCommitteeDetails": null,
   "IsDroppedFromSenateOrderPaper": false,
-  "IsSessionOngoing": true
+  "IsSessionOngoing": true,
+  "BillStages": {
+   "HouseBillStages": [
+    {
+     "BillStageNameEn": "First reading",
+     "ChamberOrganizationId": 1,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-06T12:11:36.473"
+    },
+    {
+     "BillStageNameEn": "Second reading",
+     "ChamberOrganizationId": 1,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-16T21:30:39"
+    },
+    {
+     "BillStageNameEn": "Consideration in committee",
+     "ChamberOrganizationId": 1,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-19T11:58:32.967"
+    },
+    {
+     "BillStageNameEn": "Report stage",
+     "ChamberOrganizationId": 1,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-20T15:15:46"
+    },
+    {
+     "BillStageNameEn": "Third reading",
+     "ChamberOrganizationId": 1,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-20T18:00:08"
+    }
+   ],
+   "SenateBillStages": [
+    {
+     "BillStageNameEn": "First reading",
+     "ChamberOrganizationId": 2,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-25T10:10:00"
+    },
+    {
+     "BillStageNameEn": "Second reading",
+     "ChamberOrganizationId": 2,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-25T10:35:00"
+    },
+    {
+     "BillStageNameEn": "Third reading",
+     "ChamberOrganizationId": 2,
+     "StateNameEn": "Completed",
+     "StateAsOfDate": "2025-06-26T10:30:00"
+    }
+   ]
+  },
+  "Publications": [
+   {
+    "PublicationId": 13550938,
+    "PublicationTypeNameEn": "First Reading"
+   },
+   {
+    "PublicationId": 13571569,
+    "PublicationTypeNameEn": "As amended by committee"
+   },
+   {
+    "PublicationId": 13576153,
+    "PublicationTypeNameEn": "As passed by the House of Commons"
+   },
+   {
+    "PublicationId": 13577934,
+    "PublicationTypeNameEn": "Royal Assent"
+   }
+  ]
  },
  "S-1": {
   "Id": 13539458,
