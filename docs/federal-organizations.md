@@ -125,6 +125,8 @@ check. The workflow cannot perform the first creation, because it never passes a
 
 ## Activation order (each step needs separate approval)
 
+**Status (2026-12-08):** steps 1 to 5 are complete. Record: `compliance/records/CV-REC-001-2026-12-08-FEDERAL-ORGANIZATIONS-IMPORT-CA.md`.
+
 1. Merge the implementation PR.
 2. Run the check locally or by manual dispatch, and review the summary and content hash.
 3. Approve the hash, and run `--write --approved-sha256=<hash>` once. Read back and verify in the app.

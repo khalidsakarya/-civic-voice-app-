@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.7 |
+| **Version** | 0.8 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -215,19 +215,19 @@ to display factual data.
 | **Licence Status** | **Approved** (OGL-Canada 2.0) |
 | **Reporting Period** | Organizations: the latest inventory year in the file. Public Accounts: the latest five fiscal years (2025-26 at the 2026-12-06 offline check). Planned figures: the latest Departmental Plan year (2025-26). Actual FTEs: the latest Departmental Results year (2024-25). Each figure carries its fiscal year on screen. |
 | **Update Frequency** | Inventory: as organizations change; Public Accounts: annually (autumn); Departmental Plans and Results: annually |
-| **App Update Frequency** | Weekly guarded refresh (`.github/workflows/canada-federal-organizations-update.yml`), **disabled** until `CA_ORGANIZATIONS_AUTO_UPDATE_ENABLED` is set (separate approval). The first creation requires Founder approval of the exact content SHA-256. |
+| **App Update Frequency** | Weekly guarded refresh (`.github/workflows/canada-federal-organizations-update.yml`, Mondays 11:10 UTC), activated by the Founder (repository variable `CA_ORGANIZATIONS_AUTO_UPDATE_ENABLED`) after the first approved import and a successful manual check run (GitHub Actions run 47957929098, 2026-12-08). Each run writes only when the content hash changes. |
 | **Fetch Method** | CSV and JSON over HTTPS; deterministic normalisation, no AI (`engine/lib/canada-federal-organizations.cjs`); guarded updater `engine/canada-federal-organizations-update.cjs` (one managed document; writes only when the content hash changes; refuses a count drop over 10 %, more than 10 removed organizations or a Public Accounts year going backwards; backup before every write) |
 | **Machine Readable?** | Yes (CSV, JSON) |
 | **Personal Information Risk** | None: organizational and financial data. Ministers are not copied; the screen shows the office holder from SRC-FED-010 / SRC-FED-011 only when exactly one current member of the ministry holds the exact official title. |
 | **Public Figure / Official Data?** | Official organizational data |
 | **Transformation Performed** | Field selection; active organizations of seven institutional forms only (ministerial departments, departmental agencies, service agencies, special operating agencies, departmental corporations, agents of Parliament, Crown corporations); Public Accounts summed by organization and fiscal year across votes and statutory items; transfer payments summed by type; FTEs and planned spending summed across programs. No scores, ratings, efficiency or waste measures. |
-| **Display Location in App** | Federal hub → Government Ministries (browse, search, type and portfolio filters) → organization page (mandate, responsible ministers, spending, transfers, people and plans, transparency links) |
+| **Display Location in App** | Federal hub → Government Ministries, live since 2026-12-08 (browse, search, type and portfolio filters) → organization page (mandate, responsible ministers, spending, transfers, people and plans, transparency links) |
 | **Firestore Collection** | `federal_departments`, single document `ca-federal-organizations` (`officialSource: 'gc-infobase'`, `data_refresh.managed_by` set by the updater). The older hand-entered Canadian documents in the same collection, and `department_expenses`, `budget_validation` and `department_heads` for Canada, are kept unchanged and are no longer read. |
-| **Last Fetched Date** | 2026-12-06 (offline check only; not yet written to Firestore) |
-| **Last Verified Date** | 2026-12-06 (offline: 162 organizations; Health Canada figures checked against GC InfoBase) |
-| **Verification Status** | **Needs Review** until the first approved write and read-back |
+| **Last Fetched Date** | 2026-12-08 00:51:08 UTC (written to Firestore 00:51:08 to 00:51:29 UTC) |
+| **Last Verified Date** | 2026-12-08 (read-back: content SHA-256 equal to the approved value, 162/162 organizations, 935 financial figures and 616 Public Accounts rows identical to the approved plan, 0 differences; independent re-derivation from the raw files: 0 differences; older Canadian records unchanged) |
+| **Verification Status** | **Verified** for the import of 2026-12-08 (CV-REC-001-2026-12-08-FEDERAL-ORGANIZATIONS-IMPORT-CA) |
 | **Manual Review Flag Needed?** | Yes when a safety limit refuses a run, or when a GC InfoBase minister title matches no current minister (the title is shown alone, never guessed) |
-| **Notes** | **2026-12-06:** Added. Replaces the hard-coded list of 15 ministries and the hand-entered budgets, FTEs, grants, travel and hospitality figures and minister names. Citizen-opinion counters of those 15 ministries keep their `department_votes` ids. Deputy heads are not shown (no maintainable official dataset). Audit coverage is a link to the Office of the Auditor General's reports, not a per-organization record. Runbook: `docs/federal-organizations.md`. |
+| **Notes** | **2026-12-06:** Added. Replaces the hard-coded list of 15 ministries and the hand-entered budgets, FTEs, grants, travel and hospitality figures and minister names. Citizen-opinion counters of those 15 ministries keep their `department_votes` ids. Deputy heads are not shown (no maintainable official dataset). Audit coverage is a link to the Office of the Auditor General's reports, not a per-organization record. Runbook: `docs/federal-organizations.md`. **2026-12-08:** First import approved and applied (content SHA-256 5306085108db4b339a9113149a129c9fce8ee82246ef3596ee479ac8f543965a): 162 organizations (22 ministerial departments, 52 departmental agencies, 3 service agencies, 16 special operating agencies, 17 departmental corporations, 6 agents of Parliament, 46 Crown corporations); Public Accounts to 2025-26, results 2024-25, plans 2025-26. The 212 older Canadian `federal_departments` documents and the Canadian `department_expenses` (145), `budget_validation` (197) and `department_heads` (40) records were confirmed unchanged by per-document hashes before and after the write. The 15 legacy opinion-poll ids are kept; `department_votes` held no documents at the time. |
 
 ---
 
@@ -369,3 +369,4 @@ fetched date for each cycle.
 | 0.5 | 2026-12-05 | Founder / Data Lead | Added SRC-FED-009 Senate of Canada senators list (official URLs, Parliament of Canada website terms and the Senate's Permission to Reproduce, attribution, Firestore collection, update approach, verification of the 2026-12-05 import: CV-REC-001-2026-12-05-SENATE-ROSTER-IMPORT-CA). Display not yet activated. Reuse clarification pending. |
 | 0.6 | 2026-12-06 | Founder / Data Lead | Added SRC-FED-010 House of Commons Current Ministry and SRC-FED-011 Office of the Prime Minister Cabinet and Secretaries of State pages (official URLs, terms, attribution, Firestore collection, update approach, verification of the 2026-12-05 import: CV-REC-001-2026-12-05-MINISTRY-IMPORT-CA). Rule not deployed; display not yet activated. House reuse clarification pending. |
 | 0.7 | 2026-12-06 | Founder / Data Lead | Added SRC-FED-012 GC InfoBase open datasets (Treasury Board of Canada Secretariat; OGL-Canada) for the Government Ministries section: official URLs, attribution, Firestore document, guarded weekly refresh (disabled until approved), preserved legacy records. First write pending approval of the content hash. |
+| 0.8 | 2026-12-08 | Founder / Data Lead | SRC-FED-012 GC InfoBase: first import approved, applied and verified (CV-REC-001-2026-12-08-FEDERAL-ORGANIZATIONS-IMPORT-CA); weekly refresh activated after a successful manual check run. Verification status Needs Review → Verified. |
