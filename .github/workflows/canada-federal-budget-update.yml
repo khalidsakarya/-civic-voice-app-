@@ -1,0 +1,118 @@
+# Refresh of the Budget Distribution of Canadian federal organizations (Government Ministries section) in Firestore
+# `federal_departments` (ca-federal-budget-summary and ca-federal-budget-<fy>), from the Treasury Board of Canada
+# Secretariat's GC InfoBase open data (Public Accounts standard objects and authorities, program planned and actual
+# spending). Script: engine/canada-federal-budget-update.cjs.
+#
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_BUDGET_AUTO_UPDATE_ENABLED is 'true'.
+# - Manual runs default to "check": nothing is written.
+# - "write" replaces only the managed budget documents whose content changed. The first import is refused here: it needs
+#   the reviewed plan hash (--approved-sha256), run once by hand after approval.
+# - When any source cannot be read completely, or the result fails validation, nothing is written and the last verified
+#   documents stay. A run that would move the latest year backwards, lose a year or lose coverage is BLOCKED.
+# - Never deletes. The organization profiles document (ca-federal-organizations), ministry polls, legacy Canadian
+#   records and Government Contracts are not written.
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment, written to a private temp file for the run and deleted at the end; never printed.
+
+name: Update Canadian federal budget distribution (GC InfoBase)
+
+on:
+  schedule:
+    # Mondays 12:10 UTC, one hour after the organization profiles refresh. Five GC InfoBase files (about 30 MB) are
+    # downloaded; up to 8 Firestore reads per run, and writes only for documents whose content changed.
+    - cron: '10 12 * * 1'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = download, validate, reconcile and compare only (nothing is written); write = replace the documents that changed'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canada-federal-budget-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh the federal budget distribution
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_BUDGET_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/federal-budget-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/federal-budget-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the federal budget refresh (validation, reconciliation, limits and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see above), so it is intentionally unquoted.
+        run: node engine/canada-federal-budget-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/federal-budget-summary.md" ]; then
+            cat "$REPORT_DIR/federal-budget-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: federal-budget-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/federal-budget-run/*.json
+            ${{ runner.temp }}/federal-budget-run/*.md
+            ${{ runner.temp }}/federal-budget-run/backup
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"

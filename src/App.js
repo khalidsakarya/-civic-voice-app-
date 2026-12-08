@@ -93,6 +93,8 @@ import CaOrganizationDetail from './components/CaOrganizationDetail';
 import CaContractsBrowser from './components/CaContractsBrowser';
 import CaContractDetail from './components/CaContractDetail';
 import { CA_ORGS_COLLECTION, CA_ORGS_DOC_ID, CA_ORGS_CACHE_KEY, prepareOrganizations, isManagedOrganizationsDoc, voteNameOf } from './utils/canadianOrganizations';
+import CaBudgetDistribution from './components/CaBudgetDistribution';
+import { CA_BUDGET_COLLECTION, loadBudget } from './utils/canadianBudget';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
 import CaSenatorRecords from './components/CaSenatorRecords';
@@ -4001,6 +4003,17 @@ function App() {
       setCaOrgs({ status: data ? 'ready' : 'unavailable', data });
     })();
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Budget Distribution tab of an organization profile: read only when the tab is opened. At most two reads
+  // (federal_departments/ca-federal-budget-summary and the chosen ca-federal-budget-<fy>), each cached for 24 h.
+  const loadCaBudget = useCallback((fy) => loadBudget({
+    fy,
+    storage: browserStorage(),
+    readDoc: async (id) => {
+      const snap = await getDoc(doc(db, CA_BUDGET_COLLECTION, id));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    },
+  }), []);
 
   // Fetch US bills for president profile inline signed-bills section
   useEffect(() => {
@@ -33514,8 +33527,9 @@ function App() {
         </div>
         <div className="max-w-5xl mx-auto px-4 py-6">
           {caOrgs.data
-            ? <CaOrganizationDetail org={org} data={caOrgs.data} ministry={carneyCabinetData} retrievedLabel={caOrgsRetrieved} opinion={opinion}
-                onShowContracts={org.openGovOrg ? () => { setCaContractsOrg(org.openGovOrg); setView('contracts'); } : null} />
+            ? <CaOrganizationDetail key={org.orgId} org={org} data={caOrgs.data} ministry={carneyCabinetData} retrievedLabel={caOrgsRetrieved} opinion={opinion}
+                onShowContracts={org.openGovOrg ? () => { setCaContractsOrg(org.openGovOrg); setView('contracts'); } : null}
+                budget={<CaBudgetDistribution org={org} loadBudget={loadCaBudget} />} />
             : <p className="text-sm text-gray-500 italic text-center py-8" role="status">Loading official data…</p>}
         </div>
       </div>
