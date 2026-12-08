@@ -162,6 +162,65 @@ test('fetch pages through the 1,000-row cap and fails on an incomplete or unsucc
   await assert.rejects(D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: bad }), /did not answer successfully/);
 });
 
+// ---- fetch timeout and retries (stubbed fetch, millisecond timings) -------------------------------------------------
+const FAST = { timeoutMs: 40, retryDelayMs: 1 };
+/** A request that never answers; it rejects only when its signal is aborted (as the real fetch does). */
+const stalled = (opts) => new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(opts.signal.reason)));
+/** Serves the period named in the request's filters from `list` (other periods are empty), 1,000 rows per page. */
+const serve = (list) => (url) => {
+  const u = new URL(url);
+  const period = JSON.parse(u.searchParams.get('filters')).reporting_period;
+  const off = Number(u.searchParams.get('offset'));
+  const mine = list.filter((r) => r.reporting_period === period);
+  return { ok: true, json: async () => ({ success: true, result: { total: mine.length, records: mine.slice(off, off + 1000) } }) };
+};
+
+test('fetch policy: 90 s per attempt, 3 attempts, backoff from 2 s', () => {
+  assert.deepStrictEqual(D.FETCH_POLICY, { timeoutMs: 90000, attempts: 3, retryDelayMs: 2000 });
+});
+
+test('fetch: a stalled request times out, is retried, and the retry succeeds', async () => {
+  const calls = [];
+  const logs = [];
+  const ok = serve(Array.from({ length: 1500 }, (_, i) => ({ _id: i, reporting_period: '2025-2026-Q1' })));
+  const fetchImpl = async (url, opts) => {
+    calls.push(url);
+    assert.ok(opts.signal instanceof AbortSignal, 'every request carries an abort signal');
+    return calls.length === 2 ? stalled(opts) : ok(url); // the second page stalls once
+  };
+  const got = await D.fetchPeriodRows('2025-2026-Q1', { fetchImpl, policy: FAST, log: (m) => logs.push(m) });
+  assert.strictEqual(got.length, 1500);
+  assert.deepStrictEqual(calls.map((u) => new URL(u).searchParams.get('offset')), ['0', '1000', '1000']);
+  assert.ok(logs.some((m) => /2025-2026-Q1 rows from 1000: no complete answer within 0\.04 s; retrying .*attempt 2 of 3/.test(m)), logs.join('\n'));
+  // A fetch that ignores the signal, and a body that never finishes, are cut off by the same timeout.
+  let n = 0;
+  const deaf = async (url) => { n += 1; return n === 1 ? new Promise(() => {}) : ok(url); };
+  assert.strictEqual((await D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: deaf, policy: FAST })).length, 1500);
+  let m = 0;
+  const slowBody = async (url) => { m += 1; return m === 1 ? { ok: true, json: () => new Promise(() => {}) } : ok(url); };
+  assert.strictEqual((await D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: slowBody, policy: FAST })).length, 1500);
+});
+
+test('fetch: network errors, 429 and 5xx are retried; other statuses and non-JSON bodies fail at once', async () => {
+  const sequence = (answers) => { const calls = []; return { calls, fetchImpl: async (url) => { const a = answers[calls.length]; calls.push(url); if (a instanceof Error) throw a; return typeof a === 'number' ? { ok: false, status: a, json: async () => ({}) } : a(url); } }; };
+  const ok = serve([{ _id: 1, reporting_period: '2025-2026-Q1' }]);
+  const netErr = Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } });
+  const s1 = sequence([netErr, 503, ok]);
+  assert.strictEqual((await D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: s1.fetchImpl, policy: FAST })).length, 1);
+  assert.strictEqual(s1.calls.length, 3);
+  const s2 = sequence([429, ok]);
+  assert.strictEqual((await D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: s2.fetchImpl, policy: FAST })).length, 1);
+  const s3 = sequence([404, ok]);
+  await assert.rejects(D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: s3.fetchImpl, policy: FAST }), /HTTP 404 \(attempt 1 of 3, not retried\)/);
+  assert.strictEqual(s3.calls.length, 1);
+  const s4 = sequence([() => ({ ok: true, json: async () => JSON.parse('<html>') }), ok]);
+  await assert.rejects(D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: s4.fetchImpl, policy: FAST }), /invalid JSON.*not retried/);
+  assert.strictEqual(s4.calls.length, 1);
+  const s5 = sequence([netErr, 502, 500, ok]);
+  await assert.rejects(D.fetchPeriodRows('2025-2026-Q1', { fetchImpl: s5.fetchImpl, policy: FAST }), /HTTP 500 \(attempt 3 of 3\)/);
+  assert.strictEqual(s5.calls.length, 3, 'never more than 3 attempts');
+});
+
 // ---- update script ----------------------------------------------------------------------------------------------------
 function fakeDb(initial = {}) {
   const store = new Map(Object.entries(initial).map(([k, v]) => [k, clone(v)]));
@@ -242,6 +301,41 @@ test('a source failure writes nothing and does not touch Firestore', async () =>
   assert.strictEqual(r.status, 'FAILED');
   assert.match(r.error, /received 900 of 23431/);
   assert.strictEqual(db.log.reads, 0);
+});
+
+test('update: a timeout is retried and the run gives the same plan as an uninterrupted download', async () => {
+  const list = rows();
+  const viaFetch = (fetchImpl) => (args) => D.fetchSources({ ...args, fetchImpl, policy: FAST });
+  const clean = await run(fakeDb(), { fetchSources: viaFetch(async (url) => serve(list)(url)) });
+  assert.strictEqual(clean.status, 'DRY_RUN');
+  let calls = 0;
+  const flaky = async (url, opts) => { calls += 1; return calls === 4 ? stalled(opts) : serve(list)(url); };
+  const r = await run(fakeDb(), { fetchSources: viaFetch(flaky) });
+  assert.strictEqual(r.status, 'DRY_RUN');
+  assert.strictEqual(calls, 11, '10 quarters, one of them requested twice');
+  assert.match(r.plan_sha256, /^[0-9a-f]{64}$/);
+  assert.strictEqual(r.plan_sha256, clean.plan_sha256);
+  assert.strictEqual(r.fiscal_years.find((y) => y.fy === FY).quarters.reduce((n, q) => n + q.rows, 0), list.length);
+});
+
+test('update: when every retry fails the run ends FAILED before any Firestore access', async () => {
+  const db = fakeDb();
+  let calls = 0;
+  let dbOpened = false;
+  const fetchImpl = async (url, opts) => { calls += 1; return calls === 1 ? serve(rows())(url) : stalled(opts); };
+  const r = await run(db, {
+    write: true,
+    getDb: () => { dbOpened = true; return db; },
+    fetchSources: (args) => D.fetchSources({ ...args, fetchImpl, policy: FAST }),
+  });
+  assert.strictEqual(r.status, 'FAILED');
+  assert.match(r.error, /^2026-2027-Q2 rows from 0: no complete answer within 0\.04 s \(attempt 3 of 3\)$/);
+  assert.strictEqual(calls, 4, 'one good quarter, then 3 attempts at the next one');
+  assert.strictEqual(dbOpened, false);
+  assert.strictEqual(db.log.reads, 0);
+  assert.deepStrictEqual(db.log.writes, []);
+  assert.strictEqual(r.plan_sha256, null);
+  assert.strictEqual(r.written, 0);
 });
 
 test('a document this script does not manage is never overwritten', async () => {
