@@ -434,23 +434,76 @@ function decide(stored, fresh) {
 const isManaged = (doc, managedBy) => !!doc && doc.jurisdiction === JURISDICTION && doc.officialSource === OFFICIAL_SOURCE
   && !!doc.data_refresh && doc.data_refresh.managed_by === managedBy;
 
-async function getJson(url, fetchImpl) {
-  let last;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+/**
+ * Network limits for one datastore page. Each attempt (request AND reading the body) is cut off after timeoutMs; a
+ * timeout, a network error, HTTP 429 or HTTP 5xx is retried after retryDelayMs * 2^(attempt-1); anything else (another
+ * HTTP status, a body that is not JSON) fails at once. Worst case for one page: 3 x 90 s + 2 s + 4 s, then the run fails.
+ */
+const FETCH_POLICY = { timeoutMs: 90 * 1000, attempts: 3, retryDelayMs: 2000 };
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+/** One attempt: the timeout covers the response AND its body, even for a fetch that ignores the abort signal. */
+async function attemptJson(url, fetchImpl, timeoutMs) {
+  const ac = new AbortController();
+  let timer;
+  const timedOut = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const e = new Error(`no complete answer within ${timeoutMs / 1000} s`);
+      e.retryable = true;
+      ac.abort(e);
+      reject(e);
+    }, timeoutMs);
+  });
+  const work = (async () => {
+    let r;
     try {
-      const r = await fetchImpl(url, { headers: { 'user-agent': 'civic-voice-canada data refresh' } });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      r = await fetchImpl(url, { headers: { 'user-agent': 'civic-voice-canada data refresh' }, signal: ac.signal });
+    } catch (err) {
+      // fetch rejects only on network failure (DNS, reset, TLS, abort): always worth another attempt.
+      const e = new Error(`network error: ${(err && err.message) || err}${err && err.cause && err.cause.code ? ` (${err.cause.code})` : ''}`);
+      e.retryable = true;
+      throw e;
+    }
+    if (!r.ok) {
+      const e = new Error(`HTTP ${r.status}`);
+      e.retryable = r.status === 429 || r.status >= 500;
+      throw e;
+    }
+    try {
       return await r.json();
     } catch (err) {
-      last = err;
-      if (attempt < 3) await new Promise((res) => setTimeout(res, 2000 * attempt));
+      // A connection dropped while reading is a network error; a complete body that is not JSON is not.
+      const e = new Error(`${err instanceof SyntaxError ? 'invalid JSON' : 'network error while reading'}: ${(err && err.message) || err}`);
+      e.retryable = !(err instanceof SyntaxError);
+      throw e;
+    }
+  })();
+  work.catch(() => {}); // the timeout may win the race; the late rejection is expected
+  try {
+    return await Promise.race([work, timedOut]);
+  } finally {
+    clearTimeout(timer);
+    ac.abort(); // releases the connection of an unread error body; no effect once the body has been read
+  }
+}
+
+async function getJson(url, fetchImpl, { timeoutMs = FETCH_POLICY.timeoutMs, attempts = FETCH_POLICY.attempts, retryDelayMs = FETCH_POLICY.retryDelayMs, log = () => {}, label = url } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await attemptJson(url, fetchImpl, timeoutMs);
+    } catch (err) {
+      if (!err.retryable || attempt >= attempts) {
+        throw new Error(`${label}: ${err.message} (attempt ${attempt} of ${attempts}${err.retryable ? '' : ', not retried'})`);
+      }
+      const wait = retryDelayMs * 2 ** (attempt - 1);
+      log(`${label}: ${err.message}; retrying in ${wait / 1000} s (attempt ${attempt + 1} of ${attempts})`);
+      await sleep(wait);
     }
   }
-  throw last;
 }
 
 /** Every row of one reporting period (the API caps a page at 1,000 rows; pages until the reported total). */
-async function fetchPeriodRows(period, { fetchImpl = globalThis.fetch, pageSize = 1000, log = () => {} } = {}) {
+async function fetchPeriodRows(period, { fetchImpl = globalThis.fetch, pageSize = 1000, log = () => {}, policy = {} } = {}) {
   const rows = [];
   let total = null;
   for (let guard = 0; guard < 1000; guard += 1) {
@@ -461,7 +514,7 @@ async function fetchPeriodRows(period, { fetchImpl = globalThis.fetch, pageSize 
     u.searchParams.set('fields', FETCH_FIELDS.join(','));
     u.searchParams.set('filters', JSON.stringify({ reporting_period: period }));
     u.searchParams.set('sort', '_id asc');
-    const j = await getJson(u.toString(), fetchImpl);
+    const j = await getJson(u.toString(), fetchImpl, { ...policy, log, label: `${period} rows from ${rows.length}` });
     if (!j || !j.success || !j.result || !Array.isArray(j.result.records)) throw new Error(`${period}: the source did not answer successfully`);
     total = j.result.total;
     rows.push(...j.result.records);
@@ -473,12 +526,12 @@ async function fetchPeriodRows(period, { fetchImpl = globalThis.fetch, pageSize 
 }
 
 /** Downloads the ended quarters of the covered fiscal years. Any failure throws (the stored documents are kept). */
-async function fetchSources({ now, years = FISCAL_YEARS_IN_WINDOW, fetchImpl = globalThis.fetch, log = () => {} }) {
+async function fetchSources({ now, years = FISCAL_YEARS_IN_WINDOW, fetchImpl = globalThis.fetch, log = () => {}, policy = {} }) {
   const cov = coverage(now, years);
   const out = [];
   for (const y of cov) {
     const periods = [];
-    for (const period of y.periods) periods.push({ period, rows: await fetchPeriodRows(period, { fetchImpl, log }) });
+    for (const period of y.periods) periods.push({ period, rows: await fetchPeriodRows(period, { fetchImpl, log, policy }) });
     out.push({ fy: y.fy, periods });
   }
   return out;
@@ -486,7 +539,7 @@ async function fetchSources({ now, years = FISCAL_YEARS_IN_WINDOW, fetchImpl = g
 
 module.exports = {
   COLLECTION, JURISDICTION, OFFICIAL_SOURCE, SUMMARY_ID, KIND_SUMMARY, KIND_PART, SELECTION_PER_YEAR, PART_SIZE, FISCAL_YEARS_IN_WINDOW,
-  FETCH_FIELDS, LABELS, COMPETITIVE, SOURCE, LICENCE, VOLATILE_FIELDS, LIMITS,
+  FETCH_FIELDS, LABELS, COMPETITIVE, SOURCE, LICENCE, VOLATILE_FIELDS, LIMITS, FETCH_POLICY,
   quarterEnd, fiscalYearOf, coverage, partId, groupContracts, buildYear, buildDocuments, contentHash, planHash, validateDocuments, decide,
   isManaged, fetchPeriodRows, fetchSources,
 };
