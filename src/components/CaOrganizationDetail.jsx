@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { matchMinisters, organizationLinks, formatCad, fyLabel } from '../utils/canadianOrganizations';
 
 export const OAG_REPORTS_URL = 'https://www.canada.ca/en/auditor-general/our-work/audit-reports.html';
@@ -23,12 +23,17 @@ const Fact = ({ label, children }) => (
  * One federal organization: official GC InfoBase facts, the responsible ministers (joined to the official ministry by exact
  * office title), Public Accounts spending, transfer payments, FTEs, and links to the official transparency records.
  * Citizen opinion is a separate, labelled section; it is never a rating of the organization.
+ * `budget` (optional) is the Budget Distribution tab's content; it is rendered (and so loads its data) only when chosen.
  */
-export default function CaOrganizationDetail({ org, data, ministry, retrievedLabel, opinion, onShowContracts = null }) {
+const TABS = [{ id: 'profile', label: 'Profile' }, { id: 'budget', label: 'Budget Distribution' }];
+
+export default function CaOrganizationDetail({ org, data, ministry, retrievedLabel, opinion, onShowContracts = null, budget = null }) {
+  const [tab, setTab] = useState('profile');
   const links = organizationLinks(org);
   const ministers = matchMinisters(org.ministerTitles, ministry);
   const pa = org.publicAccounts;
   const tp = org.transferPayments;
+  const shown = budget ? tab : 'profile';
   return (
     <div data-testid="ca-org-detail">
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6 mb-4">
@@ -41,6 +46,20 @@ export default function CaOrganizationDetail({ org, data, ministry, retrievedLab
         </div>
       </div>
 
+      {budget && (
+        <div role="tablist" aria-label="Organization views" className="flex gap-2 mb-4" data-testid="ca-org-tabs">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" id={`ca-org-tab-${t.id}`} aria-selected={shown === t.id} aria-controls={`ca-org-panel-${t.id}`} onClick={() => setTab(t.id)}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold border ${shown === t.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {shown === 'budget' && <div role="tabpanel" id="ca-org-panel-budget" aria-labelledby="ca-org-tab-budget">{budget}</div>}
+
+      {shown === 'profile' && (<div role={budget ? 'tabpanel' : undefined} id={budget ? 'ca-org-panel-profile' : undefined} aria-labelledby={budget ? 'ca-org-tab-profile' : undefined}>
       <Section title="Mandate" testId="ca-org-mandate">
         {org.description
           ? <p className="text-gray-700">{org.description}</p>
@@ -159,6 +178,7 @@ export default function CaOrganizationDetail({ org, data, ministry, retrievedLab
         Departmental Results Reports){retrievedLabel ? `, retrieved ${retrievedLabel}` : ''}. Contains information licensed under the{' '}
         {data.licence ? <Ext href={data.licence.url}>{data.licence.name}</Ext> : 'Open Government Licence – Canada'}. Not an official version.
       </p>
+      </div>)}
     </div>
   );
 }

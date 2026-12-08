@@ -72,6 +72,9 @@ jobs:
       # Federal organizations (Government Ministries): GC InfoBase normalisation, validation, guarded refresh (in-memory fakes).
       - name: Federal organizations pipeline
         run: node engine/test-federal-organizations.cjs
+      # Budget Distribution (Government Ministries): standard objects, program spending, reconciliation, guarded refresh (in-memory fakes).
+      - name: Federal budget distribution pipeline
+        run: node engine/test-federal-budget-update.cjs
       # Federal contracts (Government Contracts): grouping of disclosures into contracts, amendments, analysis, guarded refresh (in-memory fakes).
       - name: Federal contracts pipeline
         run: node engine/test-federal-contracts-update.cjs

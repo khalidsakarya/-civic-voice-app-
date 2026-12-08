@@ -133,6 +133,150 @@ check. The workflow cannot perform the first creation, because it never passes a
 4. Run a manual "check" dispatch: it should report UNCHANGED.
 5. Set `CA_ORGANIZATIONS_AUTO_UPDATE_ENABLED=true` to enable the weekly refresh.
 
+## Budget Distribution (organization profile tab)
+
+Each organization page has two tabs: **Profile** (everything above, including the citizen-opinion poll) and **Budget
+Distribution**. The budget tab loads its data only when it is opened.
+
+### What it shows
+
+For a chosen fiscal year:
+
+- **Three separate figures, never added together:**
+  - total authorities available (Public Accounts: what Parliament made available);
+  - planned spending (Departmental Plan, prepared before the year began, without funding approved later);
+  - actual expenditures (Public Accounts).
+- **Actual expenditures by type.** These are the official standard objects of the Public Accounts, such as personnel,
+  professional and special services and transfer payments. The section shows:
+  - amounts and shares of gross expenditures, with a bar chart;
+  - revenues credited to the vote, shown as deductions;
+  - the net total, checked against the Public Accounts expenditures.
+- **Spending by program.** Programs are grouped by core responsibility, with planned and actual amounts and shares. The
+  actual total is checked against the Public Accounts expenditures.
+- **Planned versus actual.** The comparison covers only programs that have both figures for the same year, from the
+  Departmental Plan and the Departmental Results Report. Programs with only one figure are listed as not compared.
+  Differences are described as published, not as an assessment of performance.
+- **The plan year** (for example 2026–27) has planned program spending only. The page says that actual figures are
+  published after the year ends.
+- **Gaps are stated, not filled.** Where no breakdown is published (for example, most Crown corporations publish no
+  Departmental Plan), the page says so instead of showing zero.
+
+Every section names its source. The tab links to the official datasets, to the organization's finances and results on
+GC InfoBase, and carries the OGL attribution.
+
+### Sources
+
+All come from the GC InfoBase open datasets (same dataset page as above, OGL – Canada), using the same GC InfoBase
+organization ids as the profiles:
+
+| Use | File |
+|---|---|
+| Authorities and expenditures | `eav_eac_en.csv`: Public Accounts, Authorities and Expenditures by Vote |
+| Expenditures by type | `eso_eac_en.csv`: Public Accounts, Expenditures by Standard Object |
+| Program planned and actual spending | `programs_spending.csv`: Federal Programs, Actual and Planned Spending. `year` 2025 means fiscal year 2025–26; planned is `expenditure_planned_1`, the Departmental Plan for that year |
+| Program names and core responsibilities | `programs.csv`: Federal Programs |
+| Which organizations are shown | `organizations.csv`, with the same rule as the profiles |
+
+`programs_spending.csv` is used instead of `rbpo_rppo_en.csv`. It is the same Departmental Plans and Results data (the
+2024–25 figures match for 1,153 of 1,165 programs; the other 12 differ only by blank versus zero). It is also more
+current: it has 2025–26 actuals and 2026–27 plans.
+
+### Storage and reads
+
+- **Documents:** `federal_departments`, with `jurisdiction: 'CA-FED-BUDGET'`, `officialSource: 'gc-infobase'` and
+  `data_refresh.managed_by` set by the updater.
+  - `ca-federal-budget-summary`: years, coverage, reconciliation and each year document's content hash.
+  - `ca-federal-budget-<fy>`: one document per year, for the last five Public Accounts years and the plan year. Each
+    holds every shown organization with figures, at about 190 KB.
+- **Reads:** opening the tab costs at most two reads, the summary and the chosen year, each cached for 24 hours (keys
+  `federal_budget:CA:v1:*`). A year document is accepted only in the exact version the summary lists; when the cached
+  summary is older, it is refreshed once.
+- **Rules:** `federal_departments` is already publicly readable with no client writes, so no rules change is needed.
+- **Untouched data:** the profiles document `ca-federal-organizations` is not changed. Its weekly refresh is unaffected,
+  and no other query reads `CA-FED-BUDGET`; the US, UK and AU queries filter on their own jurisdiction.
+
+### Reconciliation
+
+The updater compares each organization's breakdowns with its Public Accounts expenditures for the same year. A
+difference of $5 or less is source rounding. The results are in the summary document and the check report:
+
+- **Standard objects:** net of revenues, compared with expenditures.
+- **Program actual spending:** compared with expenditures.
+
+At the 2026-12-08 check, every organization with a breakdown reconciled in all five years:
+
+| Fiscal year | Organizations with Public Accounts figures | Standard objects reconciled (no breakdown) | Program actuals reconciled (no breakdown) | Organizations with program plans |
+|---|---|---|---|---|
+| 2025–26 | 126 | 124 (2) | 122 (4) | 93 |
+| 2024–25 | 124 | 124 (0) | 122 (2) | 91 |
+| 2023–24 | 123 | 123 (0) | 121 (2) | 91 |
+| 2022–23 | 123 | 121 (2) | 119 (4) | 90 |
+| 2021–22 | 120 | 120 (0) | 118 (2) | 88 |
+| 2026–27 (plan) | n/a | n/a | n/a | 91 |
+
+About 30 organizations with actual program spending publish no Departmental Plan. Most are Crown corporations, for
+example CBC/Radio-Canada, VIA Rail and Canada Mortgage and Housing Corporation. They get no planned-versus-actual
+comparison.
+
+**Coverage gaps.** 127 of the 162 profiles have budget figures in at least one year. The other 35 have none:
+
+- 16 special operating agencies, such as the Canadian Coast Guard and Defence Research and Development Canada. Their
+  spending is reported inside their parent department.
+- 16 Crown corporations.
+- 3 other organizations: the Farm Products Council of Canada, the Canada Emission Reduction Incentives Agency and the
+  Canada Employment Insurance Commission.
+
+The tab explains the gap for each kind of organization. In 2025–26, two organizations with Public Accounts figures
+publish no standard-object breakdown: Parc Downsview Park and the Miscarriage of Justice Review Commission. Four publish
+no program actuals: the same two, plus the Canadian Security Intelligence Service and the Communications Security
+Establishment.
+
+### Updater
+
+`engine/canada-federal-budget-update.cjs` (library: `engine/lib/canada-federal-budget.cjs`) is deterministic and uses no
+AI.
+
+```
+node engine/canada-federal-budget-update.cjs --report-dir=<dir>                                       # check: 8 reads, no write
+node engine/canada-federal-budget-update.cjs --write --approved-sha256=<plan hash> --report-dir=<dir> # first import
+node engine/canada-federal-budget-update.cjs --write --report-dir=<dir>                               # later refreshes
+```
+
+Safeguards:
+
+- If a source cannot be read completely, the status is FAILED. Each file gets up to 3 attempts, each with a 3-minute
+  limit. Failing validation also gives FAILED:
+  - an unknown standard object, a missing column or a duplicate line (format changes);
+  - a positive revenue, or actual figures in the plan year;
+  - fewer than 80 organizations in an actual year, or fewer than 50 in the plan year;
+  - a document over 900 KB or over 30,000 index entries.
+
+  Nothing is written, and Firestore is not read.
+- If a target id holds a document this script does not manage, the status is BLOCKED.
+- If the latest Public Accounts year would go backwards, a year inside the window would disappear, or coverage would
+  drop by more than 10 %, the status is BLOCKED.
+- The first import is BLOCKED unless `--approved-sha256` equals the plan hash from the reviewed check report.
+- Only changed documents are written, after a local backup, in one transaction that re-checks every stored document.
+  Nothing is deleted. A year that leaves the five-year window keeps its document but is no longer listed.
+
+Reports: `federal-budget-report.json`, `federal-budget-summary.md` and `federal-budget-proposed.json`.
+
+Tests: `node engine/test-federal-budget-update.cjs` (in CI) and `src/utils/canadianBudget.test.js`.
+
+Schedule: `.github/workflows/canada-federal-budget-update.yml` runs on Mondays at 12:10 UTC, one hour after the profiles
+refresh. Scheduled runs do **nothing** until `CA_BUDGET_AUTO_UPDATE_ENABLED` is `true`. Manual runs default to check.
+The workflow never performs the first import.
+
+Activation (each step needs separate approval):
+
+1. Merge the implementation PR.
+2. Run the check from main and review the summary and plan hash.
+3. Approve the hash, run `--write --approved-sha256=<hash>` once, then read back and verify in the app.
+4. Run a manual "check" dispatch. It should report UNCHANGED.
+5. Set `CA_BUDGET_AUTO_UPDATE_ENABLED=true`.
+
+Not in this phase: named grant and contribution recipients.
+
 ## Known gaps
 
 - **Deputy heads:** not shown. There is no maintainable official dataset (GEDS is too large to filter reliably for this).
