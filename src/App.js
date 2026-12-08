@@ -22,15 +22,15 @@ import {
 } from './utils/mergeProvincialExplorerFirestore';
 import { formatExecutiveOrderDisplayDate } from './utils/executiveOrderDates';
 import {
-  CA_FED_CONTRACTS_COLLECTION,
-  CA_FED_CONTRACT_ID_FIRST,
-  CA_FED_CONTRACT_ID_LAST,
-  CA_FED_CONTRACTS_PAGE_SIZE,
-  caFederalContractStatus,
-  caFederalContractsScope,
-  caFederalContractsAllLoaded,
-  caFederalFiscalYearShort,
-} from './utils/caFederalContracts';
+  CA_CONTRACTS_COLLECTION,
+  CA_CONTRACTS_SUMMARY_ID,
+  CA_CONTRACTS_SUMMARY_CACHE_KEY,
+  caContractsPartCacheKey,
+  isManagedContractsSummary,
+  isManagedContractsPart,
+  prepareContractsSummary,
+  prepareContracts,
+} from './utils/canadianContracts';
 import { resolveTrendPeriodLabel } from './utils/trendPeriodLabel';
 import {
   economicSocialFromExplorerItem,
@@ -90,6 +90,8 @@ import CanadianBillBrowser from './components/CanadianBillBrowser';
 import CaBillDetail from './components/CaBillDetail';
 import CaMinistriesBrowser from './components/CaMinistriesBrowser';
 import CaOrganizationDetail from './components/CaOrganizationDetail';
+import CaContractsBrowser from './components/CaContractsBrowser';
+import CaContractDetail from './components/CaContractDetail';
 import { CA_ORGS_COLLECTION, CA_ORGS_DOC_ID, CA_ORGS_CACHE_KEY, prepareOrganizations, isManagedOrganizationsDoc, voteNameOf } from './utils/canadianOrganizations';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
@@ -2168,13 +2170,13 @@ function App() {
   const [usBills, setUsBills] = useState([]);
   const [usDepartments, setUsDepartments] = useState([]);
   const [liveContracts, setLiveContracts] = useState({});
-  // Canadian FEDERAL contracts are a bounded selection (the largest disclosed
-  // contracts for one fiscal year) read one page at a time by document id —
-  // never "all CA documents". status: 'idle' | 'loading' | 'ready' | 'error'.
-  const [caFedContracts, setCaFedContracts] = useState({ items: [], status: 'idle', done: false });
-  const caFedContractsCursorRef = useRef(null);
-  const caFedContractsBusyRef = useRef(false);
-  const caFedContractsDoneRef = useRef(false);
+  // Canadian federal contracts (Government Contracts): the managed summary document and the selection parts of the chosen
+  // fiscal year (government_contracts/ca-fed-contracts-summary and ca-fed-contracts-<FY>-<part>). Never "all CA documents".
+  const [caContracts, setCaContracts] = useState({ status: 'idle', summary: null });
+  const [caContractsFy, setCaContractsFy] = useState(null);
+  const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
+  const [caContractsOrg, setCaContractsOrg] = useState('all');
+  const caContractsRetryRef = useRef(false);
   /** Pre-aggregated `summary_stats` docs (`department_summary`, `member_stats`, `contract_stats`) for hub cards; detailed collection reads remain fallbacks. */
   const [summaryStatsDashboard, setSummaryStatsDashboard] = useState(null);
   const [contractsFetchedJurisdictions, setContractsFetchedJurisdictions] = useState({});
@@ -2206,9 +2208,6 @@ function App() {
   // US Contracts filter states
   const [contractSearch, setContractSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('All');
-  const [caContractsStatusFilter, setCaContractsStatusFilter] = useState('All');
-  const [caContractSearch, setCaContractSearch] = useState('');
-  const [caContractDeptFilter, setCaContractDeptFilter] = useState('All');
   const [usContractsStatusFilter, setUsContractsStatusFilter] = useState('All');
   const [ukContractsStatusFilter, setUkContractsStatusFilter] = useState('All');
   const [ukContractSearch, setUkContractSearch] = useState('');
@@ -3985,7 +3984,7 @@ function App() {
   // Government Ministries: one read of federal_departments/ca-federal-organizations (the managed GC InfoBase document),
   // through a 24 h browser cache; a stale copy is used if Firestore is unreadable. No other Canadian department record is read.
   useEffect(() => {
-    if ((view !== 'ministries' && view !== 'ministry-detail') || caOrgs.status !== 'idle') return;
+    if (!['ministries', 'ministry-detail', 'contract-detail'].includes(view) || caOrgs.status !== 'idle') return;
     setCaOrgs({ status: 'loading', data: null });
     (async () => {
       const { value } = await cachedFetch({
@@ -6335,43 +6334,63 @@ function App() {
     })();
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Canada federal contracts: read the NEXT page of CA_FED_CONTRACTS_PAGE_SIZE documents.
-  // Paged by document id (ca-fed-contract-001 … -100 are stored in rank order), which uses
-  // Firestore's built-in index — no composite index and no rules change. Opening the page
-  // reads 20 documents; each "Load more" reads 20 more; nothing reads the whole selection up front.
-  const loadCaFederalContracts = useCallback(async () => {
-    if (caFedContractsBusyRef.current || caFedContractsDoneRef.current) return;
-    caFedContractsBusyRef.current = true;
-    setCaFedContracts(prev => ({ ...prev, status: 'loading' }));
-    try {
-      const constraints = [
-        where(documentId(), '>=', CA_FED_CONTRACT_ID_FIRST),
-        where(documentId(), '<=', CA_FED_CONTRACT_ID_LAST),
-        orderBy(documentId()),
-      ];
-      if (caFedContractsCursorRef.current) constraints.push(startAfter(caFedContractsCursorRef.current));
-      constraints.push(limit(CA_FED_CONTRACTS_PAGE_SIZE));
-      const snap = await getDocs(query(collection(db, CA_FED_CONTRACTS_COLLECTION), ...constraints));
-      if (snap.docs.length > 0) caFedContractsCursorRef.current = snap.docs[snap.docs.length - 1];
-      const rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => r.contractor_name);
-      setCaFedContracts(prev => {
-        const items = [...prev.items, ...rows];
-        const scope = caFederalContractsScope(items);
-        const done = caFederalContractsAllLoaded(items.length, snap.docs.length, scope ? scope.size : null);
-        caFedContractsDoneRef.current = done;
-        return { items, status: 'ready', done };
-      });
-    } catch (err) {
-      console.warn('[LiveData] Canada federal contracts fetch failed:', err.message);
-      setCaFedContracts(prev => ({ ...prev, status: 'error' }));
-    } finally {
-      caFedContractsBusyRef.current = false;
-    }
-  }, []);
-
+  // Government Contracts: one read of the managed summary (government_contracts/ca-fed-contracts-summary) through a 24 h
+  // browser cache; a stale copy is used if Firestore is unreadable.
   useEffect(() => {
-    if (view === 'contracts') loadCaFederalContracts();
-  }, [view, loadCaFederalContracts]);
+    if ((view !== 'contracts' && view !== 'contract-detail') || caContracts.status !== 'idle') return;
+    setCaContracts({ status: 'loading', summary: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(),
+        key: CA_CONTRACTS_SUMMARY_CACHE_KEY,
+        ttlMs: 24 * 60 * 60 * 1000,
+        fetcher: async () => {
+          const snap = await getDoc(doc(db, CA_CONTRACTS_COLLECTION, CA_CONTRACTS_SUMMARY_ID));
+          return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        },
+        validate: (d) => isManagedContractsSummary(d),
+      });
+      const summary = prepareContractsSummary(value);
+      setCaContracts({ status: summary ? 'ready' : 'unavailable', summary });
+    })();
+  }, [view, caContracts.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The largest contracts of the chosen fiscal year: its selection parts (2 reads), each cached for 24 h and accepted only in
+  // the exact version the summary lists. If the cached summary is older than the parts, it is refreshed once.
+  const caContractsEntry = caContracts.summary
+    ? (caContracts.summary.years.find(e => e.fy === caContractsFy) || caContracts.summary.years.find(e => e.complete) || caContracts.summary.years[0])
+    : null;
+  useEffect(() => {
+    if (view !== 'contracts' || !caContractsEntry || caContractsList.fy === caContractsEntry.fy) return;
+    const entry = caContractsEntry;
+    setCaContractsList({ fy: entry.fy, status: 'loading', items: null });
+    (async () => {
+      const storage = browserStorage();
+      const parts = await Promise.all(entry.selection.parts.map(async (p) => {
+        const { value } = await cachedFetch({
+          storage,
+          key: caContractsPartCacheKey(p.id),
+          ttlMs: 24 * 60 * 60 * 1000,
+          fetcher: async () => {
+            const snap = await getDoc(doc(db, CA_CONTRACTS_COLLECTION, p.id));
+            return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+          },
+          validate: (d) => isManagedContractsPart(d, p.sha256),
+        });
+        return isManagedContractsPart(value, p.sha256) ? value : null;
+      }));
+      if (parts.every(Boolean)) {
+        setCaContractsList(prev => (prev.fy !== entry.fy ? prev : { fy: entry.fy, status: 'ready', items: prepareContracts(parts, entry.fy) }));
+      } else if (!caContractsRetryRef.current) {
+        caContractsRetryRef.current = true;
+        removeCache(storage, CA_CONTRACTS_SUMMARY_CACHE_KEY);
+        setCaContractsList({ fy: null, status: 'idle', items: null });
+        setCaContracts({ status: 'idle', summary: null });
+      } else {
+        setCaContractsList(prev => (prev.fy !== entry.fy ? prev : { fy: entry.fy, status: 'error', items: null }));
+      }
+    })();
+  }, [view, caContractsEntry && caContractsEntry.fy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch government_contracts when contracts views open, or prefetch on US/UK/AU hub screens (read-only; same query as contracts lists).
   useEffect(() => {
@@ -6385,8 +6404,8 @@ function App() {
       jurisdiction = 'AU';
     }
     if (!jurisdiction) return;
-    // Canada's federal contracts are a bounded selection read page by page
-    // (loadCaFederalContracts below). Never prefetch "all CA documents" here,
+    // Canada's federal contracts come only from the managed summary and selection documents
+    // (see the Government Contracts effects above). Never prefetch "all CA documents" here,
     // not even for the hub-card count.
     if (jurisdiction === 'CA') return;
     if (contractsFetchedJurisdictions[jurisdiction]) return;
@@ -6809,8 +6828,7 @@ function App() {
   const usMembersHub = sumDash?.memberUSCongress ?? (congressMembers.length || 535);
   const auMembersHub = sumDash?.memberAUTotal ?? sumDash?.memberAUHouse ?? 227;
   const ukMembersHub = sumDash?.memberUK ?? 650;
-  const caContractsCardCount =
-    liveContracts.CA !== undefined ? liveContracts.CA.length : (sumDash?.contractsCA ?? null);
+  const caContractsCardCount = caContractsEntry ? caContractsEntry.contracts.count : null;
   const usDeptHubCount = sumDash?.departmentsUS ?? (usDepartments.length > 0 ? usDepartments.length : null) ?? 15;
   const caDeptHubCount = caOrgs.data ? caOrgs.data.orgs.length : null; // official count once the section has been opened
   const auDeptHubCount = sumDash?.departmentsAU ?? 15;
@@ -28685,8 +28703,8 @@ function App() {
                 id="contracts"
                 icon={<DollarSign className="w-6 h-6" />}
                 title="Government Contracts"
-                subtitle="Taxpayer money & spending"
-                meta="Largest federal contracts"
+                subtitle="Federal contracts over $10,000"
+                meta="Proactive disclosure"
                 accent="#dc2626"
                 onClick={() => { clearCaFollowNotif('contracts'); setView('contracts'); }}
               />
@@ -32289,295 +32307,86 @@ function App() {
     ],
   });
 
+  // Government Contracts (Canada): federal proactive disclosure of contracts over $10,000.
+  const caContractsRetrieved = caContracts.summary && caContracts.summary.retrievedAt ? formatRetrieved(caContracts.summary.retrievedAt) : '';
+  // Contract -> organization: the disclosure's owner_org is the organization's Open Government publisher code (exact match only).
+  const caOrgForContract = (code) => (caOrgs.data && code ? caOrgs.data.orgs.find(o => o.openGovOrg === code) || null : null);
   const renderContracts = () => {
-    // Federal contracts are a bounded selection (the largest disclosed contracts for one
-    // fiscal year), loaded a page at a time — see loadCaFederalContracts. `data` is undefined
-    // while the first page is loading; every aggregate below is scoped to the selection.
-    const data = (caFedContracts.status === 'idle' || (caFedContracts.status === 'loading' && caFedContracts.items.length === 0))
-      ? undefined
-      : caFedContracts.items;
-    const loadError = caFedContracts.status === 'error' && caFedContracts.items.length === 0;
-    const scope = caFederalContractsScope(caFedContracts.items);
-    const loadedCount = caFedContracts.items.length;
-    const filterActive = !!caContractSearch || caContractDeptFilter !== 'All' || caContractsStatusFilter !== 'All';
-    const fmtVal = (val) => { if (val == null) return null; const v = Number(val); if (isNaN(v) || v === 0) return null; if (v >= 1e9) return `CA$${(v/1e9).toFixed(1)}B`; if (v >= 1e6) return `CA$${(v/1e6).toFixed(1)}M`; if (v >= 1e3) return `CA$${(v/1e3).toFixed(0)}K`; return `CA$${v.toLocaleString()}`; };
-    const fmtDate = (d) => { if (!d) return null; try { const dt = new Date(d); if (isNaN(dt.getTime())) return null; return dt.toLocaleDateString('en-CA', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return null; } };
-    const departments = data ? ['All', ...new Set(data.map(c => c.department).filter(Boolean))] : ['All'];
-    let filtered = (data || []).filter(c => {
-      const matchSearch = !caContractSearch || c.contractor_name?.toLowerCase().includes(caContractSearch.toLowerCase()) || c.purpose?.toLowerCase().includes(caContractSearch.toLowerCase());
-      const matchDept = caContractDeptFilter === 'All' || c.department === caContractDeptFilter;
-      // Active/Completed is derived from the contract's end date at view time, so it never goes stale.
-      const matchStatus = caContractsStatusFilter === 'All' || caFederalContractStatus(c) === caContractsStatusFilter.toLowerCase();
-      return matchSearch && matchDept && matchStatus;
-    });
-    filtered = [...filtered].sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0));
+    const fy = caContractsEntry ? caContractsEntry.fy : null;
+    const list = caContractsList.fy === fy ? caContractsList : { status: 'loading', items: null };
     return (
       <div className="min-h-screen bg-gray-50">
         <div className="bg-white shadow-sm sticky top-0 z-10">
-          <div className="max-w-7xl mx-auto px-4 py-4">
-            <button onClick={() => setView('categories')} className="text-blue-600 hover:text-blue-800 flex items-center gap-2">
+          <div className="max-w-7xl mx-auto px-4 py-3 sm:py-4">
+            <button onClick={() => setView('categories')} className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-2 sm:mb-4 text-sm sm:text-base">
               <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Government Levels</span>
             </button>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Government Contracts</h1>
           </div>
         </div>
-        <div className="max-w-7xl mx-auto px-4 py-8">
-          <div className="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-300 rounded-lg p-6 mb-8">
-            <div className="flex items-center gap-3 mb-2">
-              <h2 className="text-3xl font-bold text-gray-800">💰 Canadian Federal Contracts</h2>
-              {data && data.length > 0 && liveBadge(null, 'Monthly')}
-            </div>
-            <p className="text-gray-600 mb-4">See which companies receive taxpayer money</p>
-            {scope && (
-              <div className="bg-white/70 border border-green-200 rounded-lg p-3 mb-4 text-sm text-gray-700">
-                <p className="font-semibold">{scope.label}</p>
-                <ul className="mt-1.5 space-y-1 text-xs text-gray-600 list-disc pl-4">
-                  <li><span className="font-semibold">Disclosed in FY {caFederalFiscalYearShort(scope.fiscalYear)}:</span> these contracts appear in the government's contract disclosures for {scope.period || 'that fiscal year'}. Many were awarded earlier.</li>
-                  <li><span className="font-semibold">Values can cover multiple years:</span> each amount is the contract's total reported value over its whole term, not one year's payments.</li>
-                  <li><span className="font-semibold">Values include reported amendments:</span> original value plus any amendments reported to date.</li>
-                  <li><span className="font-semibold">A selected subset:</span> {scope.size != null ? `the ${scope.size} largest by that value` : 'the largest by that value'}, not every federal contract.</li>
-                  <li><span className="font-semibold">Not federal spending:</span> the combined value below adds up these reported contract values. It is not what the government spent during FY {caFederalFiscalYearShort(scope.fiscalYear)}.</li>
-                </ul>
-              </div>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-white rounded-lg p-4 border-2 border-green-300">
-                <p className="text-sm text-gray-600">Largest contracts in this list</p>
-                <p className="text-3xl font-bold text-green-600">{scope && scope.size != null ? scope.size : '—'}</p>
-              </div>
-              <div className="bg-white rounded-lg p-4 border-2 border-emerald-300">
-                <p className="text-sm text-gray-600">Combined value of these {scope && scope.size != null ? scope.size : ''} contracts</p>
-                <p className="text-3xl font-bold text-emerald-600">{scope && scope.totalValue > 0 ? fmtVal(scope.totalValue) : '—'}</p>
-                {scope && scope.totalValue > 0 && (
-                  <p className="text-xs text-gray-500 mt-1">Combined reported contract value, not federal spending in FY {caFederalFiscalYearShort(scope.fiscalYear)}</p>
-                )}
-              </div>
-              <div className="bg-white rounded-lg p-4 border-2 border-blue-300">
-                <p className="text-sm text-gray-600">{filterActive ? 'Matching loaded contracts' : 'Contracts shown'}</p>
-                <p className="text-3xl font-bold text-blue-600">{filtered.length}{!filterActive && scope && scope.size != null ? <span className="text-lg font-semibold text-blue-400"> of {scope.size}</span> : null}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Search and Filters */}
-          <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-4">Search & Filter</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Search Contractor or Purpose</label>
-                <input type="text" value={caContractSearch} onChange={e => setCaContractSearch(e.target.value)}
-                  placeholder="e.g., Deloitte, IT services..." className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-green-500 focus:outline-none" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Filter by Department</label>
-                <select value={caContractDeptFilter} onChange={e => setCaContractDeptFilter(e.target.value)}
-                  className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-green-500 focus:outline-none">
-                  {departments.map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Status filter buttons */}
-          {data && data.length > 0 && (
-            <div className="flex gap-2 mb-6">
-              {['All', 'Active', 'Completed'].map(f => (
-                <button key={f} onClick={() => setCaContractsStatusFilter(f)}
-                  className={`px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${caContractsStatusFilter === f ? (f === 'Active' ? 'bg-green-500 text-white border-green-500' : f === 'Completed' ? 'bg-gray-500 text-white border-gray-500' : 'bg-emerald-600 text-white border-emerald-600') : 'bg-white text-gray-600 border-gray-300 hover:border-gray-400'}`}>
-                  {f}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {loadError ? (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-8 text-center">
-              <p className="text-red-700 text-lg mb-3">Couldn't load the contracts list.</p>
-              <button onClick={loadCaFederalContracts} className="px-4 py-2 rounded-lg text-sm font-semibold bg-red-600 text-white hover:bg-red-700">Try again</button>
-            </div>
-          ) : data === undefined ? (
-            <div className="text-center py-12 text-gray-400 text-lg">Loading contracts…</div>
-          ) : data.length === 0 ? (
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-8 text-center">
-              <p className="text-gray-500 text-lg">No contract data available yet.</p>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="bg-white rounded-lg shadow-md p-8 text-center">
-              <p className="text-gray-600 text-lg">No contracts found matching your criteria.</p>
-              {!caFedContracts.done && (
-                <p className="text-gray-500 text-sm mt-2">Only the {loadedCount} contracts loaded so far were searched. Load more below to include the rest.</p>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filtered.map((c, i) => {
-                const val = fmtVal(c.value);
-                const valTypeNote = c.contract_value_type === 'ceiling' ? 'ceiling value' : c.contract_value_type === 'total' ? 'total contract value' : null;
-                const startDate = fmtDate(c.start_date || c.date_awarded);
-                const endDate = fmtDate(c.end_date);
-                const contractStatus = caFederalContractStatus(c);
-                const isActive = contractStatus === 'active';
-                const isCompleted = contractStatus === 'completed';
-                const contractKey = c.id || `${c.contractor_name}-${c.value}`;
-                const userContractVote = contractVotes[contractKey] || null;
-                const voteContract = (e, vote) => {
-                  e.stopPropagation();
-                  requireRegion(() => {
-                    setContractVotes(prev => {
-                      const next = { ...prev };
-                      if (next[contractKey] === vote) { delete next[contractKey]; } else { next[contractKey] = vote; }
-                      localStorage.setItem('cvContractVotes', JSON.stringify(next));
-                      return next;
-                    });
-                  });
-                };
-                return (
-                  <div key={c.id || i}
-                    onClick={() => { setSelectedContract(c); setView('contract-detail'); }}
-                    className="bg-white rounded-lg shadow-md p-6 hover:shadow-xl transition-shadow border-l-4 border-green-500 cursor-pointer"
-                  >
-                    <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 mb-4">
-                      <div className="flex-1">
-                        <div className="flex flex-wrap gap-2 mb-2">
-                          {isActive && <span className="text-xs font-bold bg-green-100 text-green-700 border border-green-300 px-2.5 py-0.5 rounded-full">Active</span>}
-                          {isCompleted && <span className="text-xs font-bold bg-gray-100 text-gray-600 border border-gray-300 px-2.5 py-0.5 rounded-full">Completed</span>}
-                          {c.rank != null && <span className="text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-0.5 rounded-full">Rank #{c.rank}</span>}
-                          {c.contract_type && <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-sm font-medium">{c.contract_type}</span>}
-                          {c.department && <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-medium">{c.department}</span>}
-                          {liveBadge(c.last_updated, 'Monthly', 'self-center')}
-                        </div>
-                        <h3 className="text-2xl font-bold text-gray-800 mb-2">{c.contractor_name}</h3>
-                        {(startDate || endDate) && (
-                          <p className="text-xs text-gray-400 flex items-center gap-1 mb-2">
-                            <Calendar className="w-3.5 h-3.5" />
-                            {startDate || '?'}{endDate ? ` → ${endDate}` : ''}
-                          </p>
-                        )}
-                      </div>
-                      {val && (
-                        <div className="text-right shrink-0">
-                          <p className="text-3xl font-bold text-green-600">{val}</p>
-                          {valTypeNote && <p className="text-xs text-gray-400 mt-0.5">{valTypeNote}</p>}
-                        </div>
-                      )}
-                    </div>
-                    {c.purpose && (
-                      <div className="bg-gray-50 rounded-lg p-4 border-l-4 border-green-400 mb-4">
-                        <p className="text-gray-700">{c.purpose}</p>
-                      </div>
-                    )}
-                    {/* Citizen Opinion Buttons */}
-                    <div className="flex gap-2 pt-1" onClick={e => e.stopPropagation()}>
-                      <button
-                        onClick={e => voteContract(e, 'support')}
-                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-semibold transition-colors ${userContractVote === 'support' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 hover:bg-green-100 border border-green-200'}`}
-                      >
-                        <ThumbsUp className="w-3.5 h-3.5" />
-                        {userContractVote === 'support' ? 'Supporting' : 'Support'}
-                      </button>
-                      <button
-                        onClick={e => voteContract(e, 'concerned')}
-                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-semibold transition-colors ${userContractVote === 'concerned' ? 'bg-orange-500 text-white' : 'bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200'}`}
-                      >
-                        <AlertCircle className="w-3.5 h-3.5" />
-                        Concerned
-                      </button>
-                      <button
-                        onClick={e => voteContract(e, 'oppose')}
-                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-semibold transition-colors ${userContractVote === 'oppose' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'}`}
-                      >
-                        <ThumbsDown className="w-3.5 h-3.5" />
-                        {userContractVote === 'oppose' ? 'Opposing' : 'Oppose'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {data && data.length > 0 && (
-            <div className="mt-8 text-center">
-              {caFedContracts.done ? (
-                <p className="text-sm text-gray-500">
-                  {scope && scope.size != null ? `All ${loadedCount} of the ${scope.size} contracts in this selection are loaded.` : `All ${loadedCount} contracts in this selection are loaded.`}
-                </p>
-              ) : (
-                <div>
-                  {filterActive && (
-                    <p className="text-xs text-gray-500 mb-2">Search and filters apply only to the {loadedCount} contracts loaded so far.</p>
-                  )}
-                  <button
-                    onClick={loadCaFederalContracts}
-                    disabled={caFedContracts.status === 'loading'}
-                    className="px-6 py-3 rounded-lg font-semibold border-2 border-green-500 text-green-700 bg-white hover:bg-green-50 disabled:opacity-60"
-                  >
-                    {caFedContracts.status === 'loading'
-                      ? 'Loading…'
-                      : `Load ${CA_FED_CONTRACTS_PAGE_SIZE} more (${loadedCount}${scope && scope.size != null ? ` of ${scope.size}` : ''} loaded)`}
-                  </button>
-                  {caFedContracts.status === 'error' && (
-                    <p className="text-sm text-red-600 mt-2">Couldn't load more contracts. Please try again.</p>
-                  )}
-                </div>
-              )}
-              {scope && (
-                <p className="text-xs text-gray-400 mt-6 max-w-3xl mx-auto">
-                  Source: {scope.source || 'Treasury Board of Canada Secretariat — Proactive Publication - Contracts'}
-                  {scope.licence ? ` · ${scope.licence}` : ''}
-                  {scope.basis ? ` · ${scope.basis}` : ''}
-                  {scope.sourceUrl && (<> · <a href={scope.sourceUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-600">Open data portal</a></>)}
-                </p>
-              )}
-            </div>
-          )}
-
+        <div className="max-w-7xl mx-auto px-4 py-4 sm:py-8">
+          <CaContractsBrowser
+            summary={caContracts.summary}
+            status={caContracts.status}
+            fy={fy}
+            onFy={setCaContractsFy}
+            contracts={list.items}
+            contractsStatus={list.status}
+            initialOrg={caContractsOrg}
+            onOrgChange={setCaContractsOrg}
+            retrievedLabel={caContractsRetrieved}
+            onOpen={(c) => { setSelectedContract(c); setView('contract-detail'); }}
+          />
         </div>
       </div>
     );
   };
 
   const renderContractDetail = () => {
-    if (!selectedContract) return null;
     const c = selectedContract;
-    const fmtVal = (val, cur) => { if (val == null) return '—'; const v = Number(val); if (isNaN(v) || v === 0) return '—'; const sym = cur === 'CAD' ? 'CA$' : '$'; if (v >= 1e9) return `${sym}${(v/1e9).toFixed(2)} Billion`; if (v >= 1e6) return `${sym}${(v/1e6).toFixed(1)} Million`; if (v >= 1e3) return `${sym}${(v/1e3).toFixed(0)}K`; return `${sym}${v.toLocaleString()}`; };
-    const fmtDate = (d) => { if (!d) return '—'; try { const dt = new Date(d); if (isNaN(dt.getTime())) return d; return dt.toLocaleDateString('en-CA', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return d; } };
+    if (!c || !caContracts.summary) return null;
+    const organization = caOrgForContract(c.org);
+    const userContractVote = contractVotes[c.id] || null;
+    const voteContract = (vote) => requireRegion(() => {
+      setContractVotes(prev => {
+        const next = { ...prev };
+        if (next[c.id] === vote) delete next[c.id]; else next[c.id] = vote;
+        try { localStorage.setItem('cvContractVotes', JSON.stringify(next)); } catch (_) { /* storage unavailable */ }
+        return next;
+      });
+    });
+    const opinion = (
+      <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6 mb-4" data-testid="ca-contract-opinion">
+        <h2 className="text-lg font-bold text-gray-800 mb-1">Your opinion</h2>
+        <p className="text-sm text-gray-600 mb-4">Kept only in this browser; it is not sent anywhere or counted. It is not an assessment of the contract.</p>
+        <div className="grid grid-cols-3 gap-2">
+          {[['support', 'Support', 'bg-green-600'], ['concerned', 'Concerned', 'bg-amber-500'], ['oppose', 'Oppose', 'bg-red-600']].map(([v, label, on]) => (
+            <button key={v} type="button" aria-pressed={userContractVote === v} onClick={() => voteContract(v)}
+              className={`py-2.5 rounded-lg text-sm font-semibold border ${userContractVote === v ? `${on} text-white border-transparent` : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'}`}>
+              {userContractVote === v ? `✓ ${label}` : label}
+            </button>
+          ))}
+        </div>
+      </section>
+    );
     return (
       <div className="min-h-screen bg-gray-50">
         <div className="bg-white shadow-sm">
-          <div className="max-w-6xl mx-auto px-4 py-4">
-            <button onClick={() => { setSelectedContract(null); setView('contracts'); }}
-              className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-4">
+          <div className="max-w-5xl mx-auto px-4 py-4">
+            <button onClick={() => { setSelectedContract(null); setView('contracts'); }} className="text-blue-600 hover:text-blue-800 flex items-center gap-2">
               <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Contracts</span>
             </button>
           </div>
         </div>
-        <div className="max-w-6xl mx-auto px-4 py-8">
-          <div className="bg-white rounded-lg shadow-md p-8 mb-6">
-            <div className="flex items-center gap-3 mb-5 flex-wrap">
-              <span className="bg-green-100 text-green-800 px-4 py-2 rounded-full text-xl font-bold">{fmtVal(c.value, c.currency)}</span>
-              {liveBadge(c.last_updated, 'Monthly')}
-            </div>
-            <h1 className="text-3xl font-bold text-gray-800 mb-6">{c.contractor_name}</h1>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                <p className="text-sm text-gray-600 mb-1">Date Awarded</p>
-                <p className="text-lg font-bold text-blue-700">{fmtDate(c.date_awarded)}</p>
-              </div>
-              <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                <p className="text-sm text-gray-600 mb-1">Department</p>
-                <p className="text-base font-bold text-gray-800">{c.department}</p>
-              </div>
-            </div>
-            <div className="bg-green-50 border border-green-200 rounded-lg p-6 mb-4">
-              <h3 className="font-bold text-gray-800 mb-2 text-lg">Purpose</h3>
-              <p className="text-gray-700 leading-relaxed">{c.purpose}</p>
-            </div>
-            {c.source_url && (
-              <a href={c.source_url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline text-sm">
-                View Official Source ↗
-              </a>
-            )}
-          </div>
+        <div className="max-w-5xl mx-auto px-4 py-6">
+          <CaContractDetail
+            contract={c}
+            summary={caContracts.summary}
+            organization={organization}
+            onOrganization={organization ? () => { setSelectedMinistry(organization); setView('ministry-detail'); } : null}
+            retrievedLabel={caContractsRetrieved}
+            opinion={opinion}
+          />
         </div>
       </div>
     );
@@ -33705,7 +33514,8 @@ function App() {
         </div>
         <div className="max-w-5xl mx-auto px-4 py-6">
           {caOrgs.data
-            ? <CaOrganizationDetail org={org} data={caOrgs.data} ministry={carneyCabinetData} retrievedLabel={caOrgsRetrieved} opinion={opinion} />
+            ? <CaOrganizationDetail org={org} data={caOrgs.data} ministry={carneyCabinetData} retrievedLabel={caOrgsRetrieved} opinion={opinion}
+                onShowContracts={org.openGovOrg ? () => { setCaContractsOrg(org.openGovOrg); setView('contracts'); } : null} />
             : <p className="text-sm text-gray-500 italic text-center py-8" role="status">Loading official data…</p>}
         </div>
       </div>

@@ -367,19 +367,23 @@ const CONTRACTS_PAGE = (() => {
   return APP_SRC.slice(a, b);
 })();
 
-test('the Contracts page states what the figures are and are not', () => {
+// The Government Contracts screens (src/components/CaContractsBrowser.jsx, CaContractDetail.jsx) replaced the 100-contract
+// page; renderContracts only mounts them.
+const CONTRACT_SCREENS = ['CaContractsBrowser.jsx', 'CaContractDetail.jsx']
+  .map((f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'components', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
+
+test('the Contracts screens state what the figures are and are not', () => {
+  assert.ok(CONTRACTS_PAGE.includes('<CaContractsBrowser'));
   [
-    'Disclosed in FY',                       // contracts were disclosed in the fiscal year
-    'Many were awarded earlier',
-    'Values can cover multiple years',       // multi-year values
-    'whole term, not one year',
-    'Values include reported amendments',    // amendments included
-    'A selected subset',                     // 100 are a subset
-    'not every federal contract',
-    'Not federal spending',                  // $96.05B is not spending
-    'not what the government spent during FY',
-    'Combined reported contract value, not federal spending in FY',
-  ].forEach((s) => assert.ok(CONTRACTS_PAGE.includes(s), `page is missing: "${s}"`));
+    'They are not all federal procurement',            // only contracts over $10,000 that organizations report
+    'not money actually paid',                         // commitments, not spending
+    'Amendments are counted in the year they were disclosed',
+    'They are shown as each department reported them and are not merged',
+    'The same company reported under different names is counted separately',
+    'It therefore includes contracts awarded in earlier years and amended during the year.',
+    'No figure here is an assessment of value for money, waste or wrongdoing.',
+    'A disclosed value is the amount committed, not the amount paid.',
+  ].forEach((t) => assert.ok(CONTRACT_SCREENS.includes(t), `screens are missing: "${t}"`));
 });
 
 test('the Contracts page no longer presents a stored subset as a national total', () => {
@@ -388,20 +392,17 @@ test('the Contracts page no longer presents a stored subset as a national total'
   assert.ok(!CONTRACTS_PAGE.includes('liveContracts.CA'));
 });
 
-test('the only Canada contract read is the bounded, paginated one', () => {
-  // Every getDocs() over government_contracts in App.js:
+test('the only Canada contract reads are the managed summary and its selection parts', () => {
+  // Every collection query over government_contracts in App.js: only the generic US/UK/AU one remains.
   const reads = [...APP_SRC.matchAll(/getDocs\(query\(collection\(db, ([^)]*)\)[^\n]*/g)]
-    .filter((m) => /government_contracts|CA_FED_CONTRACTS_COLLECTION/.test(m[1]));
-  assert.strictEqual(reads.length, 2, 'expected exactly the paginated CA read and the US/UK/AU read');
-  const ca = reads.find((m) => /CA_FED_CONTRACTS_COLLECTION/.test(m[1]));
-  const generic = reads.find((m) => /'government_contracts'/.test(m[1]));
-  assert.ok(ca && generic);
-  // CA read: built from constraints that include a limit of the page size and a document-id range.
-  const loader = APP_SRC.slice(APP_SRC.indexOf('const loadCaFederalContracts = useCallback'), APP_SRC.indexOf('const loadCaFederalContracts = useCallback') + 1800);
-  assert.match(loader, /where\(documentId\(\), '>=', CA_FED_CONTRACT_ID_FIRST\)/);
-  assert.match(loader, /where\(documentId\(\), '<=', CA_FED_CONTRACT_ID_LAST\)/);
-  assert.match(loader, /limit\(CA_FED_CONTRACTS_PAGE_SIZE\)/);
-  assert.match(loader, /startAfter\(/);
+    .filter((m) => /government_contracts|CONTRACTS_COLLECTION/.test(m[1]));
+  assert.strictEqual(reads.length, 1, 'expected only the US/UK/AU collection read');
+  assert.match(reads[0][1], /'government_contracts'/);
+  // Canada: single-document reads of the summary and of the parts the summary lists; nothing else.
+  const gets = [...APP_SRC.matchAll(/getDoc\(doc\(db, CA_CONTRACTS_COLLECTION, ([^)]*)\)\)/g)].map((m) => m[1]);
+  assert.deepStrictEqual(gets, ['CA_CONTRACTS_SUMMARY_ID', 'p.id']);
+  assert.match(APP_SRC, /entry\.selection\.parts\.map\(async \(p\) =>/);
+  assert.ok(!APP_SRC.includes('ca-fed-contract-'), 'the older 100-document selection must not be read');
   // The generic (US/UK/AU) read has no limit, so it must be unreachable for Canada: it returns early first.
   const gi = APP_SRC.indexOf("where('jurisdiction', '==', jurisdiction)");
   const effect = APP_SRC.slice(APP_SRC.lastIndexOf('useEffect(() => {', gi), gi);
@@ -412,9 +413,10 @@ test('the only Canada contract read is the bounded, paginated one', () => {
 
 test('the Canada hub no longer prefetches or counts contracts', () => {
   assert.ok(!APP_SRC.includes('governmentContractsHubSubtitle(liveContracts.CA'));
-  assert.ok(APP_SRC.includes('meta="Largest federal contracts"'));
+  assert.ok(APP_SRC.includes('meta="Proactive disclosure"'));
+  assert.ok(!APP_SRC.includes('sumDash?.contractsCA'), 'the older 500-document count must not be shown');
   // US/UK/AU hub subtitles are untouched
-  ['liveContracts.US', 'liveContracts.UK', 'liveContracts.AU'].forEach((s) => assert.ok(APP_SRC.includes(`governmentContractsHubSubtitle(${s}`), s));
+  ['liveContracts.US', 'liveContracts.UK', 'liveContracts.AU'].forEach((t) => assert.ok(APP_SRC.includes(`governmentContractsHubSubtitle(${t}`), t));
 });
 
 // ─── unemployment write: ownership guard (stubbed db, no Firestore) ─────────

@@ -24,7 +24,7 @@ const Fact = ({ label, children }) => (
  * office title), Public Accounts spending, transfer payments, FTEs, and links to the official transparency records.
  * Citizen opinion is a separate, labelled section; it is never a rating of the organization.
  */
-export default function CaOrganizationDetail({ org, data, ministry, retrievedLabel, opinion }) {
+export default function CaOrganizationDetail({ org, data, ministry, retrievedLabel, opinion, onShowContracts = null }) {
   const links = organizationLinks(org);
   const ministers = matchMinisters(org.ministerTitles, ministry);
   const pa = org.publicAccounts;
@@ -140,6 +140,9 @@ export default function CaOrganizationDetail({ org, data, ministry, retrievedLab
 
       <Section title="Transparency and oversight" testId="ca-org-transparency">
         <ul className="space-y-1.5 text-sm">
+          {onShowContracts && (
+            <li><button type="button" onClick={onShowContracts} className="text-blue-600 hover:text-blue-800 underline" data-testid="ca-org-show-contracts">Largest contracts disclosed by this organization (Government Contracts)</button></li>
+          )}
           {links.contracts && <li><Ext href={links.contracts} testId="ca-org-contracts">Contracts over $10,000 (proactive disclosure)</Ext></li>}
           {links.travel && <li><Ext href={links.travel}>Travel expenses of senior officials (proactive disclosure)</Ext></li>}
           {links.hospitality && <li><Ext href={links.hospitality}>Hospitality expenses (proactive disclosure)</Ext></li>}

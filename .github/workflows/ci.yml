@@ -72,6 +72,9 @@ jobs:
       # Federal organizations (Government Ministries): GC InfoBase normalisation, validation, guarded refresh (in-memory fakes).
       - name: Federal organizations pipeline
         run: node engine/test-federal-organizations.cjs
+      # Federal contracts (Government Contracts): grouping of disclosures into contracts, amendments, analysis, guarded refresh (in-memory fakes).
+      - name: Federal contracts pipeline
+        run: node engine/test-federal-contracts-update.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs
