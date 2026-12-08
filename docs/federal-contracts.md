@@ -76,7 +76,8 @@ The jurisdiction is deliberately not `'CA'`: the older engine aggregates and rep
 
 **Preserved and no longer read for Canada:** the 100 `ca-fed-contract-NNN` documents (`CA-FED-SELECTION`, 2025-26,
 written 2026-10-26; all 100 source rows were re-found unchanged, but the ranking is out of date because of a late Q1
-disclosure), the 500 jurisdiction `'CA'` documents written by the old engine on 2026-05-11 (the first rows of 2023-24 Q1),
+disclosure), the 500 jurisdiction `'CA'` documents written by the old engine on 2026-05-11 (a small partial set of disclosure
+rows spread over ten reporting periods, 2023-24 Q1 to 2025-26 Q2; not a complete or ranked selection),
 the `contracts` collection, and `summary_stats/contract_stats`. Nothing is deleted.
 
 ## What the section shows
