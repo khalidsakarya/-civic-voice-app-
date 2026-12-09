@@ -275,7 +275,7 @@ Activation (each step needs separate approval):
 4. Run a manual "check" dispatch. It should report UNCHANGED.
 5. Set `CA_BUDGET_AUTO_UPDATE_ENABLED=true`.
 
-Not in this phase: named grant and contribution recipients.
+Grant and contribution recipients are in the Grants & Contributions tab: see `docs/federal-grants.md`.
 
 ## Known gaps
 

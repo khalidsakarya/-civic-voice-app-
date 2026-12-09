@@ -95,6 +95,8 @@ import CaContractDetail from './components/CaContractDetail';
 import { CA_ORGS_COLLECTION, CA_ORGS_DOC_ID, CA_ORGS_CACHE_KEY, prepareOrganizations, isManagedOrganizationsDoc, voteNameOf } from './utils/canadianOrganizations';
 import CaBudgetDistribution from './components/CaBudgetDistribution';
 import { CA_BUDGET_COLLECTION, loadBudget } from './utils/canadianBudget';
+import CaGrants from './components/CaGrants';
+import { CA_GRANTS_COLLECTION, makeGrantsLoader } from './utils/canadianGrants';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
 import CaSenatorRecords from './components/CaSenatorRecords';
@@ -2237,6 +2239,7 @@ function App() {
 
   // Ministries state
   const [selectedMinistry, setSelectedMinistry] = useState(null); // an official organization from caOrgs
+  const [caMinistriesTab, setCaMinistriesTab] = useState('organizations'); // Ministries page: 'organizations' | 'grants'
   // Government Ministries: the official GC InfoBase organizations document ({ status: 'idle'|'loading'|'ready'|'unavailable', data }).
   const [caOrgs, setCaOrgs] = useState({ status: 'idle', data: null });
   const [selectedDepartment, setSelectedDepartment] = useState(null);
@@ -4011,6 +4014,17 @@ function App() {
     storage: browserStorage(),
     readDoc: async (id) => {
       const snap = await getDoc(doc(db, CA_BUDGET_COLLECTION, id));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    },
+  }), []);
+
+  // Grants & Contributions (organization tab and all-organizations view): read only when opened. An organization costs at
+  // most two reads (ca-fed-grants-summary and ca-fed-grants-org-<code>); all organizations at most three (summary and the
+  // two parts of a year's largest agreements). Each is cached for 24 h and accepted only in the version the summary lists.
+  const loadCaGrants = useMemo(() => makeGrantsLoader({
+    storage: browserStorage(),
+    readDoc: async (id) => {
+      const snap = await getDoc(doc(db, CA_GRANTS_COLLECTION, id));
       return snap.exists() ? { id: snap.id, ...snap.data() } : null;
     },
   }), []);
@@ -33481,13 +33495,29 @@ function App() {
         </div>
       </div>
       <div className="max-w-7xl mx-auto px-4 py-4 sm:py-8">
-        <CaMinistriesBrowser
-          data={caOrgs.data}
-          status={caOrgs.status}
-          ministry={carneyCabinetData}
-          retrievedLabel={caOrgsRetrieved}
-          onOpen={(o) => { setSelectedMinistry(o); setView('ministry-detail'); }}
-        />
+        <div role="tablist" aria-label="Ministries views" className="flex flex-wrap gap-2 mb-4" data-testid="ca-ministries-tabs">
+          {[{ id: 'organizations', label: 'Organizations' }, { id: 'grants', label: 'Grants & Contributions' }].map((t) => (
+            <button key={t.id} type="button" role="tab" id={`ca-ministries-tab-${t.id}`} aria-selected={caMinistriesTab === t.id} aria-controls={`ca-ministries-panel-${t.id}`} onClick={() => setCaMinistriesTab(t.id)}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold border ${caMinistriesTab === t.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {caMinistriesTab === 'grants' ? (
+          <div role="tabpanel" id="ca-ministries-panel-grants" aria-labelledby="ca-ministries-tab-grants" className="max-w-5xl">
+            <CaGrants orgs={caOrgs.data ? caOrgs.data.orgs : []} loadGrants={loadCaGrants} onOpenOrg={(o) => { setSelectedMinistry(o); setView('ministry-detail'); }} />
+          </div>
+        ) : (
+          <div role="tabpanel" id="ca-ministries-panel-organizations" aria-labelledby="ca-ministries-tab-organizations">
+            <CaMinistriesBrowser
+              data={caOrgs.data}
+              status={caOrgs.status}
+              ministry={carneyCabinetData}
+              retrievedLabel={caOrgsRetrieved}
+              onOpen={(o) => { setSelectedMinistry(o); setView('ministry-detail'); }}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -33529,7 +33559,8 @@ function App() {
           {caOrgs.data
             ? <CaOrganizationDetail key={org.orgId} org={org} data={caOrgs.data} ministry={carneyCabinetData} retrievedLabel={caOrgsRetrieved} opinion={opinion}
                 onShowContracts={org.openGovOrg ? () => { setCaContractsOrg(org.openGovOrg); setView('contracts'); } : null}
-                budget={<CaBudgetDistribution org={org} loadBudget={loadCaBudget} />} />
+                budget={<CaBudgetDistribution org={org} loadBudget={loadCaBudget} />}
+                grants={<CaGrants org={org} orgs={caOrgs.data.orgs} loadGrants={loadCaGrants} />} />
             : <p className="text-sm text-gray-500 italic text-center py-8" role="status">Loading official data…</p>}
         </div>
       </div>
