@@ -75,6 +75,9 @@ jobs:
       # Budget Distribution (Government Ministries): standard objects, program spending, reconciliation, guarded refresh (in-memory fakes).
       - name: Federal budget distribution pipeline
         run: node engine/test-federal-budget-update.cjs
+      # Grants & Contributions (Government Ministries): amendments counted once, privacy, row-count check, guarded refresh (in-memory fakes).
+      - name: Federal grants and contributions pipeline
+        run: node engine/test-federal-grants-update.cjs
       # Federal contracts (Government Contracts): grouping of disclosures into contracts, amendments, analysis, guarded refresh (in-memory fakes).
       - name: Federal contracts pipeline
         run: node engine/test-federal-contracts-update.cjs
