@@ -96,7 +96,8 @@ import { CA_ORGS_COLLECTION, CA_ORGS_DOC_ID, CA_ORGS_CACHE_KEY, prepareOrganizat
 import CaBudgetDistribution from './components/CaBudgetDistribution';
 import { CA_BUDGET_COLLECTION, loadBudget } from './utils/canadianBudget';
 import CaGrants from './components/CaGrants';
-import { CA_GRANTS_COLLECTION, makeGrantsLoader } from './utils/canadianGrants';
+import { CA_GRANTS_COLLECTION, CA_GRANTS_SUMMARY_ID, CA_GRANTS_SUMMARY_CACHE_KEY, isManagedGrantsSummary, prepareGrantsSummary, makeGrantsLoader } from './utils/canadianGrants';
+import CaWhereMoneyGoes from './components/CaWhereMoneyGoes';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
 import CaSenatorRecords from './components/CaSenatorRecords';
@@ -2177,6 +2178,7 @@ function App() {
   // Canadian federal contracts (Government Contracts): the managed summary document and the selection parts of the chosen
   // fiscal year (government_contracts/ca-fed-contracts-summary and ca-fed-contracts-<FY>-<part>). Never "all CA documents".
   const [caContracts, setCaContracts] = useState({ status: 'idle', summary: null });
+  const [caGrantsSummary, setCaGrantsSummary] = useState({ status: 'idle', summary: null }); // Where the Money Goes only
   const [caContractsFy, setCaContractsFy] = useState(null);
   const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
   const [caContractsOrg, setCaContractsOrg] = useState('all');
@@ -3989,7 +3991,7 @@ function App() {
   // Government Ministries: one read of federal_departments/ca-federal-organizations (the managed GC InfoBase document),
   // through a 24 h browser cache; a stale copy is used if Firestore is unreadable. No other Canadian department record is read.
   useEffect(() => {
-    if (!['ministries', 'ministry-detail', 'contract-detail'].includes(view) || caOrgs.status !== 'idle') return;
+    if (!['ministries', 'ministry-detail', 'contract-detail', 'money-canada'].includes(view) || caOrgs.status !== 'idle') return;
     setCaOrgs({ status: 'loading', data: null });
     (async () => {
       const { value } = await cachedFetch({
@@ -6364,7 +6366,7 @@ function App() {
   // Government Contracts: one read of the managed summary (government_contracts/ca-fed-contracts-summary) through a 24 h
   // browser cache; a stale copy is used if Firestore is unreadable.
   useEffect(() => {
-    if ((view !== 'contracts' && view !== 'contract-detail') || caContracts.status !== 'idle') return;
+    if (!['contracts', 'contract-detail', 'money-canada'].includes(view) || caContracts.status !== 'idle') return;
     setCaContracts({ status: 'loading', summary: null });
     (async () => {
       const { value } = await cachedFetch({
@@ -6381,6 +6383,27 @@ function App() {
       setCaContracts({ status: summary ? 'ready' : 'unavailable', summary });
     })();
   }, [view, caContracts.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Where the Money Goes (Canada): the Grants & Contributions summary only (one read, the same 24 h cache entry as the
+  // grants views); its largest-award parts are not read here.
+  useEffect(() => {
+    if (view !== 'money-canada' || caGrantsSummary.status !== 'idle') return;
+    setCaGrantsSummary({ status: 'loading', summary: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(),
+        key: CA_GRANTS_SUMMARY_CACHE_KEY,
+        ttlMs: 24 * 60 * 60 * 1000,
+        fetcher: async () => {
+          const snap = await getDoc(doc(db, CA_GRANTS_COLLECTION, CA_GRANTS_SUMMARY_ID));
+          return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        },
+        validate: (d) => isManagedGrantsSummary(d),
+      });
+      const summary = prepareGrantsSummary(value);
+      setCaGrantsSummary({ status: summary ? 'ready' : 'unavailable', summary });
+    })();
+  }, [view, caGrantsSummary.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The largest contracts of the chosen fiscal year: its selection parts (2 reads), each cached for 24 h and accepted only in
   // the exact version the summary lists. If the cached summary is older than the parts, it is refreshed once.
@@ -23069,19 +23092,35 @@ function App() {
     const isUK = view === 'money-uk';
     const isWide = isAustralia || isUK;
     if (CA_QUARANTINE.spendingDashboard && view === 'money-canada') {
-      // Canadian v1 quarantine: the dashboard's efficiency score, spending split and program results were hard-coded without
-      // sources, and the engine total was a USD value shown as CA$. Official sources are linked until it is rebuilt.
+      // Canadian v1 quarantine: the legacy dashboard's efficiency score, spending split and program results were hard-coded
+      // without sources, and its engine total was a USD value shown as CA$; it stays off (and its budget_data read skipped).
+      // The Canadian page is built only from verified official documents already in Firestore (CaWhereMoneyGoes).
       return (
-        <div className="min-h-screen bg-gray-50 p-4" data-testid="ca-quarantine-spending">
-          <button onClick={() => setView('categories')} className="text-blue-600 hover:text-blue-800 mb-4">← Back</button>
-          <div className="max-w-3xl mx-auto bg-yellow-50 border border-yellow-200 rounded-lg p-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-2">Federal spending breakdown is being rebuilt</h2>
-            <p className="text-gray-600 mb-3">This page will return once its figures come directly from official federal sources. Until then, see:</p>
-            <ul className="space-y-2">
-              {CA_OFFICIAL_SPENDING_LINKS.map((l) => (
-                <li key={l.url}><a href={l.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">{l.label} ↗</a></li>
-              ))}
-            </ul>
+        <div className="min-h-screen bg-gray-50" data-testid="ca-money-page">
+          <div className="bg-white shadow-sm">
+            <div className="max-w-5xl mx-auto px-4 py-3 sm:py-4">
+              <button onClick={() => setView('categories')} className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-2 sm:mb-4 text-sm sm:text-base">
+                <span className="sm:hidden">← Back</span><span className="hidden sm:inline">← Back to Government Levels</span>
+              </button>
+              <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Where the Money Goes</h1>
+              <p className="text-sm text-gray-600 mt-1">Federal government spending from the Public Accounts of Canada, and who receives contracts, grants and contributions.</p>
+            </div>
+          </div>
+          <div className="max-w-5xl mx-auto px-4 py-4 sm:py-8">
+            <CaWhereMoneyGoes
+              loadBudget={loadCaBudget}
+              orgs={caOrgs.data ? caOrgs.data.orgs : []}
+              contractsSummary={caContracts.summary}
+              contractsStatus={caContracts.status}
+              grantsSummary={caGrantsSummary.summary}
+              grantsStatus={caGrantsSummary.status}
+              onOpenOrg={(o) => { setSelectedMinistry(o); setView('ministry-detail'); }}
+              onOpenContracts={() => setView('contracts')}
+              onOpenGrants={() => { setCaMinistriesTab('grants'); setView('ministries'); }}
+            />
+            <p className="text-xs text-gray-500">Official publications: {CA_OFFICIAL_SPENDING_LINKS.map((l, i) => (
+              <React.Fragment key={l.url}>{i > 0 && ' · '}<a href={l.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">{l.label} ↗</a></React.Fragment>
+            ))}</p>
           </div>
         </div>
       );
@@ -28742,7 +28781,7 @@ function App() {
                 icon={<PieChart className="w-6 h-6" />}
                 title="Where the Money Goes"
                 subtitle="Federal spending breakdown"
-                meta="Being rebuilt from official sources"
+                meta="Public Accounts · contracts · grants"
                 accent="#059669"
                 onClick={() => { clearCaFollowNotif('money-canada'); setView('money-canada'); }}
               />
