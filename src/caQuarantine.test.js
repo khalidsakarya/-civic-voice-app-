@@ -88,6 +88,7 @@ describe('Canadian financial pages', () => {
     const branch = body.slice(i, body.indexOf('const data = isUSA', i));
     expect(branch).toContain('<CaWhereMoneyGoes');
     expect(branch).toContain('loadBudget={loadCaBudget}');
+    expect(branch).toContain('functionsDoc={caFunctions.doc}');
     expect(branch).not.toMatch(/fsDoc|budgetFirestoreData|efficiencyScore|flowData/);
     expect(app).toContain("if (CA_QUARANTINE.spendingDashboard && cc === 'CA') return;");
     expect(app).toContain('meta="Public Accounts · contracts · grants"');

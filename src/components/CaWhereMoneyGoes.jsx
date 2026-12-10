@@ -3,6 +3,7 @@ import { formatCad } from '../utils/canadianOrganizations';
 import { formatCadExact, formatPct } from '../utils/canadianBudget';
 import { officialSearchUrl as officialContractsSearchUrl } from '../utils/canadianContracts';
 import { officialGrantsSearchUrl } from '../utils/canadianGrants';
+import CaSpendingByPurpose from './CaSpendingByPurpose';
 import {
   actualYears, governmentSpending, byPortfolio, topContractors, topGrantRecipients, longFiscalYear, shortFyLabel,
 } from '../utils/canadianSpending';
@@ -37,13 +38,15 @@ const PUBLIC_ACCOUNTS = 'https://www.canada.ca/en/public-services-procurement/se
  * Where the Money Goes (Canada, federal). Built only from verified documents already in Firestore:
  * - `loadBudget(fy)`: utils/canadianBudget.loadBudget (Public Accounts via GC InfoBase; at most two reads, cached 24 h);
  * - `contractsSummary` / `grantsSummary`: the prepared Government Contracts and Grants & Contributions summaries;
- * - `orgs`: the organization profiles (names, portfolios) and `onOpenOrg` to open one.
+ * - `orgs`: the organization profiles (names, portfolios) and `onOpenOrg` to open one;
+ * - `functionsDoc` / `functionsStatus`: Statistics Canada spending by purpose, its own panel on its own basis (no panel
+ *   when `functionsStatus` is not given).
  * Actual expenditures are the only figures added up. Authorities are shown beside them; contract and grant values are
  * commitments listed as "who receives", never added to spending or to each other.
  */
 export default function CaWhereMoneyGoes({
   loadBudget, orgs = [], contractsSummary = null, contractsStatus = 'idle', grantsSummary = null, grantsStatus = 'idle',
-  onOpenOrg = null, onOpenContracts = null, onOpenGrants = null,
+  onOpenOrg = null, onOpenContracts = null, onOpenGrants = null, functionsDoc = null, functionsStatus = null,
 }) {
   const [fy, setFy] = useState(null);
   const [state, setState] = useState({ status: 'loading', summary: null, fy: null, year: null });
@@ -196,6 +199,8 @@ export default function CaWhereMoneyGoes({
           <p className="text-xs text-gray-500 mt-3">Shares are of the actual expenditures of all organizations listed. Each organization's page has its spending by type and by program in its Budget Distribution tab.</p>
         </Section>
       )}
+
+      {spending && functionsStatus && <CaSpendingByPurpose doc={functionsDoc} status={functionsStatus} fy={spending.fy} />}
 
       {spending && (
         <Section title={`Who receives the money: largest disclosed commitments, ${label}`} testId="ca-money-recipients">
