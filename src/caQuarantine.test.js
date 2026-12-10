@@ -93,6 +93,13 @@ describe('Canadian financial pages', () => {
     expect(app).toContain("if (CA_QUARANTINE.spendingDashboard && cc === 'CA') return;");
     expect(app).toContain('meta="Public Accounts · contracts · grants"');
   });
+  test('the Government Stats hub card describes the Statistics Canada indicators, not budget or debt figures', () => {
+    const i = app.indexOf('id="analytics"');
+    const card = app.slice(i, app.indexOf('onClick=', i));
+    expect(card).toContain('subtitle="Prices, poverty, crime, health, housing"');
+    expect(card).toContain('meta="15 indicators · Statistics Canada"');
+    expect(card).not.toMatch(/Budget, debt|12 Sections/);
+  });
   test('the promise page shows a notice for Canada', () => {
     expect(fnBody('renderPromiseTrackerPage')).toContain("if (CA_QUARANTINE.promiseTracker && leaderName === 'Mark Carney') {");
   });
