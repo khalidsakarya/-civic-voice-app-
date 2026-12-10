@@ -144,8 +144,10 @@ export function formatCad(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '';
   const a = Math.abs(n);
   const sign = n < 0 ? '−' : '';
-  if (a >= 1e9) return `${sign}$${(a / 1e9).toFixed(2)} billion`;
-  if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(1)} million`;
+  // Round half up in whole units of the last shown digit before formatting: toFixed alone works on the binary value,
+  // so $526,425 million (526.42499… billion) would show as $526.42 billion instead of $526.43 billion.
+  if (a >= 1e9) return `${sign}$${(Math.round(a / 1e7) / 100).toFixed(2)} billion`;
+  if (a >= 1e6) return `${sign}$${(Math.round(a / 1e5) / 10).toFixed(1)} million`;
   return `${sign}$${Math.round(a).toLocaleString('en-CA')}`;
 }
 

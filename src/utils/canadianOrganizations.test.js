@@ -112,6 +112,18 @@ describe('browse helpers', () => {
     expect(formatCad(-2500000)).toBe('−$2.5 million');
     expect(formatCad(null)).toBe('');
     expect(fyLabel('2025-26')).toBe('2025–26');
+  });
+
+  test('amounts exactly half-way round up (decimal, not binary, rounding)', () => {
+    // Statistics Canada 2024 sum of the ten functions: $526,425 million. (526.425).toFixed(2) is "526.42".
+    expect(formatCad(526425e6)).toBe('$526.43 billion');
+    expect(formatCad(-526425e6)).toBe('−$526.43 billion');
+    expect(formatCad(1005e6)).toBe('$1.01 billion'); // (1.005).toFixed(2) is "1.00"
+    expect(formatCad(526424e6)).toBe('$526.42 billion');
+    expect(formatCad(2250000)).toBe('$2.3 million'); // (2.25).toFixed(1) is "2.3"; (8.35).toFixed(1) is "8.3"
+    expect(formatCad(8350000)).toBe('$8.4 million');
+    expect(formatCad(536654e6)).toBe('$536.65 billion');
+    expect(formatCad(195907e6)).toBe('$195.91 billion');
     expect(voteNameOf({ orgId: 124, name: 'Department of Finance Canada' })).toBe('Finance Canada'); // legacy counter kept
     expect(voteNameOf({ orgId: 280, name: 'Public Health Agency of Canada' })).toBe('Public Health Agency of Canada');
   });
