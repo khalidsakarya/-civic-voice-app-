@@ -82,7 +82,8 @@ The source has one row per disclosure. The updater:
   country is kept.
 - **Rows with no recipient type** are treated the same way when the name is in the "last name, first name" form the
   guidelines prescribe for individuals and contains no word that names an organization.
-- **Never stored:** postal codes, business numbers and federal ridings.
+- **Never stored:** postal codes, business numbers and federal ridings. A postal code written into a recipient name or
+  city is removed; the rest of that published text is kept, and a city that held only a postal code is left empty.
 - **Batch reports** are counted in totals but never shown as a named recipient.
 
 Every record links to its official page, where the full disclosure can be read. Named individuals would need the
