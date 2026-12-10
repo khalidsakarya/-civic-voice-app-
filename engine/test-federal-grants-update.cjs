@@ -303,7 +303,7 @@ const POLICY = { idleMs: 200, totalMs: 2000, attempts: 3, retryDelayMs: 1 };
 function fakeFetch({ csv, total, totals = null, html = false, short = false, status = 200 }) {
   let apiCalls = 0; let csvCalls = 0;
   const impl = async (url) => {
-    if (url === G.SOURCE.countUrl) { const t = totals ? totals[Math.min(apiCalls, totals.length - 1)] : total; apiCalls += 1; return { json: async () => ({ success: true, result: { total: t } }) }; }
+    if (url === G.SOURCE.countUrl) { const t = totals ? totals[Math.min(apiCalls, totals.length - 1)] : total; apiCalls += 1; return { ok: true, status: 200, json: async () => ({ success: true, result: { total: t } }) }; }
     const body = url === G.SOURCE.nilCsvUrl ? NIL_CSV : csv;
     if (url === G.SOURCE.csvUrl) csvCalls += 1;
     const bytes = Buffer.from(body, 'utf8');
@@ -334,6 +334,34 @@ test('download: the CSV must have exactly the rows the data API reports; cut-sho
   const html = fakeFetch({ csv, total: 19, html: true });
   await assert.rejects(G.fetchSources({ now: NOW, fetchImpl: html.impl, policy: POLICY }), /HTML page instead of data \(attempt 1 of 3\)/);
   await assert.rejects(G.fetchSources({ now: NOW, fetchImpl: fakeFetch({ csv, total: 19, status: 404 }).impl, policy: POLICY }), /HTTP 404 \(attempt 1 of 3\)/);
+});
+
+test('regression: row-count API network failures, 429 and 5xx are retried within the limit; other statuses fail at once', async () => {
+  const csv = toCsv(sourceRows());
+  // Fails the given row-count calls (1-based) with a network error or an HTTP status; everything else is the normal fake.
+  const flaky = (failures) => {
+    const base = fakeFetch({ csv, total: 19 }); let countCalls = 0;
+    const impl = async (url, opts) => {
+      if (url === G.SOURCE.countUrl) {
+        countCalls += 1;
+        const f = failures[countCalls];
+        if (f === 'network') throw new TypeError('fetch failed');
+        if (f) return { ok: false, status: f, json: async () => ({}) };
+      }
+      return base.impl(url, opts);
+    };
+    return { impl, calls: () => ({ countCalls, ...base.calls() }) };
+  };
+  const net = flaky({ 1: 'network' });
+  assert.strictEqual((await G.fetchSources({ now: NOW, fetchImpl: net.impl, policy: POLICY })).stats.apiTotal, 19);
+  const busy = flaky({ 1: 503, 3: 429 }); // before attempt 1, then after the download of attempt 2
+  assert.strictEqual((await G.fetchSources({ now: NOW, fetchImpl: busy.impl, policy: POLICY })).stats.sourceRows, 19);
+  assert.strictEqual(busy.calls().csvCalls, 2);
+  const down = flaky({ 1: 'network', 2: 'network', 3: 'network' });
+  await assert.rejects(G.fetchSources({ now: NOW, fetchImpl: down.impl, policy: POLICY }), /row-count API: fetch failed \(attempt 3 of 3\)/);
+  assert.strictEqual(down.calls().csvCalls, 0);
+  const missing = flaky({ 1: 404 });
+  await assert.rejects(G.fetchSources({ now: NOW, fetchImpl: missing.impl, policy: POLICY }), /row-count API: HTTP 404 \(attempt 1 of 3\)/);
 });
 
 test('download: a stalled connection is cut off by the idle timeout', async () => {

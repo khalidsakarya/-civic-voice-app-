@@ -680,8 +680,16 @@ async function fetchSources({ now, fetchImpl = globalThis.fetch, log = () => {},
   const pol = { ...FETCH_POLICY, ...policy };
   const window = coverage(now);
   const today = now.toISOString().slice(0, 10);
+  // The row count is part of every attempt: a network failure, timeout, HTTP 429 or 5xx is retried like the download;
+  // any other HTTP status, or a response without a count, fails at once.
   const apiTotal = async () => {
-    const r = await fetchImpl(SOURCE.countUrl, { headers: { 'user-agent': 'civic-voice-canada data refresh' }, signal: AbortSignal.timeout(90000) });
+    let r;
+    try {
+      r = await fetchImpl(SOURCE.countUrl, { headers: { 'user-agent': 'civic-voice-canada data refresh' }, signal: AbortSignal.timeout(90000) });
+    } catch (err) {
+      const e = new Error(`row-count API: ${(err && err.message) || err}`); e.retryable = true; throw e;
+    }
+    if (!r.ok) { const e = new Error(`row-count API: HTTP ${r.status}`); e.retryable = r.status === 429 || r.status >= 500; throw e; }
     const j = await r.json();
     if (!j || !j.success || typeof j.result.total !== 'number') throw new Error('the data API did not report a row count');
     return j.result.total;
