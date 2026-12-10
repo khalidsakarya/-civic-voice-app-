@@ -99,6 +99,8 @@ import CaGrants from './components/CaGrants';
 import { CA_GRANTS_COLLECTION, CA_GRANTS_SUMMARY_ID, CA_GRANTS_SUMMARY_CACHE_KEY, isManagedGrantsSummary, prepareGrantsSummary, makeGrantsLoader } from './utils/canadianGrants';
 import CaWhereMoneyGoes from './components/CaWhereMoneyGoes';
 import { CA_FUNCTIONS_COLLECTION, CA_FUNCTIONS_DOC_ID, CA_FUNCTIONS_CACHE_KEY, isManagedFunctionsDoc } from './utils/canadianFunctions';
+import CaGovernmentStats from './components/CaGovernmentStats';
+import { CA_STATS_COLLECTION, CA_STATS_DOC_ID, CA_STATS_CACHE_KEY, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID, CA_UNEMPLOYMENT_CACHE_KEY, isManagedStatisticsDoc, isManagedUnemploymentDoc, pickUnemploymentFields } from './utils/canadianStatistics';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
 import CaSenatorRecords from './components/CaSenatorRecords';
@@ -2181,6 +2183,8 @@ function App() {
   const [caContracts, setCaContracts] = useState({ status: 'idle', summary: null });
   const [caGrantsSummary, setCaGrantsSummary] = useState({ status: 'idle', summary: null }); // Where the Money Goes only
   const [caFunctions, setCaFunctions] = useState({ status: 'idle', doc: null }); // Where the Money Goes: spending by purpose
+  const [caStats, setCaStats] = useState({ status: 'idle', doc: null }); // Government Statistics: Statistics Canada indicators
+  const [caUnemployment, setCaUnemployment] = useState({ status: 'idle', doc: null }); // Government Statistics: unemployment record
   const [caContractsFy, setCaContractsFy] = useState(null);
   const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
   const [caContractsOrg, setCaContractsOrg] = useState('all');
@@ -3420,6 +3424,7 @@ function App() {
     const budgetViews = { 'money-canada': 'CA', 'money-usa': 'US', 'money-uk': 'UK', 'money-australia': 'AU' };
     if (analyticsViews[view]) {
       const cc = analyticsViews[view];
+      if (CA_QUARANTINE.governmentStatsLegacy && cc === 'CA') return; // Canadian v1: official-data page; legacy reads skipped
       fetchAnalyticsData(cc);
       fetchBudgetData(cc);
       fetchGovStatsData(cc);
@@ -6406,6 +6411,35 @@ function App() {
       setCaGrantsSummary({ status: summary ? 'ready' : 'unavailable', summary });
     })();
   }, [view, caGrantsSummary.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Government Statistics (Canada): the Statistics Canada indicators document and the unemployment record (two reads, each
+  // cached 24 h). Nothing else is read for this page.
+  useEffect(() => {
+    if (view !== 'analytics' || !CA_QUARANTINE.governmentStatsLegacy) return;
+    const day = 24 * 60 * 60 * 1000;
+    if (caStats.status === 'idle') {
+      setCaStats({ status: 'loading', doc: null });
+      (async () => {
+        const { value } = await cachedFetch({
+          storage: browserStorage(), key: CA_STATS_CACHE_KEY, ttlMs: day,
+          fetcher: async () => { const snap = await getDoc(doc(db, CA_STATS_COLLECTION, CA_STATS_DOC_ID)); return snap.exists() ? { id: snap.id, ...snap.data() } : null; },
+          validate: (d) => isManagedStatisticsDoc(d),
+        });
+        setCaStats({ status: isManagedStatisticsDoc(value) ? 'ready' : 'unavailable', doc: isManagedStatisticsDoc(value) ? value : null });
+      })();
+    }
+    if (caUnemployment.status === 'idle') {
+      setCaUnemployment({ status: 'loading', doc: null });
+      (async () => {
+        const { value } = await cachedFetch({
+          storage: browserStorage(), key: CA_UNEMPLOYMENT_CACHE_KEY, ttlMs: day,
+          fetcher: async () => { const snap = await getDoc(doc(db, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID)); return snap.exists() ? pickUnemploymentFields(snap.data()) : null; },
+          validate: (d) => isManagedUnemploymentDoc(d),
+        });
+        setCaUnemployment({ status: isManagedUnemploymentDoc(value) ? 'ready' : 'unavailable', doc: isManagedUnemploymentDoc(value) ? value : null });
+      })();
+    }
+  }, [view, caStats.status, caUnemployment.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Where the Money Goes (Canada): Statistics Canada spending by purpose (one document, one read, cached 24 h).
   useEffect(() => {
@@ -32350,7 +32384,18 @@ function App() {
     );
   };
 
-  const renderAnalytics = () => renderGovernmentStatsPage({
+  // Canadian v1: official Statistics Canada indicators only (CaGovernmentStats). The legacy typed-in cards below stay in the
+  // code, and their social_stats records in Firestore, but are neither shown nor read for Canada while the flag is on.
+  const renderAnalytics = () => (CA_QUARANTINE.governmentStatsLegacy ? (
+    <CaGovernmentStats
+      statsDoc={caStats.doc}
+      statsStatus={caStats.status}
+      unemploymentDoc={caUnemployment.doc}
+      unemploymentStatus={caUnemployment.status}
+      onBack={() => setView('categories')}
+      backLabel="Government Levels"
+    />
+  ) : renderGovernmentStatsPage({
     cc: 'CA',
     backView: 'categories',
     backLabel: 'Government Levels',
@@ -32394,7 +32439,7 @@ function App() {
       { label: '👶 Child Poverty',       firestoreKey: 'childPoverty',       value: '13.2%',          sub: '1 in 8 Canadian children in poverty in 2023 · Over 900,000 kids',                      trend: [14.5,8.9,6.4,13.2],               period: '2019 – 2023',       source: 'Statistics Canada',                               updated: '2023'     },
       { label: '✈️ Immigration',         firestoreKey: 'immigration',        value: '435,421',        sub: 'New permanent residents in 2024/25 · Highest per-capita intake of any G7 nation',      trend: [186000,405000,465000,435421],      period: '2021 – 2025',       source: 'Immigration, Refugees and Citizenship Canada',     updated: '2025'     },
     ],
-  });
+  }));
 
   // Government Contracts (Canada): federal proactive disclosure of contracts over $10,000.
   const caContractsRetrieved = caContracts.summary && caContracts.summary.retrievedAt ? formatRetrieved(caContracts.summary.retrievedAt) : '';

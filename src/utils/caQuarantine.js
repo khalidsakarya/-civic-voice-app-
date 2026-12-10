@@ -23,6 +23,12 @@ export const CA_QUARANTINE = Object.freeze({
   /** "Where the Money Goes": hard-coded efficiency score, spending split and program results; USD totals shown as CA$. */
   spendingDashboard: true,
   /**
+   * Government Stats: the legacy typed-in cards (unsourced claims, fabricated mini-charts, mislabelled or outdated
+   * social_stats values). Canada shows CaGovernmentStats instead (official Statistics Canada indicators); the legacy
+   * social_stats, analytics_data and budget_data reads are skipped for Canada. The social_stats records are not deleted.
+   */
+  governmentStatsLegacy: true,
+  /**
    * Senator panel records of unverified origin: legacy `member_votes` / `member_attendance` (CA-SEN-<name>), `member_bios`,
    * `member_committees`, `member_expenses` (incl. "waste" flags) and a guessed e-mail address. Neither shown nor read.
    */

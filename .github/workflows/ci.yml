@@ -84,6 +84,9 @@ jobs:
       # Spending by purpose (Where the Money Goes): Statistics Canada 10-10-0024-01 federal component, source checks, guarded refresh (in-memory fakes).
       - name: Federal spending by purpose pipeline
         run: node engine/test-federal-functions-update.cjs
+      # Government Statistics: 14 Statistics Canada indicators, series and unit checks, no partial updates, guarded refresh (in-memory fakes).
+      - name: Federal government statistics pipeline
+        run: node engine/test-federal-statistics-update.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs

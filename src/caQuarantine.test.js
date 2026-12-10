@@ -81,6 +81,18 @@ describe('Canadian financial pages', () => {
     expect(body).toContain("!(CA_QUARANTINE.fiscalSnapshot && d.cc === 'CA') && !macroLoading && macro");
     expect(app).toContain("if (!(CA_QUARANTINE.fiscalSnapshot && cc === 'CA')) fetchMacroGovernmentStats(cc);");
   });
+  test('Government Stats: Canada gets the Statistics Canada page; legacy cards and their reads stay off; other countries unchanged', () => {
+    const i = app.indexOf('const renderAnalytics = () => ');
+    const head = app.slice(i, app.indexOf('renderGovernmentStatsPage({', i));
+    expect(head).toContain('CA_QUARANTINE.governmentStatsLegacy ? (');
+    expect(head).toContain('<CaGovernmentStats');
+    expect(head).toContain('statsDoc={caStats.doc}');
+    expect(head).toContain('unemploymentDoc={caUnemployment.doc}');
+    expect(app).toContain("if (CA_QUARANTINE.governmentStatsLegacy && cc === 'CA') return; // Canadian v1: official-data page; legacy reads skipped");
+    expect(app).toContain('getDoc(doc(db, CA_STATS_COLLECTION, CA_STATS_DOC_ID))');
+    expect(app).toContain('getDoc(doc(db, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID))');
+    for (const cc of ['US', 'UK', 'AU']) expect(app).toMatch(new RegExp(`const render\\w+ = \\(\\) => renderGovernmentStatsPage\\(\\{\\s*cc: '${cc}'`));
+  });
   test('Where the Money Goes: Canada gets the official-data page; the legacy dashboard and its budget_data read stay off', () => {
     const body = fnBody('renderFinancialDashboard');
     const i = body.indexOf("if (CA_QUARANTINE.spendingDashboard && view === 'money-canada') {");
