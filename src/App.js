@@ -28848,8 +28848,8 @@ function App() {
                 id="analytics"
                 icon={<BarChart3 className="w-6 h-6" />}
                 title="Government Stats"
-                subtitle="Budget, debt, unemployment"
-                meta="12 Sections"
+                subtitle="Prices, poverty, crime, health, housing"
+                meta="15 indicators · Statistics Canada"
                 accent="#7c3aed"
                 onClick={() => { clearCaFollowNotif('analytics'); setView('analytics'); }}
               />
