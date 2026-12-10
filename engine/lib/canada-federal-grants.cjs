@@ -91,6 +91,16 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const clean = (v) => { const t = v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); return t || null; };
 const english = (v) => clean(String(v == null ? '' : v).split('|')[0]);
 const cut = (v, n) => { const t = clean(v); return t && t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
+// A Canadian postal code written into a recipient name or city ("…, ON K0L 1Z0"). It is removed, with the separator
+// left behind; the rest of the published text is kept. A field that held only a postal code becomes empty.
+const POSTAL_CODE = '[ABCEGHJ-NPRSTVXY]\\d[ABCEGHJ-NPRSTV-Z][ -]?\\d[ABCEGHJ-NPRSTV-Z]\\d';
+const POSTAL_TEST = new RegExp(`(?<![A-Za-z0-9])${POSTAL_CODE}(?![A-Za-z0-9])`, 'i');
+const POSTAL_ALL = new RegExp(`(?<![A-Za-z0-9])${POSTAL_CODE}(?![A-Za-z0-9])`, 'gi');
+const withoutPostalCode = (v) => {
+  const t = clean(v);
+  if (!t || !POSTAL_TEST.test(t)) return t;
+  return clean(t.replace(POSTAL_ALL, ' ').replace(/[\s,;:]+$/, '').replace(/^[\s,;:]+/, '').replace(/\s+([,;:])/g, '$1'));
+};
 const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
 const date = (v) => { const t = clean(v); return t && DATE_RE.test(t) ? t.slice(0, 10) : null; };
 const FY_RE = /^\d{4}-\d{4}$/;
@@ -191,7 +201,7 @@ function selectRow(r, window, today, seq) {
   if (!rp && start > today) return { excluded: 'quarter_not_ended' };
   const an = clean(r.amendment_number);
   if (an !== null && !/^\d{1,4}$/.test(an)) return { excluded: 'invalid_amendment_number' };
-  const name = english(r.recipient_legal_name);
+  const name = withoutPostalCode(english(r.recipient_legal_name));
   const batch = isBatch(name);
   // Individuals: recipient type P; or, when no type is reported, a name in the "last name, first name" form the guidelines
   // prescribe for individuals.
@@ -204,12 +214,12 @@ function selectRow(r, window, today, seq) {
     rtype: LABELS.recipientType[r.recipient_type] ? r.recipient_type : null,
     batch,
     recipient: individual || batch ? null : cut(name, TEXT.name),
-    operating: individual || batch ? null : cut(english(r.recipient_operating_name), TEXT.name),
-    research: individual || batch ? null : cut(english(r.research_organization_name), TEXT.name),
+    operating: individual || batch ? null : cut(withoutPostalCode(english(r.recipient_operating_name)), TEXT.name),
+    research: individual || batch ? null : cut(withoutPostalCode(english(r.research_organization_name)), TEXT.name),
     recipientKey: individual || batch ? null : nameKey(name),
     country: /^[A-Z]{2}$/.test(String(r.recipient_country || '')) ? r.recipient_country : null,
     province: PROVINCES.includes(r.recipient_province) ? r.recipient_province : null,
-    city: individual || batch ? null : cut(english(r.recipient_city), TEXT.city),
+    city: individual || batch ? null : cut(withoutPostalCode(english(r.recipient_city)), TEXT.city),
     program: cut(r.prog_name_en, TEXT.program),
     purpose: cut(r.prog_purpose_en, TEXT.purpose),
     title: cut(r.agreement_title_en, TEXT.title),
@@ -719,7 +729,7 @@ async function fetchSources({ now, fetchImpl = globalThis.fetch, log = () => {},
 module.exports = {
   COLLECTION, JURISDICTION, OFFICIAL_SOURCE, SUMMARY_ID, KIND_SUMMARY, KIND_TOP, KIND_ORG, FISCAL_YEARS_IN_WINDOW, TOP_PER_YEAR, TOP_PART_SIZE,
   ORG_LIST_PER_YEAR, TEXT, SOURCE, LICENCE, LABELS, VOLATILE_FIELDS, LIMITS, FETCH_POLICY, REQUIRED_COLUMNS,
-  PROFILE_LINKS, money, nameKey, isBatch, looksLikePersonName, agreementType, fiscalYearOfDate, quarterEnd, coverage, refPeriod, periodOfRef, selectRow, groupAgreements, record, aggregate, nilReports,
+  PROFILE_LINKS, money, nameKey, isBatch, looksLikePersonName, withoutPostalCode, agreementType, fiscalYearOfDate, quarterEnd, coverage, refPeriod, periodOfRef, selectRow, groupAgreements, record, aggregate, nilReports,
   topPartId, orgDocId, contentHash, planHash, allDocs, buildDocuments, validateDocuments, decide, isManaged, csvParser, collectRows,
   streamCsv, fetchSources,
 };

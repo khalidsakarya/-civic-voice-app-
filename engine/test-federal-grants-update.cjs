@@ -199,6 +199,25 @@ test('privacy: a name in the "last name, first name" form is withheld when no re
   assert.deepStrictEqual(['Peniston, Sandra', 'Côté, Éric', 'Toronto, University of', 'Montréal, École de', 'William Ross'].map(G.looksLikePersonName), [true, true, false, false, false]);
 });
 
+test('regression: postal codes written into a recipient name or city are removed; the rest is kept', () => {
+  // The two cases of the 2026-12-09 check (Veterans Affairs Canada, Agriculture and Agri-Food Canada), as published.
+  const rows = [
+    row({ ref_number: '001-2025-2026-Q1-00040', recipient_type: 'N', recipient_legal_name: 'Royal Canadian Legion Havelock Belmont, Branch 389 Havlock, ON K0L 1Z0', recipient_city: 'Havelock', recipient_province: 'ON', agreement_value: '60000' }),
+    row({ ref_number: '001-2025-2026-Q1-00041', recipient_type: 'F', recipient_legal_name: 'Viandes Lafrance', recipient_operating_name: 'Viandes Lafrance', recipient_city: 'G9T 5K5', recipient_province: 'QC', agreement_value: '70000' }),
+  ];
+  const docs = G.buildDocuments({ ...collect(rows), retrievedAt: NOW.toISOString() });
+  const list = orgYear(docs, 'hc-sc', '2025-2026').largest;
+  const by = (ref) => list.find((g) => g.ref === ref);
+  assert.deepStrictEqual([by('001-2025-2026-Q1-00040').recipient, by('001-2025-2026-Q1-00040').city, by('001-2025-2026-Q1-00040').province],
+    ['Royal Canadian Legion Havelock Belmont, Branch 389 Havlock, ON', 'Havelock', 'ON']);
+  assert.deepStrictEqual([by('001-2025-2026-Q1-00041').recipient, by('001-2025-2026-Q1-00041').city, by('001-2025-2026-Q1-00041').province],
+    ['Viandes Lafrance', null, 'QC']);
+  assert.strictEqual(yearOf(docs, '2025-2026').value, 130000);
+  assert.ok(!/K0L ?1Z0|G9T ?5K5/i.test(JSON.stringify(docs)));
+  // Names that only look similar are kept as published.
+  assert.deepStrictEqual(['Section K1A', 'Unit 4B2 Holdings'].map(G.withoutPostalCode), ['Section K1A', 'Unit 4B2 Holdings']);
+});
+
 test('fiscal year from the reference number, or from the start date when the number has no period', () => {
   const docs = build();
   assert.deepStrictEqual(docs.summary.fiscalYears.map((y) => [y.fy, y.agreements, y.complete]), [['2026-2027', 1, false], ['2025-2026', 6, true], ['2024-2025', 2, true]]);
