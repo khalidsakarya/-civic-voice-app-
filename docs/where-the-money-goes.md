@@ -85,5 +85,5 @@ Authorities for 2025–26 were $510.08 billion.
 - **Plan year:** it has no actual figures and is not offered.
 - Nothing on the page is a measure of waste, value for money or wrongdoing.
 
-Spending by purpose (Statistics Canada, functions of government) is a separate panel with its own total. See
-`docs/federal-spending-by-purpose.md` once it is added.
+Spending by purpose (Statistics Canada, functions of government) is a separate panel on its own accounting basis, never
+combined with the Public Accounts figures. It adds one more cached read per visit. See `docs/federal-spending-by-purpose.md`.

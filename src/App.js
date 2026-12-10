@@ -98,6 +98,7 @@ import { CA_BUDGET_COLLECTION, loadBudget } from './utils/canadianBudget';
 import CaGrants from './components/CaGrants';
 import { CA_GRANTS_COLLECTION, CA_GRANTS_SUMMARY_ID, CA_GRANTS_SUMMARY_CACHE_KEY, isManagedGrantsSummary, prepareGrantsSummary, makeGrantsLoader } from './utils/canadianGrants';
 import CaWhereMoneyGoes from './components/CaWhereMoneyGoes';
+import { CA_FUNCTIONS_COLLECTION, CA_FUNCTIONS_DOC_ID, CA_FUNCTIONS_CACHE_KEY, isManagedFunctionsDoc } from './utils/canadianFunctions';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
 import CaSenatorRecords from './components/CaSenatorRecords';
@@ -2179,6 +2180,7 @@ function App() {
   // fiscal year (government_contracts/ca-fed-contracts-summary and ca-fed-contracts-<FY>-<part>). Never "all CA documents".
   const [caContracts, setCaContracts] = useState({ status: 'idle', summary: null });
   const [caGrantsSummary, setCaGrantsSummary] = useState({ status: 'idle', summary: null }); // Where the Money Goes only
+  const [caFunctions, setCaFunctions] = useState({ status: 'idle', doc: null }); // Where the Money Goes: spending by purpose
   const [caContractsFy, setCaContractsFy] = useState(null);
   const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
   const [caContractsOrg, setCaContractsOrg] = useState('all');
@@ -6404,6 +6406,25 @@ function App() {
       setCaGrantsSummary({ status: summary ? 'ready' : 'unavailable', summary });
     })();
   }, [view, caGrantsSummary.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Where the Money Goes (Canada): Statistics Canada spending by purpose (one document, one read, cached 24 h).
+  useEffect(() => {
+    if (view !== 'money-canada' || caFunctions.status !== 'idle') return;
+    setCaFunctions({ status: 'loading', doc: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(),
+        key: CA_FUNCTIONS_CACHE_KEY,
+        ttlMs: 24 * 60 * 60 * 1000,
+        fetcher: async () => {
+          const snap = await getDoc(doc(db, CA_FUNCTIONS_COLLECTION, CA_FUNCTIONS_DOC_ID));
+          return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        },
+        validate: (d) => isManagedFunctionsDoc(d),
+      });
+      setCaFunctions({ status: isManagedFunctionsDoc(value) ? 'ready' : 'unavailable', doc: isManagedFunctionsDoc(value) ? value : null });
+    })();
+  }, [view, caFunctions.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The largest contracts of the chosen fiscal year: its selection parts (2 reads), each cached for 24 h and accepted only in
   // the exact version the summary lists. If the cached summary is older than the parts, it is refreshed once.
@@ -23114,6 +23135,8 @@ function App() {
               contractsStatus={caContracts.status}
               grantsSummary={caGrantsSummary.summary}
               grantsStatus={caGrantsSummary.status}
+              functionsDoc={caFunctions.doc}
+              functionsStatus={caFunctions.status}
               onOpenOrg={(o) => { setSelectedMinistry(o); setView('ministry-detail'); }}
               onOpenContracts={() => setView('contracts')}
               onOpenGrants={() => { setCaMinistriesTab('grants'); setView('ministries'); }}
