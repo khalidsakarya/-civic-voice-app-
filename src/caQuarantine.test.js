@@ -81,12 +81,17 @@ describe('Canadian financial pages', () => {
     expect(body).toContain("!(CA_QUARANTINE.fiscalSnapshot && d.cc === 'CA') && !macroLoading && macro");
     expect(app).toContain("if (!(CA_QUARANTINE.fiscalSnapshot && cc === 'CA')) fetchMacroGovernmentStats(cc);");
   });
-  test('Where the Money Goes shows official links for Canada and its budget reads are skipped', () => {
+  test('Where the Money Goes: Canada gets the official-data page; the legacy dashboard and its budget_data read stay off', () => {
     const body = fnBody('renderFinancialDashboard');
-    expect(body).toContain("if (CA_QUARANTINE.spendingDashboard && view === 'money-canada') {");
-    expect(body).toContain('data-testid="ca-quarantine-spending"');
+    const i = body.indexOf("if (CA_QUARANTINE.spendingDashboard && view === 'money-canada') {");
+    expect(i).toBeGreaterThan(-1);
+    const branch = body.slice(i, body.indexOf('const data = isUSA', i));
+    expect(branch).toContain('<CaWhereMoneyGoes');
+    expect(branch).toContain('loadBudget={loadCaBudget}');
+    expect(branch).toContain('functionsDoc={caFunctions.doc}');
+    expect(branch).not.toMatch(/fsDoc|budgetFirestoreData|efficiencyScore|flowData/);
     expect(app).toContain("if (CA_QUARANTINE.spendingDashboard && cc === 'CA') return;");
-    expect(app).toContain('meta="Being rebuilt from official sources"');
+    expect(app).toContain('meta="Public Accounts · contracts · grants"');
   });
   test('the promise page shows a notice for Canada', () => {
     expect(fnBody('renderPromiseTrackerPage')).toContain("if (CA_QUARANTINE.promiseTracker && leaderName === 'Mark Carney') {");

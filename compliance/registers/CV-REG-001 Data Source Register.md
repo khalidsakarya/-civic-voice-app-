@@ -288,6 +288,34 @@ to display factual data.
 | **Manual Review Flag Needed?** | Yes when a safety limit refuses a run, when the row count check fails, or before any change to the individuals rule (CV-REG-002 review) |
 | **Notes** | **2026-12-08:** Added. Limitations shown on screen: values are agreement commitments, not payments (Public Accounts transfer payments are shown beside them); coverage depends on what organizations report; amendments disclosed under their own reference number are not added; awards first disclosed in earlier years are not included; recipient names are not reconciled across spellings; 1,672 awards (about $5.93 billion) share an agreement number and recipient with another award of the same year and are kept as reported. Runbook: `docs/federal-grants.md`. First write pending approval of the plan SHA-256 from a fresh read-only check after the code change is merged. |
 
+
+| Field | SRC-FED-015 |
+|---|---|
+| **Source ID** | SRC-FED-015 |
+| **Jurisdiction** | Federal |
+| **Level** | Federal |
+| **Data Category** | Federal government expense by function (purpose) of government: the ten functions of the Canadian Classification of Functions of Government (CCOFOG) and their 50 sub-functions |
+| **Source Name** | Statistics Canada, Table 10-10-0024-01, Canadian classification of functions of government, by general government component (Canadian Government Finance Statistics, survey 5218); "Federal government" component, Canada |
+| **Source Owner** | Statistics Canada |
+| **Source URL** | Table: https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1010002401 · DOI: https://doi.org/10.25318/1010002401-eng · Web Data Service (used by the updater): https://www150.statcan.gc.ca/t1/wds/rest/getCubeMetadata and getDataFromCubePidCoordAndLatestNPeriods (product 10100024, coordinates 1.1.&lt;function&gt;.0.0.0.0.0.0.0) |
+| **Licence / Terms** | Statistics Canada Open Licence (https://www.statcan.gc.ca/en/terms-conditions/open-licence) |
+| **Licence Status** | **Approved** (Statistics Canada Open Licence, as SRC-FED-001) |
+| **Reporting Period** | The five latest reference years (at the 2026-12-09 check: 2021 to 2025; 2025 preliminary, 2024 revised). A reference year is the fiscal year ending closest to December 31st, so reference year 2025 is shown as federal fiscal year 2025-26 with the reference year kept beside it. |
+| **Update Frequency** | Annual (late November; 2026-11-26 for reference year 2025) |
+| **App Update Frequency** | Weekly guarded check prepared (`.github/workflows/canada-federal-functions-update.yml`, Mondays 12:30 UTC), **disabled** until the Founder sets the repository variable `CA_FUNCTIONS_AUTO_UPDATE_ENABLED` after the first approved import. A run writes only when the content hash changed. |
+| **Fetch Method** | Two Web Data Service requests (table metadata; the latest five reference years of the 60 federal series). The table title, status, frequency, geography, component, unit (dollars, millions) and the classification (ten functions with their CCOFOG codes and the member ids of their sub-functions) must match, and every value must be available, or nothing is written. Deterministic, no AI (`engine/lib/canada-federal-functions.cjs`); guarded updater `engine/canada-federal-functions-update.cjs` (first import only with the approved plan SHA-256; refuses a latest reference year going backwards; never overwrites an unmanaged document; backup before every write; never deletes). |
+| **Machine Readable?** | Yes (JSON web service, CSV) |
+| **Personal Information Risk** | None (government aggregates) |
+| **Public Figure / Official Data?** | Official statistics |
+| **Transformation Performed** | None to the published values (stored in millions of dollars, as published). Statistics Canada footnotes 1, 2, 3, 5, 6, 8, 9 and 10 are stored verbatim. In the app: values shown in dollars; shares are of the sum of the ten functions, labelled as calculated by Civic Voice because the table publishes no total. Never added to, compared with or reconciled with Public Accounts figures (SRC-FED-012). |
+| **Display Location in App** | Federal hub → Where the Money Goes → "Spending by purpose (Statistics Canada)" panel, a separate panel for the matching fiscal year. Not yet live: requires the code change and the approved first import. |
+| **Firestore Collection** | `federal_departments`: one document, `ca-federal-spending-by-function` (`jurisdiction: 'CA-FED-FUNCTIONS'`, `officialSource: 'statcan'`, `data_refresh.managed_by` set by the updater). No other document is written. |
+| **Last Fetched Date** | 2026-12-09 (offline check; not yet written) |
+| **Last Verified Date** | 2026-12-09 (offline check: classification and units as expected; 60 series × 5 reference years, all values available; every function equals the sum of its sub-functions within published rounding of a few million dollars) |
+| **Verification Status** | **Needs Review** until the first import is approved and verified |
+| **Manual Review Flag Needed?** | Yes when the source check fails (changed table, unit or classification) or a run is BLOCKED |
+| **Notes** | **2026-12-09:** Added. Limitations shown on screen: a government finance statistics basis, not the Public Accounts; excludes acquisitions of non-financial assets and consumption of fixed capital; not consolidated between levels of government; all public debt interest under General public services; government business enterprises excluded; the latest year is preliminary. Runbook: `docs/federal-spending-by-purpose.md`. First write pending approval of the plan SHA-256 from a fresh read-only check after the code change is merged. |
+
 ---
 
 ### Ontario Sources
@@ -367,6 +395,9 @@ fetched date for each cycle.
 **Proactive disclosure of grants and contributions (SRC-FED-014):** *(Licence: Approved — OGL-Canada 2.0)*
 > "Source: Treasury Board of Canada Secretariat, Proactive Disclosure – Grants and Contributions (open.canada.ca), retrieved [date]. Contains information licensed under the Open Government Licence – Canada. Not an official version."
 
+**Statistics Canada functions of government (SRC-FED-015):** *(Licence: Approved — Statistics Canada Open Licence)*
+> "Adapted from Statistics Canada, Table 10-10-0024-01, Canadian classification of functions of government, by general government component, federal government, Canada (released [date]). This does not constitute an endorsement by Statistics Canada of this product."
+
 **Conflict of Interest and Ethics Commissioner:** *(Licence: Public Registry — Parliament website terms)*
 > "Source: Office of the Conflict of Interest and Ethics Commissioner of Canada (ciec-ccie.parl.gc.ca). [Report name and date]. [Direct link to official report.]"
 
@@ -439,3 +470,4 @@ fetched date for each cycle.
 | 0.10 | 2026-12-08 | Founder / Data Lead | SRC-FED-013: corrected the description of the 500 older jurisdiction 'CA' contract documents (ten reporting periods, 2023-24 Q1 to 2025-26 Q2, verified read-only on 2026-12-08). No other change. |
 | 0.11 | 2026-12-08 | Founder / Data Lead | SRC-FED-012: added the Budget Distribution files (Public Accounts expenditures by standard object; Federal Programs and their actual and planned spending), Firestore documents, reconciliation rule and a guarded weekly refresh (disabled until approved). First write pending approval of the plan hash. |
 | 0.12 | 2026-12-08 | Founder / Data Lead | Added SRC-FED-014 Proactive Disclosure – Grants and Contributions (Treasury Board of Canada Secretariat; OGL-Canada) for the Grants & Contributions tab and view: official URLs, attribution, counting rules (awards; amendments disclosed under their own reference number listed apart), privacy rule for individuals, managed Firestore documents, guarded weekly refresh (disabled until approved). First write pending approval of the plan hash. |
+| 0.13 | 2026-12-09 | Founder / Data Lead | Added SRC-FED-015 Statistics Canada Table 10-10-0024-01, functions of government, federal government component (Statistics Canada Open Licence) for the Spending by Purpose panel of Where the Money Goes: official URLs, accounting notes, reference-year to fiscal-year mapping, attribution, one managed Firestore document, guarded weekly check (disabled until approved). First write pending approval of the plan hash. |

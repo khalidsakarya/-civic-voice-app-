@@ -81,6 +81,9 @@ jobs:
       # Federal contracts (Government Contracts): grouping of disclosures into contracts, amendments, analysis, guarded refresh (in-memory fakes).
       - name: Federal contracts pipeline
         run: node engine/test-federal-contracts-update.cjs
+      # Spending by purpose (Where the Money Goes): Statistics Canada 10-10-0024-01 federal component, source checks, guarded refresh (in-memory fakes).
+      - name: Federal spending by purpose pipeline
+        run: node engine/test-federal-functions-update.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs
