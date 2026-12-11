@@ -100,6 +100,8 @@ import { CA_GRANTS_COLLECTION, CA_GRANTS_SUMMARY_ID, CA_GRANTS_SUMMARY_CACHE_KEY
 import CaWhereMoneyGoes from './components/CaWhereMoneyGoes';
 import { CA_FUNCTIONS_COLLECTION, CA_FUNCTIONS_DOC_ID, CA_FUNCTIONS_CACHE_KEY, isManagedFunctionsDoc } from './utils/canadianFunctions';
 import CaGovernmentStats from './components/CaGovernmentStats';
+import CaSupremeCourt from './components/CaSupremeCourt';
+import { CA_COURT_COLLECTION, CA_COURT_DOC_ID, CA_COURT_CACHE_KEY, CA_COURT_CACHE_TTL_MS, isManagedCourtDoc, hubCardMeta as caCourtHubMeta, courtSearchItems as caCourtSearchItems, peekCourtDoc } from './utils/canadianSupremeCourt';
 import { CA_STATS_COLLECTION, CA_STATS_DOC_ID, CA_STATS_CACHE_KEY, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID, CA_UNEMPLOYMENT_CACHE_KEY, isManagedStatisticsDoc, isManagedUnemploymentDoc, pickUnemploymentFields } from './utils/canadianStatistics';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
 import CaMpRecords from './components/CaMpRecords';
@@ -2185,6 +2187,7 @@ function App() {
   const [caFunctions, setCaFunctions] = useState({ status: 'idle', doc: null }); // Where the Money Goes: spending by purpose
   const [caStats, setCaStats] = useState({ status: 'idle', doc: null }); // Government Statistics: Statistics Canada indicators
   const [caUnemployment, setCaUnemployment] = useState({ status: 'idle', doc: null }); // Government Statistics: unemployment record
+  const [caCourt, setCaCourt] = useState({ status: 'idle', doc: null }); // Supreme Court of Canada: supreme_court_cases/ca-scc-overview
   const [caContractsFy, setCaContractsFy] = useState(null);
   const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
   const [caContractsOrg, setCaContractsOrg] = useState('all');
@@ -6355,6 +6358,7 @@ function App() {
     const viewMap = { 'supreme-court': 'CA', 'us-supreme-court': 'US', 'uk-supreme-court': 'UK', 'au-high-court': 'AU' };
     const jur = viewMap[view];
     if (!jur || courtFetched[jur]) return;
+    if (CA_QUARANTINE.supremeCourtLegacy && jur === 'CA') return; // Canadian v1: official-data page; legacy records not read
     setCourtFetched(prev => ({ ...prev, [jur]: true }));
     (async () => {
       try {
@@ -6369,6 +6373,21 @@ function App() {
       }
     })();
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Supreme Court of Canada: one managed document (supreme_court_cases/ca-scc-overview), one read cached 24 h. The legacy
+  // court records (jurisdiction 'CA') are not read for Canada.
+  useEffect(() => {
+    if (view !== 'supreme-court' || !CA_QUARANTINE.supremeCourtLegacy || caCourt.status !== 'idle') return;
+    setCaCourt({ status: 'loading', doc: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(), key: CA_COURT_CACHE_KEY, ttlMs: CA_COURT_CACHE_TTL_MS,
+        fetcher: async () => { const snap = await getDoc(doc(db, CA_COURT_COLLECTION, CA_COURT_DOC_ID)); return snap.exists() ? { id: snap.id, ...snap.data() } : null; },
+        validate: (d) => isManagedCourtDoc(d),
+      });
+      setCaCourt({ status: isManagedCourtDoc(value) ? 'ready' : 'unavailable', doc: isManagedCourtDoc(value) ? value : null });
+    })();
+  }, [view, caCourt.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Government Contracts: one read of the managed summary (government_contracts/ca-fed-contracts-summary) through a 24 h
   // browser cache; a stale copy is used if Firestore is unreadable.
@@ -8045,7 +8064,11 @@ function App() {
     );
   };
 
-  const renderCanadaSupremeCourt = () => renderCourtPage({ jur: 'CA', title: 'Supreme Court of Canada', accent: '#C41230', backView: 'categories' });
+  // Canadian v1: official Supreme Court of Canada facts and links only (CaSupremeCourt). The legacy shared court page is kept
+  // for the US, UK and Australia, and for Canada only if the quarantine flag is turned off.
+  const renderCanadaSupremeCourt = () => (CA_QUARANTINE.supremeCourtLegacy
+    ? <CaSupremeCourt doc={caCourt.doc} status={caCourt.status} onBack={() => setView('categories')} />
+    : renderCourtPage({ jur: 'CA', title: 'Supreme Court of Canada', accent: '#C41230', backView: 'categories' }));
 
 
   const renderUSSupremeCourt    = () => renderCourtPage({ jur: 'US', title: 'US Supreme Court',          accent: '#B22234', backView: 'categories' });
@@ -28485,7 +28508,13 @@ function App() {
     });
 
     // Court Cases — from courtCases state (keyed by jurisdiction)
-    const caCases = courtCases['CA'] || [];
+    // Canada: verified Supreme Court judgments only (the managed document, from state or this browser's cache; no extra read).
+    const caCases = CA_QUARANTINE.supremeCourtLegacy ? [] : (courtCases['CA'] || []);
+    if (CA_QUARANTINE.supremeCourtLegacy) {
+      caCourtSearchItems(caCourt.doc || peekCourtDoc(browserStorage())).forEach(c => {
+        allItems.push({ id: `case-ca-${c.id}`, category: 'Court Cases', flag: '🇨🇦', name: c.name, type: 'Supreme Court of Canada', desc: c.desc, nav: () => setView('supreme-court') });
+      });
+    }
     const usCases = courtCases['US'] || [];
     const ukCases = courtCases['UK'] || [];
 
@@ -28503,7 +28532,8 @@ function App() {
     });
 
     // Add fallbacks for any category with 0 results after filtering
-    COURT_CASES_FALLBACK.forEach(c => allItems.push({ ...c, category: 'Court Cases' }));
+    // The typed-in Canadian examples (ids ca-*) are not shown for Canada v1: search lists only verified judgments.
+    COURT_CASES_FALLBACK.filter(c => !(CA_QUARANTINE.supremeCourtLegacy && String(c.id).startsWith('ca-'))).forEach(c => allItems.push({ ...c, category: 'Court Cases' }));
     AUDIT_FALLBACK.forEach(a => allItems.push({ ...a, category: 'Audit Findings' }));
 
     // Filter by query
@@ -28859,8 +28889,8 @@ function App() {
                 id="supreme-court"
                 icon={<Scale className="w-6 h-6" />}
                 title="Supreme Court"
-                subtitle="Cases, decisions & Charter"
-                meta="9 Justices · 10 Cases"
+                subtitle={CA_QUARANTINE.supremeCourtLegacy ? 'Judgments, hearings & justices' : 'Cases, decisions & Charter'}
+                meta={CA_QUARANTINE.supremeCourtLegacy ? caCourtHubMeta(caCourt.doc || peekCourtDoc(browserStorage())) : '9 Justices · 10 Cases'}
                 accent="#b45309"
                 onClick={() => { clearCaFollowNotif('supreme-court'); setView('supreme-court'); }}
               />

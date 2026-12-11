@@ -1,0 +1,119 @@
+# Refresh of the Supreme Court of Canada document in Firestore `supreme_court_cases/ca-scc-overview`: current judges,
+# upcoming hearings and judgments since 2024 (citation, date, dockets, panel, the outcome recorded by the Registry and
+# official links), all from www.scc-csc.ca. Script: engine/canada-supreme-court-update.cjs.
+#
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_SUPREME_COURT_AUTO_UPDATE_ENABLED is 'true'.
+# - Manual runs default to "check": nothing is written.
+# - "write" replaces the one managed document only if its content changed. The first import is refused here: it needs
+#   the reviewed plan hash (--approved-sha256), run once by hand after approval.
+# - When any page cannot be read or no longer has the expected structure, a panel abbreviation is unknown, or the
+#   document fails validation, nothing is written and the last verified document stays (no partial update). A run that
+#   would drop a judgment already listed is BLOCKED.
+# - Factual metadata and links only: no Case in Brief text, judgment text or biography is copied.
+# - Never deletes and writes no other document (the legacy court records are not touched).
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment, written to a private temp file for the run and deleted at the end; never printed.
+
+name: Update Supreme Court of Canada records
+
+on:
+  schedule:
+    # Weekdays 16:30 UTC (11:30 a.m. Eastern in winter), after the Court's 9:45 a.m. judgment releases. Hearings change
+    # daily; judgments are usually released on Fridays. About 3 requests per run plus 2 per new judgment (earlier
+    # judgments are reused from the stored document), one Firestore read, and a write only when the content changed.
+    - cron: '30 16 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = download, validate and compare only (nothing is written); write = replace the document if it changed'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canada-supreme-court-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh the Supreme Court of Canada records
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_SUPREME_COURT_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/supreme-court-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/supreme-court-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the Supreme Court refresh (source structure, validation and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see above), so it is intentionally unquoted.
+        run: node engine/canada-supreme-court-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/supreme-court-summary.md" ]; then
+            cat "$REPORT_DIR/supreme-court-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: supreme-court-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/supreme-court-run/*.json
+            ${{ runner.temp }}/supreme-court-run/*.md
+            ${{ runner.temp }}/supreme-court-run/backup
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"

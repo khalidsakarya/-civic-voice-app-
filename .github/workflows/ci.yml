@@ -87,6 +87,9 @@ jobs:
       # Government Statistics: 14 Statistics Canada indicators, series and unit checks, no partial updates, guarded refresh (in-memory fakes).
       - name: Federal government statistics pipeline
         run: node engine/test-federal-statistics-update.cjs
+      # Supreme Court of Canada: judges, hearings and judgments from scc-csc.ca, facts and links only, guarded refresh (fixtures and fakes).
+      - name: Supreme Court of Canada pipeline
+        run: node engine/test-supreme-court-update.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs

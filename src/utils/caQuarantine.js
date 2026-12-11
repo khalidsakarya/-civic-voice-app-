@@ -38,6 +38,12 @@ export const CA_QUARANTINE = Object.freeze({
    * (unsourced summaries; the cited source is a March 2025 PMO staff backgrounder). The Firestore record is unchanged.
    */
   seniorAdvisorBios: true,
+  /**
+   * Supreme Court: the legacy court records for Canada (supreme_court_justices / supreme_court_cases, jurisdiction 'CA':
+   * scraped navigation text as biographies, feed boilerplate as summaries, an outdated roster). Canada shows CaSupremeCourt
+   * instead (official facts and links, supreme_court_cases/ca-scc-overview); the legacy records are neither read nor deleted.
+   */
+  supremeCourtLegacy: true,
 });
 
 /** Premier transparency sections that remain visible for Canadian provinces/territories (public-office facts). */
