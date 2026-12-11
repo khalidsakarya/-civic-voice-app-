@@ -112,6 +112,27 @@ describe('Canadian financial pages', () => {
     expect(card).toContain('meta="15 indicators · Statistics Canada"');
     expect(card).not.toMatch(/Budget, debt|12 Sections/);
   });
+  test('Supreme Court: Canada gets the official-data page; legacy court reads are skipped; US, UK and Australia unchanged', () => {
+    expect(CA_QUARANTINE.supremeCourtLegacy).toBe(true);
+    const i = app.indexOf('const renderCanadaSupremeCourt = () => ');
+    const body = app.slice(i, app.indexOf('const renderUSSupremeCourt', i));
+    expect(body).toContain('<CaSupremeCourt doc={caCourt.doc} status={caCourt.status}');
+    expect(app).toContain("if (CA_QUARANTINE.supremeCourtLegacy && jur === 'CA') return; // Canadian v1: official-data page; legacy records not read");
+    expect(app).toContain('getDoc(doc(db, CA_COURT_COLLECTION, CA_COURT_DOC_ID))');
+    expect(app).toMatch(/const renderUSSupremeCourt\s+= \(\) => renderCourtPage\(\{ jur: 'US'/);
+    expect(app).toMatch(/const renderUKSupremeCourt\s+= \(\) => renderCourtPage\(\{ jur: 'UK'/);
+    expect(app).toContain("'au-high-court': 'AU'");
+  });
+  test('the Supreme Court hub card and search use the verified document, not typed-in counts or cases', () => {
+    const i = app.indexOf('id="supreme-court"');
+    const card = app.slice(i, app.indexOf('onClick=', i));
+    expect(card).toContain('caCourtHubMeta(caCourt.doc || peekCourtDoc(browserStorage()))');
+    expect(card).toContain("'Judgments, hearings & justices'");
+    const s = fnBody('renderSearchOverlay');
+    expect(s).toContain("const caCases = CA_QUARANTINE.supremeCourtLegacy ? [] : (courtCases['CA'] || []);");
+    expect(s).toContain('caCourtSearchItems(caCourt.doc || peekCourtDoc(browserStorage()))');
+    expect(s).toContain("COURT_CASES_FALLBACK.filter(c => !(CA_QUARANTINE.supremeCourtLegacy && String(c.id).startsWith('ca-')))");
+  });
   test('the promise page shows a notice for Canada', () => {
     expect(fnBody('renderPromiseTrackerPage')).toContain("if (CA_QUARANTINE.promiseTracker && leaderName === 'Mark Carney') {");
   });
