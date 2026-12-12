@@ -199,6 +199,44 @@ test('hearings: ended hearings dropped, names, times and webcast status decoded,
   assert.throws(() => S.parseHearings({}, { today: '2026-12-01' }), /no scheduled_hearings/);
 });
 
+test('hearing status: the Court\'s line breaks become plain spacing; notices kept; other markup stops the run', async () => {
+  // The exact status strings in scheduled-hearings.json on 2026-12-11.
+  const real = {
+    '42169': 'Scheduled for 9:30&nbsp;a.m.<br />(Publication ban in case)<br />(Sealing order)',
+    '41976': 'Scheduled for 9:30&nbsp;a.m.<br />(Publication ban in case)<br />(Sealing order)<br />(Certain information not available to the public)',
+    '42383': 'Scheduled<br />(Publication ban in case)',
+    '42170': 'Scheduled for 9:30&nbsp;a.m.',
+    '42075': 'Scheduled',
+  };
+  const expected = {
+    '42169': 'Scheduled for 9:30 a.m. (Publication ban in case) (Sealing order)',
+    '41976': 'Scheduled for 9:30 a.m. (Publication ban in case) (Sealing order) (Certain information not available to the public)',
+    '42383': 'Scheduled (Publication ban in case)',
+    '42170': 'Scheduled for 9:30 a.m.',
+    '42075': 'Scheduled',
+  };
+  const entry = (docket, status) => ({ start_date: '2027-01-13', end_date: '2027-01-13', case_no: docket, broadcast_live: false, case_name: { en: `A v. B (Quebec) (Civil) (By Leave) ${docket}`, fr: 'x' }, status: { en: status, fr: 'x' }, webcast_info: { en: 'Will not be webcast live', fr: 'x' }, contact_registry: 'false' });
+  const parsed = S.parseHearings({ scheduled_hearings: Object.entries(real).map(([d, s]) => entry(d, s)) }, { today: '2026-12-11' });
+  assert.deepStrictEqual(Object.fromEntries(parsed.map((h) => [h.docket, h.status])), expected);
+  // Every form of line break: <br>, <br/>, <br />, <BR>, with attributes, HTML-encoded.
+  for (const br of ['<br>', '<br/>', '<br />', '<BR>', '<Br >', '<br class="x">', '&lt;br /&gt;']) {
+    assert.strictEqual(S.hearingStatus(`Scheduled for 9:30&nbsp;a.m.${br}(Sealing order)`, '1'), 'Scheduled for 9:30 a.m. (Sealing order)', br);
+  }
+  assert.strictEqual(S.hearingStatus('', '1'), null);
+  assert.strictEqual(S.hearingStatus(undefined, '1'), null);
+  assert.strictEqual(S.hearingStatus('Scheduled (time < 10 a.m.)', '1'), 'Scheduled (time < 10 a.m.)');
+  // Anything else that looks like markup stops the run.
+  for (const bad of ['Scheduled<p>(Sealing order)</p>', 'Scheduled <b>9:30</b>', 'Scheduled<script>x</script>', 'Scheduled <!-- x -->', 'Scheduled &lt;a href="x"&gt;', 'Scheduled <span']) {
+    assert.throws(() => S.hearingStatus(bad, '42169'), /unexpected markup in the status of 42169/, bad);
+    assert.throws(() => S.parseHearings({ scheduled_hearings: [entry('42169', bad)] }, { today: '2026-12-11' }), /unexpected markup/, bad);
+  }
+  // The document check refuses stored status text with markup (defence in depth).
+  const doc = S.buildDocument({ ...(await sources()), retrievedAt: NOW.toISOString() });
+  assert.deepStrictEqual(S.validateDocument(doc).errors, []);
+  const tainted = { ...doc, hearings: doc.hearings.map((h, i) => (i === 0 ? { ...h, status: 'Scheduled for 9:30 a.m.<br />(Sealing order)' } : h)) };
+  assert.ok(S.validateDocument(tainted).errors.some((e) => /status contains markup/.test(e)));
+});
+
 test('sitemap: Case in Brief pages from 2024 on, Case Pre-Briefs and older years excluded, joined appeals kept', () => {
   const p = S.parseSitemap(sitemapXml());
   assert.strictEqual(p.length, judgmentList().length);

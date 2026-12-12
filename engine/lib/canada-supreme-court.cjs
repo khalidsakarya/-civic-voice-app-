@@ -143,6 +143,26 @@ function parseJudges(html, { formerSince = `${FIRST_YEAR - 1}-01-01` } = {}) {
 
 // ---- hearings --------------------------------------------------------------------------------------------------------
 
+// The Court's hearing status separates its notes with HTML line breaks, e.g.
+// "Scheduled for 9:30 a.m.<br />(Publication ban in case)<br />(Sealing order)". Stored text is plain:
+// "Scheduled for 9:30 a.m. (Publication ban in case) (Sealing order)". Line breaks in any form (<br>, <br/>, <br />,
+// <BR>, with attributes, or HTML-encoded) become a space; any other markup stops the run.
+const LINE_BREAK = /<br\b[^>]*>/gi;
+const MARKUP = /<\/?[a-z!?]/i; // a tag, closing tag, comment or declaration (not a bare "<" in text)
+function hasMarkup(s) {
+  return MARKUP.test(String(s || ''));
+}
+function hearingStatus(raw, docket) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const withoutBreaks = String(raw).replace(LINE_BREAK, ' ');
+  const decoded = decode(withoutBreaks).replace(LINE_BREAK, ' ');
+  const plain = oneLine(decoded);
+  if (hasMarkup(withoutBreaks) || hasMarkup(plain)) {
+    throw new Error(`scheduled hearings: unexpected markup in the status of ${docket}: ${JSON.stringify(String(raw).slice(0, 200))}`);
+  }
+  return plain || null;
+}
+
 /** Hearings ending on or after `today` (YYYY-MM-DD), from the Court's scheduled-hearings.json. */
 function parseHearings(json, { today }) {
   const list = json && Array.isArray(json.scheduled_hearings) ? json.scheduled_hearings : null;
@@ -161,7 +181,7 @@ function parseHearings(json, { today }) {
       docket, start_date: h.start_date, end_date: h.end_date,
       case_name: descriptor ? name.slice(0, name.length - descriptor.length).trim() : name,
       descriptor: descriptor || null,
-      status: statusEn ? oneLine(decode(statusEn)) : null,
+      status: hearingStatus(statusEn, docket),
       webcast: webcastEn ? oneLine(decode(webcastEn)) : null,
       broadcast_live: h.broadcast_live === true,
       case_url: docketUrl(docket),
@@ -374,6 +394,7 @@ function validateDocument(doc) {
   });
   (doc.hearings || []).forEach((h) => {
     if (!/^\d{4,6}$/.test(h.docket || '') || !DATE_RE.test(h.start_date || '') || !DATE_RE.test(h.end_date || '') || !h.case_name) errors.push(`hearing ${h.docket}: fields`);
+    if (hasMarkup(h.status)) errors.push(`hearing ${h.docket}: status contains markup`);
   });
   const bytes = Buffer.byteLength(JSON.stringify(doc));
   if (bytes > MAX_BYTES) errors.push(`document is ${bytes} bytes (limit ${MAX_BYTES})`);
@@ -464,7 +485,7 @@ async function fetchSources({ stored = null, today, fetchImpl = globalThis.fetch
 
 module.exports = {
   COLLECTION, DOC_ID, KIND, JURISDICTION, OFFICIAL_SOURCE, PARSER_VERSION, FIRST_YEAR, URLS, LICENCE, PANEL_ABBREVIATIONS, OUTCOMES,
-  FETCH_POLICY, VOLATILE_FIELDS, MAX_BYTES, docketUrl, decode, longDateToIso, cleanJudgeName, parseJudges, parseHearings, parseSitemap,
+  FETCH_POLICY, VOLATILE_FIELDS, MAX_BYTES, docketUrl, decode, longDateToIso, cleanJudgeName, parseJudges, hearingStatus, parseHearings, parseSitemap,
   parseCaseInBrief, caseInBriefJudges, parseDocketJudgment, resolvePanel, buildJudgment, citationGaps, buildDocument, validateDocument,
   judgmentRegressions, contentHash, planHash, decide, isManaged, fetchText, fetchSources,
 };
