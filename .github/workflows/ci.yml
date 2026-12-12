@@ -93,6 +93,9 @@ jobs:
       # House of Commons Question Period and Members' statements: official Debates XML, speaker matching, metadata and links only, guarded refresh (real XML excerpts with the text removed, fakes).
       - name: House of Commons Question Period pipeline
         run: node engine/test-hansard-update.cjs
+      # House of Commons e-petitions open for signature: unfiltered public list and petition pages, completeness checks, metadata and links only, guarded refresh (real pages with personal information and text removed, fakes).
+      - name: House of Commons petitions pipeline
+        run: node engine/test-petitions-update.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs

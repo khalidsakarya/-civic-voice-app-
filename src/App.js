@@ -103,6 +103,8 @@ import CaGovernmentStats from './components/CaGovernmentStats';
 import CaSupremeCourt from './components/CaSupremeCourt';
 import CaQuestionPeriod, { CaMpHouseActivity } from './components/CaQuestionPeriod';
 import { CA_QP_COLLECTION, CA_QP_DOC_ID, CA_QP_CACHE_KEY, CA_QP_CACHE_TTL_MS, isManagedQpDoc, hubCardMeta as caQpHubMeta, qpSearchItems as caQpSearchItems, peekQpDoc } from './utils/canadianQuestionPeriod';
+import CaPetitions from './components/CaPetitions';
+import { CA_PET_COLLECTION, CA_PET_DOC_ID, CA_PET_CACHE_KEY, CA_PET_CACHE_TTL_MS, isManagedPetitionsDoc, hubCardMeta as caPetHubMeta, petitionSearchItems as caPetSearchItems, peekPetitionsDoc } from './utils/canadianPetitions';
 import { CA_COURT_COLLECTION, CA_COURT_DOC_ID, CA_COURT_CACHE_KEY, CA_COURT_CACHE_TTL_MS, isManagedCourtDoc, hubCardMeta as caCourtHubMeta, courtSearchItems as caCourtSearchItems, peekCourtDoc } from './utils/canadianSupremeCourt';
 import { CA_STATS_COLLECTION, CA_STATS_DOC_ID, CA_STATS_CACHE_KEY, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID, CA_UNEMPLOYMENT_CACHE_KEY, isManagedStatisticsDoc, isManagedUnemploymentDoc, pickUnemploymentFields } from './utils/canadianStatistics';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
@@ -2141,6 +2143,9 @@ function App() {
     if (view === 'question-period') {
       return { title: 'Question Period — House of Commons of Canada | Civic Voice', description: "Who asked and answered in Question Period and Members' statements, with links to the official House of Commons Debates." };
     }
+    if (view === 'petitions') {
+      return { title: 'Petitions — House of Commons of Canada | Civic Voice', description: 'Official House of Commons e-petitions open for signature: subjects, signature counts, closing dates and sponsoring MPs, with links to read and sign on ourcommons.ca.' };
+    }
     if (view === 'us-supreme-court') {
       return { title: 'US Supreme Court | Civic Voice', description: 'Track US Supreme Court cases, justices, and decisions on Civic Voice.' };
     }
@@ -2197,6 +2202,10 @@ function App() {
   const [caQpFilters, setCaQpFilters] = useState({}); // Question Period filters kept while visiting an MP profile from the page
   const [caQpNav, setCaQpNav] = useState(0); // bumped when search, the hub or an MP profile opens the page with new filters
   const openCaQuestionPeriod = (filters = {}) => { setCaQpFilters(filters); setCaQpNav(n => n + 1); setView('question-period'); };
+  const [caPet, setCaPet] = useState({ status: 'idle', doc: null }); // House of Commons e-petitions open for signature: member_recent_activity/ca-hoc-petitions
+  const [caPetFilters, setCaPetFilters] = useState({}); // Petitions filters kept while visiting a sponsoring MP's profile
+  const [caPetNav, setCaPetNav] = useState(0); // bumped when search or the hub opens the page with new filters
+  const openCaPetitions = (filters = {}) => { setCaPetFilters(filters); setCaPetNav(n => n + 1); setView('petitions'); };
   const [caContractsFy, setCaContractsFy] = useState(null);
   const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
   const [caContractsOrg, setCaContractsOrg] = useState('all');
@@ -6414,6 +6423,21 @@ function App() {
     })();
   }, [view, selectedMember, caQp.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // House of Commons e-petitions open for signature: one managed document (member_recent_activity/ca-hoc-petitions), one
+  // read cached 12 h, only when the Petitions page is opened.
+  useEffect(() => {
+    if (view !== 'petitions' || caPet.status !== 'idle') return;
+    setCaPet({ status: 'loading', doc: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(), key: CA_PET_CACHE_KEY, ttlMs: CA_PET_CACHE_TTL_MS,
+        fetcher: async () => { const snap = await getDoc(doc(db, CA_PET_COLLECTION, CA_PET_DOC_ID)); return snap.exists() ? { id: snap.id, ...snap.data() } : null; },
+        validate: (d) => isManagedPetitionsDoc(d),
+      });
+      setCaPet({ status: isManagedPetitionsDoc(value) ? 'ready' : 'unavailable', doc: isManagedPetitionsDoc(value) ? value : null });
+    })();
+  }, [view, caPet.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Government Contracts: one read of the managed summary (government_contracts/ca-fed-contracts-summary) through a 24 h
   // browser cache; a stale copy is used if Firestore is unreadable.
   useEffect(() => {
@@ -8116,6 +8140,27 @@ function App() {
     />
   );
 
+
+  // Canadian House of Commons: e-petitions open for signature (factual metadata and official links only).
+  const openCaMpFromPetitions = (pid) => {
+    const mp = mps.find(m => m.id === `ca-mp-${pid}`);
+    if (!mp) return;
+    setSelectedMember(mp);
+    setMemberReturnView('petitions');
+    setView('member-detail');
+  };
+  const renderCanadaPetitions = () => (
+    <CaPetitions
+      key={caPetNav}
+      doc={caPet.doc}
+      status={caPet.status}
+      onBack={() => setView('categories')}
+      initialFilters={caPetFilters}
+      onFiltersChange={setCaPetFilters}
+      onOpenMember={openCaMpFromPetitions}
+      canOpenMember={(pid) => mps.some(m => m.id === `ca-mp-${pid}`)}
+    />
+  );
 
   const renderUSSupremeCourt    = () => renderCourtPage({ jur: 'US', title: 'US Supreme Court',          accent: '#B22234', backView: 'categories' });
 
@@ -28565,6 +28610,10 @@ function App() {
     caQpSearchItems(caQp.doc || peekQpDoc(browserStorage())).forEach(t => {
       allItems.push({ id: `qp-ca-${t.id}`, category: 'Question Period', flag: '🇨🇦', name: t.name, type: 'House of Commons', desc: t.desc, nav: () => openCaQuestionPeriod({ topic: t.name, section: t.section }) });
     });
+    // Canada: official e-petitions open for signature (the managed document, from state or this browser's cache; no extra read).
+    caPetSearchItems(caPet.doc || peekPetitionsDoc(browserStorage())).forEach(p => {
+      allItems.push({ id: `pet-ca-${p.id}`, category: 'Petitions', flag: '🇨🇦', name: p.name, type: 'House of Commons e-petition', desc: p.desc, nav: () => openCaPetitions({ q: p.number }) });
+    });
     const usCases = courtCases['US'] || [];
     const ukCases = courtCases['UK'] || [];
 
@@ -28602,7 +28651,7 @@ function App() {
     });
 
     // Group by category
-    const CATEGORIES = ['Politicians', 'Bills', 'Question Period', 'Departments', 'Court Cases', 'Audit Findings'];
+    const CATEGORIES = ['Politicians', 'Bills', 'Question Period', 'Petitions', 'Departments', 'Court Cases', 'Audit Findings'];
     const grouped = {};
     CATEGORIES.forEach(cat => { grouped[cat] = deduped.filter(i => i.category === cat); });
 
@@ -28900,6 +28949,18 @@ function App() {
                 accent="#be123c"
                 noFollow
                 onClick={() => openCaQuestionPeriod({})}
+              />
+
+              {/* Petitions — official House of Commons e-petitions open for signature (metadata and official links only); no follow */}
+              <CaCard
+                id="petitions"
+                icon={<FileText className="w-6 h-6" />}
+                title="Petitions"
+                subtitle="Official House of Commons e-petitions"
+                meta={caPetHubMeta(caPet.doc || peekPetitionsDoc(browserStorage()))}
+                accent="#047857"
+                noFollow
+                onClick={() => openCaPetitions({})}
               />
 
               {/* Government Ministries */}
@@ -32803,7 +32864,7 @@ function App() {
             }}
             className="text-blue-600 hover:text-blue-800 flex items-center gap-2"
           >
-            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">{memberReturnView === 'canada-pm-detail' ? '← Back to Prime Minister' : memberReturnView === 'question-period' ? '← Back to Question Period' : '← Back to MPs'}</span>
+            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">{memberReturnView === 'canada-pm-detail' ? '← Back to Prime Minister' : memberReturnView === 'question-period' ? '← Back to Question Period' : memberReturnView === 'petitions' ? '← Back to Petitions' : '← Back to MPs'}</span>
           </button>
           <button
             onClick={(e) => handleShare(e, { id: selectedMember.name, title: `${selectedMember.name} — MP, ${selectedMember.riding}`, text: `${selectedMember.party} MP for ${selectedMember.riding}, ${selectedMember.province}. View on Civic Voice.`, url: window.location.href })}
@@ -37133,6 +37194,7 @@ function App() {
       {view === 'ministry-detail' && selectedMinistry && renderMinistryDetail()}
       {view === 'supreme-court' && renderCanadaSupremeCourt()}
       {view === 'question-period' && renderCanadaQuestionPeriod()}
+      {view === 'petitions' && renderCanadaPetitions()}
       {view === 'case-detail' && selectedCase && renderCaseDetail()}
       {view === 'senate' && renderSenate()}
       {view === 'canada-pm-detail' && renderCarneyDetail()}
