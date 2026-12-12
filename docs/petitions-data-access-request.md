@@ -47,7 +47,7 @@ Results:
   - The sponsoring Member matched in 114 of 114, and every page gives the Member's House PersonId.
   - Signature totals were equal, or differed by at most 2 because people were signing between the two requests.
 - **Province breakdown:** for 96 petitions the published breakdown adds up to less than the total (by 1 to 372). This is kept as published; it is not an error.
-- **Requests:** about 120 per complete read (6 list pages and 114 petition pages), with no errors, no retries and no CAPTCHA.
+- **Requests:** about 126 per full check: 6 list pages, 114 petition pages, then all 6 list pages again, to confirm that the set of open petitions did not change during the run. The reads tested above made about 120 requests, before the second complete reading of the list was added. There were no errors, no retries and no CAPTCHA.
 - **Limits:**
   - These tests cover a single evening.
   - The list is served by an endpoint that is not documented as a data interface and could change without notice.
@@ -74,7 +74,7 @@ To: House of Commons Open Data technical support (infonet@parl.gc.ca), copy to t
 >
 > We have three questions:
 >
-> 1. **Automated access.** The Petitions dataset on your Open Data page (`Search?Category=All&output=xml`) is now protected by reCAPTCHA, so a scheduled once-a-day refresh cannot download it. Is there a documented, automation-friendly way to obtain this dataset? For example, a feed URL without CAPTCHA, an API key, or a recommended alternative. If none is available, may we read the public unfiltered list of petitions open for signature and the public petition pages, once a day at a slow request rate (about 120 requests, one every 1.5 seconds), identified by a clear user agent?
+> 1. **Automated access.** The Petitions dataset on your Open Data page (`Search?Category=All&output=xml`) is now protected by reCAPTCHA, so a scheduled once-a-day refresh cannot download it. Is there a documented, automation-friendly way to obtain this dataset? For example, a feed URL without CAPTCHA, an API key, or a recommended alternative. If none is available, may we read the public unfiltered list of petitions open for signature and the public petition pages, once a day at a slow request rate (about 126 requests, one every 1.5 seconds), identified by a clear user agent?
 > 2. **Permitted reuse.** May we display the information above, with attribution to the House of Commons of Canada? Do you require particular attribution wording?
 > 3. **Future commercial use.** If Civic Voice later carries advertising or paid features, would the same reuse need the written authorization of the Office of the Speaker? If so, how should we apply?
 >
