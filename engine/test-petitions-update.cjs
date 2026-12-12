@@ -52,7 +52,7 @@ function detailPage(p) {
 function petitions(n) {
   return Array.from({ length: n }, (_, i) => ({ number: num(n - i), until: UNTIL, member: 'Elizabeth May', signatures: 2389 + i }));
 }
-function fakeSite({ n = 45, list = null, detailOverrides = {}, totalAtEnd = null, failing = [] } = {}) {
+function fakeSite({ n = 45, list = null, listAtEnd = null, detailOverrides = {}, totalAtEnd = null, failing = [] } = {}) {
   const rows = list || petitions(n);
   const calls = [];
   let listCalls = 0;
@@ -65,8 +65,10 @@ function fakeSite({ n = 45, list = null, detailOverrides = {}, totalAtEnd = null
       if (init.method !== 'POST' || init.body !== 'reCaptchaAction=SEARCH' || /token/i.test(init.body)) throw new Error('unexpected list request');
       listCalls += 1;
       const page = Number(u.searchParams.get('Page'));
-      const total = totalAtEnd !== null && listCalls > Math.ceil(rows.length / 20) ? totalAtEnd : rows.length;
-      body = listPage(total, rows.slice((page - 1) * 20, page * 20));
+      const atEnd = listCalls > Math.ceil(rows.length / 20); // the second reading of the list, after the petition pages
+      const shown = atEnd && listAtEnd ? listAtEnd : rows;
+      const total = totalAtEnd !== null && atEnd ? totalAtEnd : shown.length;
+      body = listPage(total, shown.slice((page - 1) * 20, page * 20));
     } else if (u.pathname.endsWith('/Details')) {
       const number = u.searchParams.get('Petition');
       const p = rows.find((r) => r.number === number);
@@ -173,12 +175,12 @@ test('list row and page must agree: closing time, sponsor, signatures within the
 
 // ---- reading the whole list -----------------------------------------------------------------------------------------
 
-test('fetchSources: every list page, every petition page, then the total again; no token is sent', async () => {
+test('fetchSources: every list page, every petition page, then the whole list again; no token is sent', async () => {
   const site = fakeSite({ n: 45 });
   const src = await P.fetchSources({ fetchImpl: site.fetchImpl, policy: POLICY });
   assert.strictEqual(src.merged.length, 45);
-  assert.deepStrictEqual(src.stats, { open: 45, list_pages: 3, requests: 3 + 45 + 1 });
-  assert.deepStrictEqual(site.calls.filter((c) => c.startsWith('POST')).map((c) => new URL(c.slice(5)).searchParams.get('Page')), ['1', '2', '3', '1']);
+  assert.deepStrictEqual(src.stats, { open: 45, list_pages: 3, requests: 3 + 45 + 3 });
+  assert.deepStrictEqual(site.calls.filter((c) => c.startsWith('POST')).map((c) => new URL(c.slice(5)).searchParams.get('Page')), ['1', '2', '3', '1', '2', '3']);
   assert.ok(site.calls.every((c) => c.includes('https://www.ourcommons.ca/petitions/en/Petition/')));
   assert.ok(site.calls.every((c) => !/output=|text=|status=|keyword=|sponsor=/.test(c)), 'only unfiltered lists');
 });
@@ -210,6 +212,18 @@ test('fetchSources fails closed: short page, duplicate number, total changing, c
   await assert.rejects(P.fetchSources({ fetchImpl: mm, policy: POLICY }), /30 results but 31 e-petitions/);
   await assert.rejects(P.fetchSources({ fetchImpl: fakeSite({ n: 30, failing: ['Petition=e-7010'] }).fetchImpl, policy: POLICY }), /e-7010: HTTP 503/);
   await assert.rejects(P.fetchSources({ fetchImpl: fakeSite({ n: 30, detailOverrides: { 'e-7012': '<html>maintenance</html>' } }).fetchImpl, policy: POLICY }), /e-7012: petition heading not found/);
+});
+
+test('a petition leaving while another enters (same total) fails the run and writes nothing', async () => {
+  const start = petitions(45);
+  const swapped = start.map((p) => (p.number === 'e-7010' ? { ...p, number: 'e-7999' } : p)); // still 45 open petitions
+  await assert.rejects(P.fetchSources({ fetchImpl: fakeSite({ list: start, listAtEnd: swapped }).fetchImpl, policy: POLICY }),
+    /petition list changed during the run \(left: e-7010; entered: e-7999\); run again/);
+  const db = fakeDb();
+  const r = await run(db, { write: true, siteOptions: { list: start, listAtEnd: swapped } });
+  assert.strictEqual(r.status, 'FAILED');
+  assert.match(r.error, /left: e-7010; entered: e-7999/);
+  assert.deepStrictEqual(db.log.writes, []);
 });
 
 test('fetchText: only the petitions site, bounded retries, no retry on 4xx, refuses off-site redirects', async () => {

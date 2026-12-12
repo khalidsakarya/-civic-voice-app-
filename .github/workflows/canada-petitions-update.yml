@@ -19,7 +19,7 @@ name: Update House of Commons petitions
 
 on:
   schedule:
-    # Daily 09:40 UTC (4:40 a.m. Eastern in winter), when no petition is being published: about 6 list pages and 115
+    # Daily 09:40 UTC (4:40 a.m. Eastern in winter), when no petition is being published: about 6 list pages (read twice) and 115
     # petition pages, one request every 1.5 seconds (about 3 minutes), one Firestore read, and a write only when the
     # content changed (signature counts move every day).
     - cron: '40 9 * * *'

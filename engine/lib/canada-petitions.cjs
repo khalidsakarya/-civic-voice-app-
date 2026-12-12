@@ -16,7 +16,8 @@
  *
  * Completeness (fail closed): every page of the list is read; the number of rows equals the "N results found" header and
  * the E-petition count; no number appears twice; every petition's page is read and agrees with the list (closing time,
- * sponsor, signatures within a small live-signing margin); the list total is read again at the end and must not change.
+ * sponsor, signatures within a small live-signing margin); the whole list is read again at the end and must list exactly
+ * the same petition numbers.
  */
 'use strict';
 
@@ -312,13 +313,16 @@ async function fetchText(url, { method = 'GET', fetchImpl = globalThis.fetch, ti
   }
 }
 
-/** Reads the whole open list, every petition's page, then the list total again. Any gap stops the run. */
-async function fetchSources({ fetchImpl = globalThis.fetch, log = () => {}, policy = FETCH_POLICY } = {}) {
-  const opts = { fetchImpl, log, timeoutMs: policy.timeoutMs, attempts: policy.attempts, retryDelayMs: policy.retryDelayMs };
-  const pause = () => new Promise((r) => setTimeout(r, policy.pauseMs));
+/**
+ * Reads every page of the open list. Each page must report the same total and the expected number of rows, and every
+ * petition number must appear exactly once. With expectTotal, a different total on the first page means the list
+ * changed since it was first read.
+ */
+async function readList({ opts, pause, expectTotal = null }) {
   let requests = 0;
   const first = parseListing(await fetchText(URLS.listing(1), { ...opts, method: 'POST' })); requests += 1;
   const total = first.total;
+  if (expectTotal !== null && total !== expectTotal) throw new Error(`petition list changed during the run (${expectTotal} then ${total} results); run again`);
   if (first.eTotal !== null && first.eTotal !== total) throw new Error(`petition list: ${total} results but ${first.eTotal} e-petitions`);
   if (total > MAX_OPEN) throw new Error(`petition list: ${total} results`);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -334,6 +338,20 @@ async function fetchSources({ fetchImpl = globalThis.fetch, log = () => {}, poli
   }
   const numbers = new Set(rows.map((r) => r.number));
   if (numbers.size !== total || rows.length !== total) throw new Error(`petition list: ${rows.length} rows, ${numbers.size} distinct numbers, ${total} results`);
+  return { total, pages, rows, numbers, requests };
+}
+
+/**
+ * Reads the whole open list, every petition's page, then the whole list again: the second reading must list exactly the
+ * same petition numbers (a petition leaving while another enters keeps the total but changes the set). Any gap or
+ * difference stops the run.
+ */
+async function fetchSources({ fetchImpl = globalThis.fetch, log = () => {}, policy = FETCH_POLICY } = {}) {
+  const opts = { fetchImpl, log, timeoutMs: policy.timeoutMs, attempts: policy.attempts, retryDelayMs: policy.retryDelayMs };
+  const pause = () => new Promise((r) => setTimeout(r, policy.pauseMs));
+  const list = await readList({ opts, pause });
+  const { total, pages, rows } = list;
+  let requests = list.requests;
   const merged = [];
   for (const row of rows) {
     await pause();
@@ -341,9 +359,14 @@ async function fetchSources({ fetchImpl = globalThis.fetch, log = () => {}, poli
     if (merged.length % 25 === 0) log(`${merged.length} of ${total} petition pages read`);
   }
   await pause();
-  const again = parseListing(await fetchText(URLS.listing(1), { ...opts, method: 'POST' })); requests += 1;
-  if (again.total !== total) throw new Error(`petition list changed during the run (${total} then ${again.total} results); run again`);
-  log(`${total} open e-petitions, ${pages} list pages, ${requests} requests`);
+  const again = await readList({ opts, pause, expectTotal: total });
+  requests += again.requests;
+  const left = [...list.numbers].filter((n) => !again.numbers.has(n));
+  const entered = [...again.numbers].filter((n) => !list.numbers.has(n));
+  if (left.length || entered.length) {
+    throw new Error(`petition list changed during the run (left: ${left.join(', ') || 'none'}; entered: ${entered.join(', ') || 'none'}); run again`);
+  }
+  log(`${total} open e-petitions, ${pages} list pages (read twice), ${requests} requests`);
   return { merged, stats: { open: total, list_pages: pages, requests } };
 }
 
