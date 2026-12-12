@@ -90,6 +90,9 @@ jobs:
       # Supreme Court of Canada: judges, hearings and judgments from scc-csc.ca, facts and links only, guarded refresh (fixtures and fakes).
       - name: Supreme Court of Canada pipeline
         run: node engine/test-supreme-court-update.cjs
+      # House of Commons Question Period and Members' statements: official Debates XML, speaker matching, metadata and links only, guarded refresh (real XML excerpts with the text removed, fakes).
+      - name: House of Commons Question Period pipeline
+        run: node engine/test-hansard-update.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs

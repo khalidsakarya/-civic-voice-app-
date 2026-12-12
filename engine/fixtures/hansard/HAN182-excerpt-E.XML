@@ -1,0 +1,465 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<Hansard xml:lang="EN" id="13774127">
+  <StartPageNumber>12731</StartPageNumber>
+  <DocumentTitle>
+    <DocumentName>OFFICIAL REPORT (HANSARD)</DocumentName>
+  </DocumentTitle>
+  <ExtractedInformation>
+    <ExtractedItem Name="InstitutionDebate">House of Commons Debates</ExtractedItem>
+    <ExtractedItem Name="Volume">Volume 152</ExtractedItem>
+    <ExtractedItem Name="Number">No. 182</ExtractedItem>
+    <ExtractedItem Name="Session">1st SESSION</ExtractedItem>
+    <ExtractedItem Name="Parliament">45th PARLIAMENT</ExtractedItem>
+    <ExtractedItem Name="Date">Wednesday, December 9, 2026</ExtractedItem>
+    <ExtractedItem Name="SpeakerName">Speaker: The Honourable Francis Scarpaleggia</ExtractedItem>
+    <ExtractedItem Name="Institution">HOUSE OF COMMONS</ExtractedItem>
+    <ExtractedItem Name="Country">CANADA</ExtractedItem>
+    <ExtractedItem Name="TOCNote">(Table of Contents appears at back of this issue.)</ExtractedItem>
+    <ExtractedItem Name="HeaderTitle">COMMONS DEBATES</ExtractedItem>
+    <ExtractedItem Name="HeaderDate">December 9, 2026</ExtractedItem>
+    <ExtractedItem Name="MetaDocumentCategory">DEBATES</ExtractedItem>
+    <ExtractedItem Name="MetaTitle">No. 182</ExtractedItem>
+    <ExtractedItem Name="MetaTitleEn">No. 182</ExtractedItem>
+    <ExtractedItem Name="MetaTitleFr">N<Sup>o</Sup> 182</ExtractedItem>
+    <ExtractedItem Name="MetaVolumeNumber">Volume 152</ExtractedItem>
+    <ExtractedItem Name="MetaNumberNumber">182</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumDay">09</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumMonth">12</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumYear">2026</ExtractedItem>
+    <ExtractedItem Name="MetaCreationTime">2026/12/09 14:00:00</ExtractedItem>
+    <ExtractedItem Name="InstitutionDebateFr">Débats de la Chambre des communes</ExtractedItem>
+    <ExtractedItem Name="InstitutionDebateEn">House of Commons Debates</ExtractedItem>
+    <ExtractedItem Name="MetaInstitution">House Of Commons</ExtractedItem>
+    <ExtractedItem Name="SessionNumber">1</ExtractedItem>
+    <ExtractedItem Name="ParliamentNumber">45</ExtractedItem>
+    <ExtractedItem Name="InCameraNote">
+    </ExtractedItem>
+  </ExtractedInformation>
+  <HansardBody>
+    <OrderOfBusiness id="13774136" Rubric="StatementsByMembers">
+      <OrderOfBusinessTitle>Statements by Members</OrderOfBusinessTitle>
+      <CatchLine>Statements by Members</CatchLine>
+      <SubjectOfBusiness id="13774139">
+        <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+        <SubjectOfBusinessTitle>UFCW Local 232</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Davies (Vancouver Kingsway)" id="13774140">
+            <PersonSpeaking>
+              <Affiliation DbId="318235" Type="2">Don Davies (Vancouver Kingsway, NDP)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634293">[text omitted from the test fixture]</ParaText>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <ParaText id="9634294">[text omitted from the test fixture]</ParaText>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+              <ParaText id="9634295">[text omitted from the test fixture]</ParaText>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <ParaText id="9634296">[text omitted from the test fixture]</ParaText>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+              <ParaText id="9634297">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774143">
+        <SubjectOfBusinessTitle>Holiday Greetings</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Sawatzky" id="13774144">
+            <PersonSpeaking>
+              <Affiliation DbId="318139" Type="2">Jake Sawatzky (New Westminster—Burnaby—Maillardville, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634298">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634299">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634300">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634301">[text omitted from the test fixture]</ParaText>
+              <Timestamp Hr="14" Mn="05">(1405)</Timestamp>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <ParaText id="9634302">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774146">
+        <SubjectOfBusinessTitle>Christmas Gifts</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Gourde" id="13774147">
+            <PersonSpeaking>
+              <Affiliation DbId="318100" Type="2">Jacques Gourde (Lévis—Lotbinière, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634303">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634304">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634305">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774149">
+        <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+        <SubjectOfBusinessTitle>Christmas Greetings</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Khalid" id="13774150">
+            <PersonSpeaking>
+              <Affiliation DbId="318031" Type="2">Iqra Khalid (Mississauga—Erin Mills, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634306">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634307">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634308">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      </OrderOfBusiness>
+    <OrderOfBusiness id="13774309" Rubric="OralQuestionPeriod">
+      <OrderOfBusinessTitle>Oral Questions</OrderOfBusinessTitle>
+      <CatchLine>Oral Questions</CatchLine>
+      <SubjectOfBusiness id="13774256">
+        <Timestamp Hr="14" Mn="25">(1425)</Timestamp>
+        <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+        <SubjectOfBusinessTitle>The Economy</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774255">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634364">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634365">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634366">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774259">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634367">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634368">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774261">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634369">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634370">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634371">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774264">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634372">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634373">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774266">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634374">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634375">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774271">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634376">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634377">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774273">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634378">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634379">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="14" Mn="30">(1430)</Timestamp>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774276">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634380">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634381">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774278">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634382">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634383">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634384">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774281">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634385">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634386">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774739">
+        <SubjectOfBusinessTitle>Justice</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774283">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634387">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634388">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774285">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634389">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774288">
+        <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+        <SubjectOfBusinessTitle>Small Business</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Blanchet" id="13774287">
+            <PersonSpeaking>
+              <Affiliation DbId="317824" Type="2">Yves-François Blanchet (Beloeil—Chambly, BQ)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634390">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634391">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774290">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634392">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Blanchet" id="13774292">
+            <PersonSpeaking>
+              <Affiliation DbId="317824" Type="2">Yves-François Blanchet (Beloeil—Chambly, BQ)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634393">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="14" Mn="35">(1435)</Timestamp>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774295">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634394">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Blanchet" id="13774297">
+            <PersonSpeaking>
+              <Affiliation DbId="317824" Type="2">Yves-François Blanchet (Beloeil—Chambly, BQ)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634395">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634396">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634397">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634398">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774300">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634399">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634400">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634401">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774301">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634402">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774303">
+        <SubjectOfBusinessTitle>Justice</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774302">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634403">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634404">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774305">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634405">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774307">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634406">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634407">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Anandasangaree" id="13774310">
+            <PersonSpeaking>
+              <Affiliation DbId="318630" Type="4">Hon. Gary Anandasangaree (Minister of Public Safety, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634408">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634409">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="14" Mn="40">(1440)</Timestamp>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774314">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634410">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634411">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Housefather" id="13774318">
+            <PersonSpeaking>
+              <Affiliation DbId="332564" Type="18">Anthony Housefather (Parliamentary Secretary to the Minister of Emergency Management and Community Resilience, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634412">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634413">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774319">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634414">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Interjection" ToC="No" id="13774320">
+            <PersonSpeaking>
+              <Affiliation DbId="332564" Type="18">Anthony Housefather</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634415">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634416">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774440">
+        <SubjectOfBusinessTitle>Finance</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Lantsman" id="13774322">
+            <PersonSpeaking>
+              <Affiliation DbId="317856" Type="2">Melissa Lantsman (Thornhill, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634417">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634418">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Long" id="13774324">
+            <PersonSpeaking>
+              <Affiliation DbId="318705" Type="5">Hon. Wayne Long (Secretary of State (Canada Revenue Agency and Financial Institutions), Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634419">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634420">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634421">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634422">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774325">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634423">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634424">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774327">
+        <SubjectOfBusinessTitle>Foreign Affairs</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Duncan" id="13774326">
+            <PersonSpeaking>
+              <Affiliation DbId="317653" Type="2">Eric Duncan (Stormont—Dundas—Glengarry, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634425">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634426">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Oliphant" id="13774329">
+            <PersonSpeaking>
+              <Affiliation DbId="332563" Type="18">Hon. Robert Oliphant (Parliamentary Secretary to the Minister of Foreign Affairs, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634427">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634428">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Mantle" id="13774331">
+            <PersonSpeaking>
+              <Affiliation DbId="317874" Type="2">Jacob Mantle (York—Durham, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634429">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634430">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="14" Mn="45">(1445)</Timestamp>
+          <Intervention Type="Debate" ToC="Yes" ToCText="McGuinty" id="13774333">
+            <PersonSpeaking>
+              <Affiliation DbId="318688" Type="4">Hon. David McGuinty (Minister of National Defence, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634431">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774337">
+        <SubjectOfBusinessTitle>Committees of the House</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Gunn" id="13774336">
+            <PersonSpeaking>
+              <Affiliation DbId="318141" Type="2">Aaron Gunn (North Island—Powell River, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634432">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634433">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Brassard" id="13774340">
+            <PersonSpeaking>
+              <Affiliation DbId="317753" Type="2">John Brassard (Barrie South—Innisfil, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634434">[text omitted from the test fixture]</ParaText>
+              <ParaText id="9634435">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      </OrderOfBusiness>
+    <OrderOfBusiness id="13774527" Rubric="RoutineProceedings">
+      <OrderOfBusinessTitle>Routine Proceedings</OrderOfBusinessTitle>
+      <CatchLine>Routine Proceedings</CatchLine>
+      <SubjectOfBusiness id="13774531">
+        <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+        <SubjectOfBusinessTitle>Government Response to Petitions</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Lamoureux" id="13774530">
+            <PersonSpeaking>
+              <Affiliation DbId="332542" Type="18">Hon. Kevin Lamoureux (Parliamentary Secretary to the Leader of the Government in the House of Commons, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634555">[text omitted from the test fixture]</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      </OrderOfBusiness>
+  </HansardBody>
+</Hansard>
