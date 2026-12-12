@@ -101,6 +101,8 @@ import CaWhereMoneyGoes from './components/CaWhereMoneyGoes';
 import { CA_FUNCTIONS_COLLECTION, CA_FUNCTIONS_DOC_ID, CA_FUNCTIONS_CACHE_KEY, isManagedFunctionsDoc } from './utils/canadianFunctions';
 import CaGovernmentStats from './components/CaGovernmentStats';
 import CaSupremeCourt from './components/CaSupremeCourt';
+import CaQuestionPeriod, { CaMpHouseActivity } from './components/CaQuestionPeriod';
+import { CA_QP_COLLECTION, CA_QP_DOC_ID, CA_QP_CACHE_KEY, CA_QP_CACHE_TTL_MS, isManagedQpDoc, hubCardMeta as caQpHubMeta, qpSearchItems as caQpSearchItems, peekQpDoc } from './utils/canadianQuestionPeriod';
 import { CA_COURT_COLLECTION, CA_COURT_DOC_ID, CA_COURT_CACHE_KEY, CA_COURT_CACHE_TTL_MS, isManagedCourtDoc, hubCardMeta as caCourtHubMeta, courtSearchItems as caCourtSearchItems, peekCourtDoc } from './utils/canadianSupremeCourt';
 import { CA_STATS_COLLECTION, CA_STATS_DOC_ID, CA_STATS_CACHE_KEY, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID, CA_UNEMPLOYMENT_CACHE_KEY, isManagedStatisticsDoc, isManagedUnemploymentDoc, pickUnemploymentFields } from './utils/canadianStatistics';
 import { billRecordedVotes, CA_HOUSE_DIVISIONS_DOC as CA_BILL_HOUSE_DIVISIONS_DOC, CA_SENATE_DIVISIONS_DOC as CA_BILL_SENATE_DIVISIONS_DOC, formatBillDate, formatRetrieved } from './utils/canadianBillDetail';
@@ -2136,6 +2138,9 @@ function App() {
     if (view === 'supreme-court') {
       return { title: 'Supreme Court of Canada | Civic Voice', description: 'Track Supreme Court of Canada cases, justices, and decisions on Civic Voice.' };
     }
+    if (view === 'question-period') {
+      return { title: 'Question Period — House of Commons of Canada | Civic Voice', description: "Who asked and answered in Question Period and Members' statements, with links to the official House of Commons Debates." };
+    }
     if (view === 'us-supreme-court') {
       return { title: 'US Supreme Court | Civic Voice', description: 'Track US Supreme Court cases, justices, and decisions on Civic Voice.' };
     }
@@ -2188,6 +2193,10 @@ function App() {
   const [caStats, setCaStats] = useState({ status: 'idle', doc: null }); // Government Statistics: Statistics Canada indicators
   const [caUnemployment, setCaUnemployment] = useState({ status: 'idle', doc: null }); // Government Statistics: unemployment record
   const [caCourt, setCaCourt] = useState({ status: 'idle', doc: null }); // Supreme Court of Canada: supreme_court_cases/ca-scc-overview
+  const [caQp, setCaQp] = useState({ status: 'idle', doc: null }); // House of Commons Question Period: member_recent_activity/ca-hoc-question-period
+  const [caQpFilters, setCaQpFilters] = useState({}); // Question Period filters kept while visiting an MP profile from the page
+  const [caQpNav, setCaQpNav] = useState(0); // bumped when search, the hub or an MP profile opens the page with new filters
+  const openCaQuestionPeriod = (filters = {}) => { setCaQpFilters(filters); setCaQpNav(n => n + 1); setView('question-period'); };
   const [caContractsFy, setCaContractsFy] = useState(null);
   const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
   const [caContractsOrg, setCaContractsOrg] = useState('all');
@@ -6389,6 +6398,22 @@ function App() {
     })();
   }, [view, caCourt.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // House of Commons Question Period: one managed document (member_recent_activity/ca-hoc-question-period), one read cached
+  // 24 h, shared by the Question Period page and the "In the House" panel of official MP profiles.
+  useEffect(() => {
+    const wanted = view === 'question-period' || (view === 'member-detail' && isCaOfficialMp(selectedMember));
+    if (!wanted || caQp.status !== 'idle') return;
+    setCaQp({ status: 'loading', doc: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(), key: CA_QP_CACHE_KEY, ttlMs: CA_QP_CACHE_TTL_MS,
+        fetcher: async () => { const snap = await getDoc(doc(db, CA_QP_COLLECTION, CA_QP_DOC_ID)); return snap.exists() ? { id: snap.id, ...snap.data() } : null; },
+        validate: (d) => isManagedQpDoc(d),
+      });
+      setCaQp({ status: isManagedQpDoc(value) ? 'ready' : 'unavailable', doc: isManagedQpDoc(value) ? value : null });
+    })();
+  }, [view, selectedMember, caQp.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Government Contracts: one read of the managed summary (government_contracts/ca-fed-contracts-summary) through a 24 h
   // browser cache; a stale copy is used if Firestore is unreadable.
   useEffect(() => {
@@ -8069,6 +8094,27 @@ function App() {
   const renderCanadaSupremeCourt = () => (CA_QUARANTINE.supremeCourtLegacy
     ? <CaSupremeCourt doc={caCourt.doc} status={caCourt.status} onBack={() => setView('categories')} />
     : renderCourtPage({ jur: 'CA', title: 'Supreme Court of Canada', accent: '#C41230', backView: 'categories' }));
+
+  // Canadian House of Commons: Question Period and Members' statements (metadata and official Hansard links only).
+  const openCaMpFromQp = (pid) => {
+    const mp = mps.find(m => m.id === `ca-mp-${pid}`);
+    if (!mp) return;
+    setSelectedMember(mp);
+    setMemberReturnView('question-period');
+    setView('member-detail');
+  };
+  const renderCanadaQuestionPeriod = () => (
+    <CaQuestionPeriod
+      key={caQpNav}
+      doc={caQp.doc}
+      status={caQp.status}
+      onBack={() => setView('categories')}
+      initialFilters={caQpFilters}
+      onFiltersChange={setCaQpFilters}
+      onOpenMember={openCaMpFromQp}
+      canOpenMember={(pid) => mps.some(m => m.id === `ca-mp-${pid}`)}
+    />
+  );
 
 
   const renderUSSupremeCourt    = () => renderCourtPage({ jur: 'US', title: 'US Supreme Court',          accent: '#B22234', backView: 'categories' });
@@ -28515,6 +28561,10 @@ function App() {
         allItems.push({ id: `case-ca-${c.id}`, category: 'Court Cases', flag: '🇨🇦', name: c.name, type: 'Supreme Court of Canada', desc: c.desc, nav: () => setView('supreme-court') });
       });
     }
+    // Canada: Question Period topic headings (the managed document, from state or this browser's cache; no extra read).
+    caQpSearchItems(caQp.doc || peekQpDoc(browserStorage())).forEach(t => {
+      allItems.push({ id: `qp-ca-${t.id}`, category: 'Question Period', flag: '🇨🇦', name: t.name, type: 'House of Commons', desc: t.desc, nav: () => openCaQuestionPeriod({ topic: t.name, section: t.section }) });
+    });
     const usCases = courtCases['US'] || [];
     const ukCases = courtCases['UK'] || [];
 
@@ -28552,7 +28602,7 @@ function App() {
     });
 
     // Group by category
-    const CATEGORIES = ['Politicians', 'Bills', 'Departments', 'Court Cases', 'Audit Findings'];
+    const CATEGORIES = ['Politicians', 'Bills', 'Question Period', 'Departments', 'Court Cases', 'Audit Findings'];
     const grouped = {};
     CATEGORIES.forEach(cat => { grouped[cat] = deduped.filter(i => i.category === cat); });
 
@@ -28572,7 +28622,7 @@ function App() {
       'UK MP': '#E4003B', 'Canadian Bill': '#059669', 'US Bill': '#1d4ed8',
       'AU Bill': '#d97706', 'Canadian Ministry': '#dc2626', 'UK Department': '#E4003B',
       'AU Department': '#d97706', 'CA Supreme Court': '#7c3aed', 'US Supreme Court': '#1d4ed8',
-      'UK Supreme Court': '#7c3aed', 'Court Case': '#7c3aed', 'Audit Finding': '#ef4444',
+      'UK Supreme Court': '#7c3aed', 'Court Case': '#7c3aed', 'Audit Finding': '#ef4444', 'House of Commons': '#be123c',
     };
 
     let flatIdx = 0;
@@ -28838,6 +28888,18 @@ function App() {
                 meta={bills.length > 0 ? `${bills.length} bills (45th Parliament) · ${laws.length} key federal Acts` : `${laws.length} key federal Acts · Bills being re-verified`}
                 accent="#16a34a"
                 onClick={() => { clearCaFollowNotif('legislative-hub'); setView('legislative-hub'); }}
+              />
+
+              {/* Question Period — House of Commons Debates (metadata and official links only); no follow */}
+              <CaCard
+                id="question-period"
+                icon={<MessageSquare className="w-6 h-6" />}
+                title="Question Period"
+                subtitle="Oral Questions & Members' statements"
+                meta={caQpHubMeta(caQp.doc || peekQpDoc(browserStorage()))}
+                accent="#be123c"
+                noFollow
+                onClick={() => openCaQuestionPeriod({})}
               />
 
               {/* Government Ministries */}
@@ -32741,7 +32803,7 @@ function App() {
             }}
             className="text-blue-600 hover:text-blue-800 flex items-center gap-2"
           >
-            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">{memberReturnView === 'canada-pm-detail' ? '← Back to Prime Minister' : '← Back to MPs'}</span>
+            <span className="sm:hidden">← Back</span><span className="hidden sm:inline">{memberReturnView === 'canada-pm-detail' ? '← Back to Prime Minister' : memberReturnView === 'question-period' ? '← Back to Question Period' : '← Back to MPs'}</span>
           </button>
           <button
             onClick={(e) => handleShare(e, { id: selectedMember.name, title: `${selectedMember.name} — MP, ${selectedMember.riding}`, text: `${selectedMember.party} MP for ${selectedMember.riding}, ${selectedMember.province}. View on Civic Voice.`, url: window.location.href })}
@@ -32942,6 +33004,16 @@ function App() {
         {/* Official Canadian MP: committees and roles, voting record, expenditures, parliamentary work, ethics registry */}
         {isCaOfficialMp(selectedMember) && (
           <CaMpRecords member={selectedMember} records={{ ...(caMpRecords[selectedMember.personId] || { loading: true }), divisions: caHouseDivisions }} />
+        )}
+
+        {/* Official Canadian MP: Question Period and Members' statements in the most recent sittings (official Hansard links) */}
+        {isCaOfficialMp(selectedMember) && (
+          <CaMpHouseActivity
+            personId={String(selectedMember.personId)}
+            doc={caQp.doc}
+            status={caQp.status}
+            onOpenAll={(pid) => { setSelectedMember(null); openCaQuestionPeriod({ personId: String(pid) }); }}
+          />
         )}
 
         {/* MP COMMITTEES */}
@@ -37060,6 +37132,7 @@ function App() {
       {view === 'ministries' && renderMinistries()}
       {view === 'ministry-detail' && selectedMinistry && renderMinistryDetail()}
       {view === 'supreme-court' && renderCanadaSupremeCourt()}
+      {view === 'question-period' && renderCanadaQuestionPeriod()}
       {view === 'case-detail' && selectedCase && renderCaseDetail()}
       {view === 'senate' && renderSenate()}
       {view === 'canada-pm-detail' && renderCarneyDetail()}
