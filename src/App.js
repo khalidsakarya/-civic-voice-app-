@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import app, { db } from './firebase';
 import { runLocationFcmFlow, runNewsNotifFlow } from './fcmFlows';
+import { billStageEvents, latestRetrieval, readWhatsNewState, writeWhatsNewState, baselineState, markEventRead, whatsNewFeed, CA_PUSH_PROMPTS_ENABLED } from './utils/caWhatsNew';
 import { EXECUTIVE_ACTIONS_COLLECTION } from './constants/firestoreCollections';
 import { fetchSubnationalJurisdictions } from './firestore/fetchSubnationalJurisdictions';
 import { fetchSubnationalTransparencyForExplorerItem } from './firestore/fetchSubnationalTransparencyModalDocs';
@@ -1520,7 +1521,8 @@ const AU_REPS_DATA = [
 ];
 
 const NOTIFICATIONS_DATA = [
-  // Canada items are loaded live from Firestore (news_alerts collection, country == 'CA')
+  // United States items only (shown to visitors whose home region is in the US). Canada uses the What's new feed of
+  // official LEGISinfo bill stages (src/utils/caWhatsNew.js).
   // USA
   { id: 'us-1', country: 'usa', type: 'bill-introduced', title: 'Fiscal Responsibility Enhancement Act Introduced', description: 'Legislation proposes $1.2T in federal spending cuts over the next 10 years.', timestamp: '2026-03-04T15:00:00Z' },
   { id: 'us-2', country: 'usa', type: 'bill-passed', title: 'Border Security and Immigration Reform Act Passes Senate', description: 'Bill allocates $14B for southern border enforcement and processing centers.', timestamp: '2026-03-03T10:30:00Z' },
@@ -2186,7 +2188,17 @@ function App() {
   // Official Senate roster (staged activation): 'pending' until CA_SENATE_ACTIVATION is 'official'.
   const [senators, setSenators] = useState([]);
   const [senatorsStatus, setSenatorsStatus] = useState(CA_SENATE_ACTIVATION === 'official' ? 'idle' : 'pending'); // pending | idle | loading | ready | empty | error
-  const [liveCANotifs, setLiveCANotifs] = useState([]);
+  // What's new (Canada): latest official bill stages from the LEGISinfo records already loaded (no extra read, no write).
+  // Unread state is kept in this browser only; the first visit sets a baseline so nothing is shown as new.
+  const caWhatsNewEvents = useMemo(() => billStageEvents(bills), [bills]);
+  const [caWhatsNewState, setCaWhatsNewState] = useState(() => readWhatsNewState(browserStorage()));
+  useEffect(() => {
+    if (caWhatsNewState || !caWhatsNewEvents.length) return;
+    const base = baselineState(caWhatsNewEvents);
+    writeWhatsNewState(browserStorage(), base);
+    setCaWhatsNewState(base);
+  }, [caWhatsNewEvents, caWhatsNewState]);
+  const saveCaWhatsNew = (next) => { if (!next) return; writeWhatsNewState(browserStorage(), next); setCaWhatsNewState(next); };
   
   // US data
   const [congressMembers, setCongressMembers] = useState([]);
@@ -3270,26 +3282,7 @@ function App() {
     initializeUSLaws();
     initializeAuBills();
     initializeCanadaLaws();
-    // Load live CA notifications from Firestore (reused for 15 min; stale copy if Firestore is unreadable)
-    cachedFetch({
-      storage: browserStorage(),
-      key: 'news_alerts:CA',
-      ttlMs: 15 * 60 * 1000,
-      validate: Array.isArray,
-      fetcher: () => getDocs(query(collection(db, 'news_alerts'), where('country', '==', 'CA'), orderBy('timestamp', 'desc'), limit(20))).then(snap => {
-        return snap.docs.map(d => {
-          const data = d.data();
-          return {
-            id: d.id,
-            country: 'canada',
-            type: data.type || 'update',
-            title: data.title || data.headline || '',
-            description: data.summary || data.description || '',
-            timestamp: data.timestamp?.toDate?.()?.toISOString?.() || data.timestamp || new Date().toISOString(),
-          };
-        });
-      }).catch((e) => { console.warn('[CA:notifs] Firestore load failed:', e.message); throw e; }),
-    }).then(({ value }) => { if (Array.isArray(value)) setLiveCANotifs(value); });
+    // No start-up read of news_alerts: those records are not verified, so the bell uses What's new (LEGISinfo) instead.
   }, []);
 
   // The official MP roster is read when the Canadian section is entered (24 h browser cache), not at start-up.
@@ -6053,7 +6046,8 @@ function App() {
         const region = coordsToRegion(pos.coords.latitude, pos.coords.longitude);
         if (region) {
           storeHomeRegion(region);
-          requestFcmToken();
+          // Canada: no notification prompt bundled with choosing a region (push is not delivered yet).
+          if (CA_PUSH_PROMPTS_ENABLED || getRegionCountry(region) !== 'canada') requestFcmToken();
           setShowLocationGate(false);
           setRegionManualMode(false);
           const fn = pendingVoteRef.current;
@@ -6070,7 +6064,7 @@ function App() {
   const handleRegionManualConfirm = () => {
     if (!manualRegionValue) return;
     storeHomeRegion(manualRegionValue);
-    requestFcmToken();
+    if (CA_PUSH_PROMPTS_ENABLED || getRegionCountry(manualRegionValue) !== 'canada') requestFcmToken();
     setShowLocationGate(false);
     setRegionManualMode(false);
     const fn = pendingVoteRef.current;
@@ -6097,18 +6091,18 @@ function App() {
     return `${days}d ago`;
   };
 
-  const visibleNotifs = (() => {
-    const country = getRegionCountry(homeRegion);
-    if (country === 'canada') return liveCANotifs;
-    return country ? NOTIFICATIONS_DATA.filter(n => n.country === country) : NOTIFICATIONS_DATA;
-  })();
+  // Canada (home region in Canada, or not chosen yet): the What's new feed. A US home region keeps the existing US list.
+  const showCaWhatsNew = getRegionCountry(homeRegion) !== 'usa';
+  const caWhatsNew = whatsNewFeed(caWhatsNewEvents, caWhatsNewState, { followedMps: caMpFollows });
+  const visibleNotifs = showCaWhatsNew ? [] : NOTIFICATIONS_DATA.filter(n => n.country === 'usa');
 
-  const unreadCount = visibleNotifs.filter(n => !readNotifIds.includes(n.id)).length;
+  const unreadCount = showCaWhatsNew ? caWhatsNew.unreadCount : visibleNotifs.filter(n => !readNotifIds.includes(n.id)).length;
 
   const openNotifications = () => {
     logEvent('notification_opened');
     setShowNotifications(true);
-    if (unreadCount > 0) {
+    // What's new items stay unread until opened or "Mark all as read".
+    if (!showCaWhatsNew && unreadCount > 0) {
       const allReadIds = [...new Set([...readNotifIds, ...visibleNotifs.map(n => n.id)])];
       setReadNotifIds(allReadIds);
       localStorage.setItem('cvNotifRead', JSON.stringify(allReadIds));
@@ -10606,6 +10600,8 @@ function App() {
     const items    = newsItems[cc] || [];
     const loading  = newsLoading[cc] || false;
     const notifGranted = (newsNotifStatus[cc] || null) === 'granted';
+    // Canada: no notification prompts until push is actually delivered.
+    const pushPromptsAllowed = cc !== 'CA' || CA_PUSH_PROMPTS_ENABLED;
     const bannerDismissed = newsNotifBannerDismissed[cc] || false;
 
     const categoryStyle = (cat = '') => {
@@ -10682,6 +10678,7 @@ function App() {
                 <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
               )}
               {/* Notification bell */}
+              {pushPromptsAllowed && (
               <button
                 onClick={notifGranted ? undefined : () => requestNewsNotif(cc)}
                 title={notifGranted ? `Notifications enabled for ${cfg.name} News` : `Enable notifications for ${cfg.name} News`}
@@ -10689,11 +10686,12 @@ function App() {
               >
                 <Bell className={`w-5 h-5 ${notifGranted ? 'text-green-600' : 'text-gray-400'}`} />
               </button>
+              )}
             </div>
           </div>
 
           {/* Notification permission banner */}
-          {!bannerDismissed && !notifGranted && (typeof Notification === 'undefined' || Notification.permission !== 'granted') && (
+          {pushPromptsAllowed && !bannerDismissed && !notifGranted && (typeof Notification === 'undefined' || Notification.permission !== 'granted') && (
             <div className="mb-6 rounded-2xl border-2 border-blue-200 bg-blue-50 p-4 flex items-start gap-3">
               <Bell className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
@@ -28383,38 +28381,26 @@ function App() {
           </div>
           <h2 className="text-3xl font-black text-white mb-3">Stay Informed</h2>
           <p className="text-white/75 text-base leading-relaxed max-w-xs mb-8">
-            Get notified when new laws pass in your area, when politicians break promises, or when major spending decisions are made.
+            The bell shows what's new in Parliament: the latest official stages of federal bills, from LEGISinfo.
           </p>
           <div className="flex flex-col gap-3 w-full max-w-xs mb-8">
             {[
-              { icon: '📋', text: 'New bills affecting you' },
-              { icon: '🗳️', text: 'Election dates &amp; polling updates' },
-              { icon: '💸', text: 'Government spending alerts' },
+              { icon: '📋', text: 'Latest bill stages, with their official dates' },
+              { icon: '🔗', text: 'A link to each bill and its LEGISinfo record' },
+              { icon: '🔕', text: 'Shown in the app only: no push notifications' },
             ].map(({ icon, text }) => (
               <div key={text} className="flex items-center gap-3 bg-white/10 rounded-xl px-4 py-3 text-left">
                 <span className="text-xl">{icon}</span>
-                <span className="text-white/90 text-sm" dangerouslySetInnerHTML={{ __html: text }} />
+                <span className="text-white/90 text-sm">{text}</span>
               </div>
             ))}
           </div>
           <button
-            onClick={() => {
-              if ('Notification' in window) {
-                Notification.requestPermission().finally(completeOnboarding);
-              } else {
-                completeOnboarding();
-              }
-            }}
+            onClick={completeOnboarding}
             className="w-full max-w-xs py-4 rounded-2xl font-bold text-lg text-white mb-3 active:scale-95 transition-all"
             style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', boxShadow: '0 8px 24px rgba(245,158,11,0.4)' }}
           >
-            Allow Notifications
-          </button>
-          <button
-            onClick={completeOnboarding}
-            className="text-white/50 text-sm py-2 hover:text-white/80 transition-colors"
-          >
-            Skip for now
+            Get started
           </button>
         </div>
       ),
@@ -29550,7 +29536,7 @@ function App() {
                     Following {mpFollowCount} MP{mpFollowCount !== 1 ? 's' : ''}
                     {mpNotifCount > 0 && <span className="ml-2 bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">{mpNotifCount} new update{mpNotifCount !== 1 ? 's' : ''}</span>}
                   </p>
-                  <p className="text-xs text-red-500 truncate">🔔 New badge appears on followed MP cards when live data refreshes</p>
+                  <p className="text-xs text-red-500 truncate">🔔 Recent bills sponsored by MPs you follow are listed first in What's new</p>
                 </div>
               </div>
             );
@@ -35865,7 +35851,85 @@ function App() {
     );
   };
 
+  // What's new (Canada): official LEGISinfo bill stages, each linked to the bill page and its LEGISinfo record.
+  const renderCaWhatsNewPanel = () => {
+    const { items, unreadCount: unread } = caWhatsNew;
+    const retrieved = latestRetrieval(caWhatsNewEvents);
+    const fmtDay = (d) => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+    const markRead = (it) => { if (it.unread) saveCaWhatsNew(markEventRead(caWhatsNewState, it.id, caWhatsNewEvents)); };
+    const openBill = (it) => {
+      markRead(it);
+      setShowNotifications(false);
+      setSelectedCountry({ id: 1, name: 'Canada', flag: '🇨🇦', members: canadaMembersHub, type: 'canada' });
+      setSelectedBill(mapFirestoreBillToCA(it.bill));
+      setView('bill-detail');
+    };
+    return (
+      <>
+        <div className="fixed inset-0 z-[54] bg-black bg-opacity-20" onClick={() => setShowNotifications(false)} />
+        <div role="dialog" aria-label="What's new" data-testid="ca-whats-new" className="fixed top-14 right-4 left-4 md:left-auto md:w-96 z-[55] bg-white rounded-2xl shadow-2xl border border-gray-100 notif-panel-enter overflow-hidden flex flex-col" style={{ maxHeight: '80vh' }}>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 flex-shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="w-4 h-4 text-gray-600" />
+              <h2 className="font-bold text-gray-800 text-sm">What's new</h2>
+              {unread > 0 && <span className="text-xs text-blue-600 font-semibold">{unread} new</span>}
+            </div>
+            <div className="flex items-center gap-1">
+              {unread > 0 && (
+                <button type="button" onClick={() => saveCaWhatsNew(baselineState(caWhatsNewEvents))}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-800 px-2 py-1 rounded-lg hover:bg-blue-50">Mark all as read</button>
+              )}
+              <button onClick={() => setShowNotifications(false)} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close notifications">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <p className="px-4 py-2 text-xs text-gray-500 border-b border-gray-100 bg-gray-50 flex-shrink-0">Latest stages of federal bills in Parliament, from LEGISinfo.</p>
+          <div className="overflow-y-auto flex-1">
+            {items.length === 0 ? (
+              <div className="px-4 py-8 text-center">
+                <Bell className="w-10 h-10 text-gray-200 mb-3 mx-auto" />
+                <p className="text-sm font-semibold text-gray-500">No bill updates to show right now</p>
+                <p className="text-xs text-gray-400 mt-1">Bill stages appear here once the official LEGISinfo records have loaded.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-gray-50">
+                {items.map((it) => (
+                  <li key={it.id} data-testid="ca-whats-new-item" className={`px-4 py-3 flex gap-3 items-start ${it.unread ? 'bg-blue-50' : 'bg-white'}`}>
+                    <div className="mt-0.5 w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-blue-100">
+                      <FileText className="w-4 h-4 flex-shrink-0 text-blue-500" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-xs leading-snug ${it.unread ? 'font-semibold text-gray-900' : 'font-medium text-gray-700'}`}>
+                        {it.unread && <span className="inline-block w-2 h-2 rounded-full bg-blue-600 mr-1.5 align-middle" aria-hidden="true" />}
+                        {it.unread && <span className="sr-only">New: </span>}
+                        {it.billNumber}{it.title ? ` · ${it.title}` : ''}
+                      </p>
+                      <p className="text-xs text-gray-600 mt-0.5 leading-snug">{it.stage}{it.chamber ? ` (${it.chamber})` : ''} · {fmtDay(it.date)}</p>
+                      {it.status && it.status !== it.stage && <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">Status: {it.status}</p>}
+                      {it.followed && <p className="text-[11px] text-red-600 mt-0.5">Sponsored by {it.sponsor}, an MP you follow</p>}
+                      <div className="flex items-center gap-3 mt-1.5">
+                        <button type="button" onClick={() => openBill(it)} className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 hover:underline">Open bill →</button>
+                        {it.sourceUrl && (
+                          <a href={it.sourceUrl} target="_blank" rel="noopener noreferrer" onClick={() => markRead(it)} className="text-[11px] text-gray-500 hover:text-gray-700 hover:underline">LEGISinfo ↗</a>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <p className="px-4 py-2 text-[11px] text-gray-400 border-t border-gray-100 flex-shrink-0">
+            Official stage dates from LEGISinfo (Parliament of Canada){retrieved ? `; records retrieved ${fmtDay(retrieved)}` : ''}. Shown in the app only: Civic Voice does not send push notifications.
+          </p>
+        </div>
+      </>
+    );
+  };
+
   const renderNotificationsPanel = () => {
+    if (showCaWhatsNew) return renderCaWhatsNewPanel();
     const CANADA = { id: 1, name: 'Canada', flag: '🇨🇦', members: canadaMembersHub, type: 'canada' };
     const USA    = { id: 2, name: 'United States', flag: '🇺🇸', members: usMembersHub, type: 'usa' };
 
