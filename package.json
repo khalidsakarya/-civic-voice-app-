@@ -37,6 +37,7 @@
     "test:rules:ministers": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-ministers.cjs\"",
     "test:rules:voting": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-voting.cjs\"",
     "test:rules:reactions": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-news-reactions.cjs\"",
+    "test:reactions:retention": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-ca-news-reactions-retention.cjs\"",
     "test:rules:community": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-community.cjs\"",
     "test:community:unit": "node --test server/community/__tests__/unit.test.cjs",
     "test:community:api": "firebase emulators:exec --config server/community/__tests__/firebase.json --only firestore,auth --project demo-civic-community \"node --test --test-concurrency=1 server/community/__tests__/api.test.cjs\""

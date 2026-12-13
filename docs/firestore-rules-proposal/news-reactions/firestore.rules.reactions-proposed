@@ -219,12 +219,16 @@ service cloud.firestore {
     // A counter changes only in the same atomic write as the caller's own ballot, and by exactly the step that ballot
     // change implies (+1 cast, -1/+1 switch, -1 retract). Ballots are readable by their owner only and never listable.
     // Nothing can be deleted except the caller's own ballot (a retraction, with its -1).
+    // Only Firebase ANONYMOUS identities may react: a Community (Google / email-link) account can never be linked to a
+    // reaction. Retention: the Admin SDK closes an item (sets closed_at) and then deletes its ballots; a closed item's
+    // totals can no longer be changed by any client (see docs/ca-news-reactions.md).
     match /ca_news_reactions/{itemId} {
       function validItem() {
         return itemId.matches('(canada_ca|pmo|canada_gazette)-[0-9a-f]{16}');
       }
       function signedIn() {
-        return request.auth != null && request.auth.uid is string;
+        return request.auth != null && request.auth.uid is string
+          && request.auth.token.firebase.sign_in_provider == 'anonymous';
       }
       function ballotPath() {
         return /databases/$(database)/documents/ca_news_reactions/$(itemId)/ballots/$(request.auth.uid);
@@ -248,6 +252,7 @@ service cloud.firestore {
 
       allow get, list: if true;
       allow create, update: if signedIn() && validItem()
+        && (resource == null || !('closed_at' in resource.data))
         && request.resource.data.keys().hasOnly(['like', 'concerned', 'dislike', 'updated'])
         && request.resource.data.keys().hasAll(['like', 'concerned', 'dislike', 'updated'])
         && request.resource.data.updated == request.time

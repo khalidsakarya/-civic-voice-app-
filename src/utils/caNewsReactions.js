@@ -31,6 +31,14 @@ export const MINE_KEY = 'cv_ca_news_reactions_v1';
 export const IN_LIMIT = 30; // Firestore 'in' query limit
 
 /**
+ * PROPOSED retention (pending owner / legal approval; mirrored by engine/ca-news-reactions-retention.cjs and
+ * CV-POL-001 §12). An item is closed at the monthly clean-up after it leaves the news page or reaches closeAfterDays
+ * from publication, whichever is first: its totals are frozen and its ballots deleted. Anonymous reaction accounts with
+ * no activity for accountInactiveDays are deleted (by then every ballot they made has been deleted).
+ */
+export const REACTIONS_RETENTION = Object.freeze({ closeAfterDays: 180, accountInactiveDays: 270 });
+
+/**
  * Reactions appear only when REACT_APP_CA_NEWS_REACTIONS is exactly 'true' at build time: set it only after Anonymous
  * sign-in is enabled and the rules are deployed (both approval-gated). Off, nothing is read, written or signed in.
  */
@@ -59,10 +67,14 @@ export function applySteps(counts, steps) {
   return c;
 }
 
-/** Plain counts from a stored counter document (missing or invalid fields read as 0). */
+/**
+ * Plain counts from a stored counter document (missing or invalid fields read as 0), plus `closed: true` when the
+ * retention clean-up has closed the item (`closed_at`): its totals are final and it takes no more reactions.
+ */
 export function countsFromDoc(data) {
   const c = zero();
   REACTION_KINDS.forEach((k) => { if (data && Number.isInteger(data[k]) && data[k] > 0) c[k] = data[k]; });
+  if (data && (data.closed_at != null || data.closed === true)) c.closed = true;
   return c;
 }
 
@@ -158,7 +170,13 @@ export function reactionAriaLabel(kind, count, mine) {
 export const REACTION_ERROR = 'Your reaction could not be saved. Please try again later.';
 
 export const REACTIONS_NOTE = 'Visitor reactions are not a poll and do not represent Canadians: anyone can react, and a new browser or private window counts as a new visitor.';
-export const REACTIONS_PRIVACY = 'When you react, Firebase Authentication (Google) creates a random anonymous identifier for this browser. It is pseudonymous: it does not tell us who you are and is not proof of a unique person. Civic Voice stores your reaction with that identifier and the time; not your name, email, location or demographics. Select the same button again to remove your reaction; if this browser\'s identifier is lost (for example after clearing site data), earlier reactions stay in the totals and can no longer be changed. Reactions are shown as totals and may later contribute to aggregate statistical analysis, subject to applicable privacy review and consent.';
+export const REACTIONS_PRIVACY = `When you react, Firebase Authentication (Google) creates a random anonymous identifier for this browser. It is pseudonymous: it does not tell us who you are and is not proof of a unique person. Civic Voice stores your reaction with that identifier, the item and the server time; not your name, email, location or demographics. Google, as our service provider, processes technical data such as your IP address to provide sign-in and the database; we do not store it with your reaction. Select the same button again to remove your reaction. Individual reactions are deleted when the item leaves this page, and no later than about ${REACTIONS_RETENTION.closeAfterDays} days after it was published; the item's totals are kept. If this browser's identifier is lost (for example after clearing site data), its reactions stay in the totals and can no longer be changed from the app. Reactions are shown as totals and may later contribute to aggregate statistical analysis, subject to applicable privacy review and consent.`;
 
-/** In-app Privacy Policy section (src/components/LegalPages.jsx), shown only when reactions are switched on. Mirrors CV-POL-001 §4.7. */
-export const REACTIONS_PRIVACY_POLICY = 'If you choose to react to an official news item (Like, Concerned or Dislike), Firebase Authentication (Google) creates a random anonymous identifier for this browser, and we store your reaction with that identifier, the item and the time. The identifier is pseudonymous: it does not tell us who you are and it is not proof of a unique person. Anyone can react and one person can have several identifiers (a private window, another browser or cleared site data), so totals are not one per person and are not a poll. We do not store your name, email, location, demographics or IP address with a reaction, and we do not combine reactions with other information about you. We use reactions only to show totals and to keep one reaction per identifier per item. Totals may later contribute to aggregate statistical analysis, subject to applicable privacy review and consent; profiling individuals, inferring sensitive interests or training AI models on reactions would require a separate privacy review and any necessary consent first. Select the same button again to remove your reaction. If this browser\'s identifier is lost, earlier reactions stay in the totals and can no longer be changed or removed, because we cannot link them to you.';
+export const REACTIONS_CLOSED = 'Reactions closed';
+
+/** Shown with this browser's identifier (ReactionsNotice). */
+export const REACTIONS_IDENTIFIER_HELP = 'To ask for a copy of, or the deletion of, the reactions made from this browser, send this identifier to Civic Voice using the privacy contact in the Privacy Policy. Anyone who has the identifier can make that request, so share it only with Civic Voice.';
+export const REACTIONS_NO_IDENTIFIER = 'This browser has no reaction identifier: it has not reacted here, or its site data was cleared. Reactions made under an earlier identifier cannot be found from this browser.';
+
+/** In-app Privacy Policy section (src/components/LegalPages.jsx), shown only when reactions are switched on. Mirrors CV-POL-001 §4.7, §12 and §14. */
+export const REACTIONS_PRIVACY_POLICY = `If you choose to react to an official news item (Like, Concerned or Dislike), Firebase Authentication (Google) creates a random anonymous identifier for this browser. What Civic Voice stores: your reaction, the item, the server times it was made and last changed, and that identifier; and, for each item, totals that hold no identifier. What Google processes as our service provider: technical data such as your IP address and browser details, to provide sign-in and the database and to prevent abuse, under its own retention; Firebase keeps the anonymous account's creation and last-activity times. We do not store your name, email, location, demographics or IP address with a reaction, and we do not combine reactions with other information about you. The identifier is pseudonymous: it does not tell us who you are and it is not proof of a unique person. One person can have several identifiers (a private window, another browser or cleared site data), so totals are not one per person and are not a poll. We use reactions only to show totals, to keep one reaction per identifier per item, and to protect the feature from misuse. Retention: individual reactions are deleted when the item leaves the news page and no later than about ${REACTIONS_RETENTION.closeAfterDays} days after it was published; totals, and daily totals without identifiers, are kept. Anonymous accounts unused for about ${Math.round(REACTIONS_RETENTION.accountInactiveDays / 30)} months are deleted. You can remove a reaction by selecting the same button again, from the same browser. Under "How reactions are recorded" on the news page you can view this browser's identifier; send it to our privacy contact to ask for a copy or deletion of its reactions. If the identifier is lost, earlier reactions stay in the totals and can no longer be changed or removed, because we cannot link them to you. Totals may later contribute to aggregate statistical analysis, subject to applicable privacy review and consent; profiling individuals, inferring political or other sensitive interests, personalised predictions or training AI models on reactions would require a separate privacy review and any necessary consent first.`;

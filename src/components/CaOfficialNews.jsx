@@ -170,7 +170,7 @@ export default function CaOfficialNews({ status = 'idle', doc = null, bills = []
           </p>
         )}
 
-        {reactions && hasDoc && <ReactionsNotice />}
+        {reactions && hasDoc && <ReactionsNotice identifier={reactions.identifier ? () => reactions.identifier() : null} />}
 
         {filter === 'gazette' && hasDoc && (
           <p className="text-xs text-gray-600" data-testid="ca-news-gazette-note">Each entry is a Gazette issue as announced in the official feed (an extra edition can hold a single regulation). Part I publishes notices and proposed regulations; Part II publishes official regulations. Only the issues published on gazette.gc.ca are official.</p>

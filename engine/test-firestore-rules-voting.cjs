@@ -47,9 +47,11 @@ function staticChecks() {
     if (head(CURRENT, start) !== head(PROPOSED, startNew)) throw new Error('text before the voting section differs');
     if (tail(CURRENT) !== tail(PROPOSED)) throw new Error('text after the voting section differs');
   });
-  check('firestore.rules itself is still the deployed 1.2 (the proposal is not promoted)', () => {
-    const live = norm(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8'));
-    if (crypto.createHash('sha256').update(live).digest('hex') !== BASELINE_SHA256) throw new Error('firestore.rules changed');
+  check('firestore.rules is the deployed 1.2 plus only the news-reactions block (1.2.1); the voting 1.3 proposal is not promoted', () => {
+    const repo = norm(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8'))
+      .replace(/ {4}\/\/ ── CANADIAN NEWS REACTIONS[\s\S]*?(?= {4}\/\/ Anonymous usage analytics)/, '')
+      .replace(/\/\/ Version: .*\n/, '');
+    if (repo !== CURRENT.replace(/\/\/ Version: .*\n/, '')) throw new Error('firestore.rules differs from 1.2 outside the news-reactions block');
   });
 }
 
