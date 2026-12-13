@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import CaPetitions from './CaPetitions';
 
+// The sign-in panel is tested in CommunityAccount.test.js; here the client is a stub so no Firebase code runs.
+jest.mock('../auth/communityAuthClient', () => ({
+  createCommunityAuthClient: () => ({ onUserChanged: async (cb) => { cb(null); return () => {}; }, claims: async () => ({}), isSignInLink: async () => false }),
+}));
+
 const openCommunity = () => {
   render(<CaPetitions status="error" communityEnabled />);
   fireEvent.click(screen.getByTestId('ca-pet-tab-community'));
@@ -96,4 +101,16 @@ test('create a petition: addressee and requested action are required and shown i
   expect(screen.getByTestId('ca-com-submit')).toBeDisabled();
   fireEvent.click(screen.getByTestId('ca-com-discard'));
   expect(screen.queryByTestId('ca-com-preview')).toBeNull();
+});
+
+test('the sign-in panel appears only when community sign-in is enabled', async () => {
+  const { unmount } = render(<CaPetitions status="error" communityEnabled />);
+  fireEvent.click(screen.getByTestId('ca-pet-tab-community'));
+  expect(screen.queryByTestId('ca-com-account')).toBeNull();
+  expect(screen.getByTestId('ca-com-demo-banner')).not.toHaveTextContent(/signing in/);
+  unmount();
+  render(<CaPetitions status="error" communityEnabled communityAuthEnabled />);
+  fireEvent.click(screen.getByTestId('ca-pet-tab-community'));
+  expect(await screen.findByTestId('ca-com-auth-signed-out')).toBeInTheDocument();
+  expect(screen.getByTestId('ca-com-demo-banner')).toHaveTextContent(/signing in is the only thing that contacts a server/);
 });

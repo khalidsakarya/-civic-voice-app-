@@ -4,6 +4,7 @@ import {
   petitionUrl, memberUrl, safeHocLink, CERTIFICATION_THRESHOLD, HOC_PETITIONS_URL, HOC_PETITIONS_ABOUT_URL, HOC_NOTICES_URL,
 } from '../utils/canadianPetitions';
 import CaCommunity from './CaCommunity';
+import { isEmailLinkCallback } from '../utils/communityAuth';
 
 const PAGE = 20;
 const num = (n) => Number(n).toLocaleString('en-CA');
@@ -93,9 +94,10 @@ const TABS = [
  */
 export default function CaPetitions({
   doc = null, status = 'idle', onBack = () => {}, onOpenMember = () => {}, canOpenMember = () => false, initialFilters = {}, onFiltersChange = () => {},
-  communityEnabled = false,
+  communityEnabled = false, communityAuthEnabled = false,
 }) {
-  const [tab, setTab] = useState('official');
+  // Returning from a sign-in email opens the Community tab, where the sign-in is completed.
+  const [tab, setTab] = useState(() => (communityEnabled && communityAuthEnabled && isEmailLinkCallback(window.location.href) ? 'community' : 'official'));
   const showCommunity = communityEnabled && tab === 'community';
   const ready = isManagedPetitionsDoc(doc);
   const loading = status === 'idle' || status === 'loading';
@@ -133,7 +135,7 @@ export default function CaPetitions({
         </div>
       </div>
       <div className="max-w-4xl mx-auto px-4 py-4 sm:py-6">
-        {showCommunity ? <CaCommunity /> : (
+        {showCommunity ? <CaCommunity authEnabled={communityAuthEnabled} /> : (
           <>
           <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3 mb-4" role="note" data-testid="ca-pet-official-note">
             These are official petitions to the House of Commons of Canada. Civic Voice does not host, collect signatures for or

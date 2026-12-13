@@ -4,17 +4,18 @@ import {
   draftErrors, previewItem, personalInfoHints, describeSourceRef,
 } from '../utils/communityPetitions';
 import { HOC_PETITIONS_ABOUT_URL } from '../utils/canadianPetitions';
+import CommunityAccount from './CommunityAccount';
 
 const ext = (href, text) => <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:text-blue-900 underline">{text} ↗</a>;
 const inputCls = 'border border-gray-300 rounded-lg px-3 py-1.5 text-sm bg-white w-full';
 
 const NOT_OFFICIAL = 'Not a petition to Parliament';
 
-function DemoBanner() {
+function DemoBanner({ authEnabled }) {
   return (
     <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3 mb-4" role="note" data-testid="ca-com-demo-banner">
       Design preview with example content. Community questions and petitions are not open yet: nothing here is real, and nothing you
-      type or choose is sent, saved or counted.
+      type or choose is sent, saved or counted{authEnabled ? ' (signing in is the only thing that contacts a server)' : ''}.
     </p>
   );
 }
@@ -181,10 +182,10 @@ function PreviewStep({ type, draft, onEdit, onDone }) {
 }
 
 /**
- * Community tab of the Canadian Petitions page: DESIGN PREVIEW with example content only. No account, no Firestore access,
- * no network request, nothing saved (see src/utils/communityPetitions.js).
+ * Community tab of the Canadian Petitions page: DESIGN PREVIEW with example content only. No Firestore access and nothing
+ * saved (see src/utils/communityPetitions.js). With authEnabled (preview only), a sign-in panel is shown (CommunityAccount).
  */
-export default function CaCommunity() {
+export default function CaCommunity({ authEnabled = false }) {
   const [step, setStep] = useState('list'); // list | form | preview
   const [type, setType] = useState('question');
   const [draft, setDraft] = useState(EMPTY_DRAFT);
@@ -193,8 +194,9 @@ export default function CaCommunity() {
 
   return (
     <div className="pb-28" data-testid="ca-community">{/* room above the app's fixed footer */}
-      <DemoBanner />
+      <DemoBanner authEnabled={authEnabled} />
       <CommunityNote />
+      {authEnabled && <CommunityAccount />}
       {step === 'list' && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">

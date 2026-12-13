@@ -105,6 +105,7 @@ import CaQuestionPeriod, { CaMpHouseActivity } from './components/CaQuestionPeri
 import { CA_QP_COLLECTION, CA_QP_DOC_ID, CA_QP_CACHE_KEY, CA_QP_CACHE_TTL_MS, isManagedQpDoc, hubCardMeta as caQpHubMeta, qpSearchItems as caQpSearchItems, peekQpDoc } from './utils/canadianQuestionPeriod';
 import CaPetitions from './components/CaPetitions';
 import { communityPreviewEnabled } from './utils/communityPetitions';
+import { communityAuthEnabled, isEmailLinkCallback } from './utils/communityAuth';
 import { CA_PET_COLLECTION, CA_PET_DOC_ID, CA_PET_CACHE_KEY, CA_PET_CACHE_TTL_MS, isManagedPetitionsDoc, hubCardMeta as caPetHubMeta, petitionSearchItems as caPetSearchItems, peekPetitionsDoc } from './utils/canadianPetitions';
 import { CA_COURT_COLLECTION, CA_COURT_DOC_ID, CA_COURT_CACHE_KEY, CA_COURT_CACHE_TTL_MS, isManagedCourtDoc, hubCardMeta as caCourtHubMeta, courtSearchItems as caCourtSearchItems, peekCourtDoc } from './utils/canadianSupremeCourt';
 import { CA_STATS_COLLECTION, CA_STATS_DOC_ID, CA_STATS_CACHE_KEY, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID, CA_UNEMPLOYMENT_CACHE_KEY, isManagedStatisticsDoc, isManagedUnemploymentDoc, pickUnemploymentFields } from './utils/canadianStatistics';
@@ -2943,6 +2944,11 @@ function App() {
   const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem('cv_onboarding_done'));
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [onboardingAnimKey, setOnboardingAnimKey] = useState(0);
+  // Returning from a community sign-in email (preview only): open Canada → Petitions, where the Community tab finishes it.
+  useEffect(() => {
+    if (!communityAuthEnabled() || !isEmailLinkCallback(window.location.href)) return;
+    setShowOnboarding(false); setSelectedCountry('CA'); openCaPetitions();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('cv_dark_mode') === 'true');
   const [foreignAidData, setForeignAidData] = useState({});
   const [foreignAidLoading, setForeignAidLoading] = useState({});
@@ -8160,6 +8166,7 @@ function App() {
       onFiltersChange={setCaPetFilters}
       onOpenMember={openCaMpFromPetitions}
       communityEnabled={communityPreviewEnabled()}
+      communityAuthEnabled={communityAuthEnabled()}
       canOpenMember={(pid) => mps.some(m => m.id === `ca-mp-${pid}`)}
     />
   );
