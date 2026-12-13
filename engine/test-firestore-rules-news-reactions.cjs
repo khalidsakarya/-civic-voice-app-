@@ -1,9 +1,10 @@
 /**
- * Firestore security-rules tests for the PROPOSED Canadian news reactions rule (Firebase Emulator only; nothing touches
- * production). Proposal: docs/firestore-rules-proposal/news-reactions/firestore.rules.reactions-proposed (the deployed
- * 1.2 ruleset plus one ca_news_reactions block).
- *   (1) integrity: firestore.rules is still the deployed 1.2, and the proposal differs only by the version line and the
- *       inserted block;
+ * Firestore security-rules tests for the Canadian news reactions rule (Firebase Emulator only; nothing touches production).
+ * Reviewed proposal: docs/firestore-rules-proposal/news-reactions/firestore.rules.reactions-proposed (the deployed 1.2
+ * ruleset plus one ca_news_reactions block), promoted into firestore.rules 1.2.1 (NOT deployed). The deployed 1.2 is
+ * frozen next to it as firestore.rules.baseline-1.2-deployed (the rollback copy).
+ *   (1) integrity: the frozen baseline is the deployed 1.2; the proposal differs from it only by the version line and the
+ *       inserted block; firestore.rules equals the proposal except its version line;
  *   (2) the app's own transaction (src/utils/caNewsReactions.js submitReaction) can cast, switch and retract, and the
  *       stored counts and ballots are exactly as expected;
  *   (3) tampering is refused: counter-only writes, set totals, multi-steps, mismatched ballot/counter, someone else's
@@ -23,7 +24,8 @@ const { pathToFileURL } = require('url');
 const ROOT = path.resolve(__dirname, '..');
 const DIR = path.join(ROOT, 'docs', 'firestore-rules-proposal', 'news-reactions');
 const norm = (s) => s.replace(/\r\n/g, '\n');
-const CURRENT = norm(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8'));
+const CURRENT = norm(fs.readFileSync(path.join(DIR, 'firestore.rules.baseline-1.2-deployed'), 'utf8'));
+const REPO = norm(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8'));
 // CV_RULES_PROPOSED_PATH exists only so these tests can be mutation-checked against deliberately broken rule files.
 const PROPOSED = norm(fs.readFileSync(process.env.CV_RULES_PROPOSED_PATH || path.join(DIR, 'firestore.rules.reactions-proposed'), 'utf8'));
 /** SHA-256 (LF line endings) of the ruleset deployed on 2026-12-06 (same constant as test-firestore-rules-voting.cjs). */
@@ -38,9 +40,14 @@ const record = (ok, name, err) => { if (ok) { passed += 1; console.log(`  ok - $
 function staticChecks() {
   console.log('\n== proposal integrity');
   const check = (name, fn) => { try { fn(); record(true, name); } catch (err) { record(false, name, err); } };
-  check('firestore.rules is still the deployed 1.2 ruleset (this branch does not change it)', () => {
+  check('the frozen baseline (rollback copy) is the deployed 1.2 ruleset', () => {
     const sha = crypto.createHash('sha256').update(CURRENT).digest('hex');
     if (sha !== BASELINE_SHA256) throw new Error(sha);
+  });
+  check('firestore.rules is the reviewed proposal, promoted as 1.2.1 (only the version line differs)', () => {
+    const v = /\/\/ Version: .*\n/;
+    if (REPO.replace(v, '') !== PROPOSED.replace(v, '')) throw new Error('firestore.rules differs from the reviewed proposal');
+    if (!/\/\/ Version: 1\.2\.1 \(promoted 2026-12-13 from the reviewed news-reactions proposal; .*NOT deployed by this change/.test(REPO)) throw new Error('version line');
   });
   check('the proposal is 1.2 plus the reactions block and a new version line, nothing else', () => {
     const a = PROPOSED.indexOf(BLOCK_START);
@@ -68,6 +75,7 @@ async function emulatorSuites() {
   const B = 'pmo-fedcba9876543210'; // alice: like; counts like 1
   const G = 'canada_gazette-00112233445566aa';
   const LEGACY = 'news-alert-ca-e369a99c-6707-4c11-818f-95c7bc9a6a76';
+  const CLOSED = 'canada_ca-cccccccccccccccc'; // closed by retention: totals frozen
 
   async function seed(ctx) {
     const db = ctx.firestore();
@@ -75,6 +83,8 @@ async function emulatorSuites() {
     await setDoc(doc(db, C, B, 'ballots', 'alice'), { reaction: 'like', created: past, updated: past });
     await setDoc(doc(db, C, G), { like: 0, concerned: 0, dislike: 0, updated: past }); // inconsistent on purpose:
     await setDoc(doc(db, C, G, 'ballots', 'carol'), { reaction: 'like', created: past, updated: past }); // ballot, count 0
+    await setDoc(doc(db, C, CLOSED), { like: 2, concerned: 0, dislike: 1, updated: past, closed_at: past });
+    await setDoc(doc(db, C, CLOSED, 'ballots', 'erin'), { reaction: 'like', created: past, updated: past }); // not yet deleted
     await setDoc(doc(db, 'news_vote_counts', LEGACY), { newsId: LEGACY, country: 'CA', support: 0, concerned: 0, oppose: 0, updated: past });
     await setDoc(doc(db, 'news_alerts', 'ca-official-news'), { kind: 'ca_official_news', items: [] });
   }
@@ -99,6 +109,15 @@ async function emulatorSuites() {
 
     // ── tampering ──
     ['signed out: the app transaction is refused', null, (db) => react(db, 'mallory', A, 'like'), 'deny', 'deny'],
+    ['Community Google account (google.com) cannot react', 'google.com:gina', (db) => react(db, 'gina', A, 'like'), 'deny', 'deny'],
+    ['Community email-link account (password) cannot react', 'password:pat', (db) => react(db, 'pat', A, 'like'), 'deny', 'deny'],
+    ['closed item: a new reaction is refused', 'bob', (db) => react(db, 'bob', CLOSED, 'concerned'), 'deny', 'deny'],
+    ['closed item: retracting a ballot not yet deleted is refused (totals frozen)', 'erin', (db) => react(db, 'erin', CLOSED, 'like'), 'deny', 'deny'],
+    ['closed item: switching is refused', 'erin', (db) => react(db, 'erin', CLOSED, 'dislike'), 'deny', 'deny'],
+    ['closed item: a client cannot remove closed_at', 'erin', (db) => batch(db, (b) => {
+      b.delete(doc(db, C, CLOSED, 'ballots', 'erin')); b.set(doc(db, C, CLOSED), { like: 1, concerned: 0, dislike: 1, updated: now() });
+    }), 'deny', 'deny'],
+    ['closed item: totals stay readable', null, (db) => R.fetchReactionCounts(F, db, [CLOSED]), 'deny', 'ok'],
     ['counter only: +1 without a ballot', 'mallory', (db) => counter(db, B, steps({ like: 1 })), 'deny', 'deny'],
     ['counter only: set totals outright', 'mallory', (db) => setDoc(doc(db, C, A), { like: 1000, concerned: 0, dislike: 0, updated: now() }), 'deny', 'deny'],
     ['ballot only: no counter change', 'mallory', (db) => setDoc(doc(db, C, A, 'ballots', 'mallory'), { reaction: 'like', created: now(), updated: now() }), 'deny', 'deny'],
@@ -166,7 +185,12 @@ async function emulatorSuites() {
   async function runSuite(rules, label, column) {
     console.log(`\n== ${label}`);
     const testEnv = await initializeTestEnvironment({ projectId: 'demo-civic-rules', firestore: { rules } });
-    const ctxDb = (uid) => (uid ? testEnv.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }) : testEnv.unauthenticatedContext()).firestore();
+    /** 'uid' = anonymous identity; 'provider:uid' = another sign-in provider (Community accounts). */
+    const ctxDb = (who) => {
+      if (!who) return testEnv.unauthenticatedContext().firestore();
+      const [provider, uid] = who.includes(':') ? who.split(':') : ['anonymous', who];
+      return testEnv.authenticatedContext(uid, { firebase: { sign_in_provider: provider } }).firestore();
+    };
     const stored = async (fn) => { let v; await testEnv.withSecurityRulesDisabled(async (ctx) => { v = await fn(ctx.firestore()); }); return v; };
     const reset = async () => { await testEnv.clearFirestore(); await testEnv.withSecurityRulesDisabled(seed); };
     try {

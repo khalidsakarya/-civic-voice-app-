@@ -39,6 +39,14 @@ export function createCaNewsReactionsClient({ load = sdk, readDb = defaultDb } =
       const user = auth.currentUser || (await m.signInAnonymously(auth)).user;
       return submitReaction(writeFs, db, { itemId, uid: user.uid, choice });
     },
+    /**
+     * This browser's anonymous reaction identifier, or null if it has none. Never signs in: viewing the identifier
+     * does not create an account.
+     */
+    async identifier() {
+      const { auth } = await load();
+      return auth.currentUser ? auth.currentUser.uid : null;
+    },
     /** Public counts for the given item ids (zeros where nobody reacted). */
     counts(ids) {
       return fetchReactionCounts(readFs, readDb, ids);

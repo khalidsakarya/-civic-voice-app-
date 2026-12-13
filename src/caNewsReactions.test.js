@@ -9,7 +9,9 @@ import { CA_NEWS_MANAGED_BY } from './utils/caOfficialNews';
 import {
   nextReaction, reactionSteps, applySteps, isReactableId, caNewsReactionsEnabled, submitReaction, fetchReactionCounts,
   readCountsCache, writeCountsCache, readMyReactions, writeMyReaction, COUNTS_TTL_MS, COUNTS_CACHE_KEY, REACTION_ERROR,
+  countsFromDoc, REACTIONS_NO_IDENTIFIER,
 } from './utils/caNewsReactions';
+import { createCaNewsReactionsClient } from './reactions/caNewsReactionsClient';
 
 const memoryStorage = () => {
   const m = new Map();
@@ -189,16 +191,60 @@ describe('reaction bar on the news page', () => {
     expect(await within(card).findByTestId('ca-news-react-error')).toHaveTextContent(REACTION_ERROR);
     expect(within(card).getByRole('button', { name: 'Dislike, 0 reactions' })).toHaveAttribute('aria-pressed', 'false');
   });
+
+  test('a closed item (retention clean-up) shows its final totals with the buttons disabled', async () => {
+    expect(countsFromDoc({ like: 2, concerned: 0, dislike: 1, closed_at: { seconds: 1 } })).toEqual({ like: 2, concerned: 0, dislike: 1, closed: true });
+    expect(countsFromDoc({ like: 2 })).toEqual({ like: 2, concerned: 0, dislike: 0 });
+    const r = client({ counts: jest.fn(async (ids) => Object.fromEntries(ids.map((id) => [id, { like: 3, concerned: 0, dislike: 0, closed: true }]))) });
+    page(r);
+    const card = cardOf(ITEMS[0].title);
+    const like = await within(card).findByRole('button', { name: 'Like, 3 reactions' });
+    expect(like).toBeDisabled();
+    expect(within(card).getByTestId('ca-news-react-closed')).toHaveTextContent('Reactions closed');
+    fireEvent.click(like);
+    expect(r.react).not.toHaveBeenCalled();
+  });
+
+  test('the identifier is shown only on request, and viewing it never signs in', async () => {
+    const r = client({ identifier: jest.fn().mockResolvedValue('AbC123xyzAbC123xyzAbC123xyz') });
+    page(r);
+    expect(screen.queryByTestId('ca-news-reaction-uid')).toBeNull();
+    expect(r.identifier).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: "Show this browser's reaction identifier" }));
+    expect(await screen.findByTestId('ca-news-reaction-uid')).toHaveTextContent('AbC123xyzAbC123xyzAbC123xyz');
+    expect(screen.getByText(/send this identifier to Civic Voice using the privacy contact in the Privacy Policy/)).toBeInTheDocument();
+    expect(r.react).not.toHaveBeenCalled();
+
+    const none = client({ identifier: jest.fn().mockResolvedValue(null) });
+    page(none);
+    fireEvent.click(screen.getAllByRole('button', { name: "Show this browser's reaction identifier" }).pop());
+    expect(await screen.findByTestId('ca-news-reaction-no-uid')).toHaveTextContent(REACTIONS_NO_IDENTIFIER);
+  });
+
+  test('client: identifier() restores the existing identity and never calls signInAnonymously', async () => {
+    const signInAnonymously = jest.fn();
+    const withUser = createCaNewsReactionsClient({ load: async () => ({ m: { signInAnonymously }, auth: { currentUser: { uid: 'u1' } }, db: {} }) });
+    const without = createCaNewsReactionsClient({ load: async () => ({ m: { signInAnonymously }, auth: { currentUser: null }, db: {} }) });
+    expect(await withUser.identifier()).toBe('u1');
+    expect(await without.identifier()).toBeNull();
+    expect(signInAnonymously).not.toHaveBeenCalled();
+  });
 });
 
 describe('in-app Privacy page', () => {
   // eslint-disable-next-line global-require
   const { PrivacyContent } = require('./components/LegalPages');
 
-  test('off: no reactions section, the accounts sentence is unchanged', () => {
+  test('off: no reactions section; usage statistics, notifications and location are described as they work today', () => {
     render(<PrivacyContent reactionsEnabled={false} />);
     expect(screen.queryByText('Reactions to official news')).toBeNull();
-    expect(screen.getByText(/user accounts, push notifications, and email features are not currently enabled\. If any/)).toBeInTheDocument();
+    expect(screen.getByText(/User accounts and email features are not currently enabled\. If they/)).toBeInTheDocument();
+    // The old statements contradicted the app: usage events are recorded and push tokens are registered.
+    expect(screen.queryByText(/push notifications, and email features are not currently enabled/)).toBeNull();
+    expect(screen.queryByText(/not retained after your session ends/)).toBeNull();
+    expect(screen.getByText(/records first-party usage events in our database.*what you type in search.*your home province or territory if you set one.*no name, email address, account or device identifier/)).toBeInTheDocument();
+    expect(screen.getByText(/registers a push-notification token with Firebase Cloud Messaging.*stored in our database with the alert topic.*does not currently send push notifications automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/stored, without your name or any account, with your anonymous opinion votes and with the usage statistics/)).toBeInTheDocument();
   });
 
   test('on: pseudonymous identifier, not a unique person, purposes, separate review, removal and lost identifiers', () => {
@@ -207,9 +253,12 @@ describe('in-app Privacy page', () => {
     const text = screen.getByText(/If you choose to react to an official news item/).textContent;
     [
       /pseudonymous/, /not proof of a unique person/, /not one per person and are not a poll/,
-      /do not store your name, email, location, demographics or IP address/, /only to show totals and to keep one reaction per identifier per item/,
-      /profiling individuals, inferring sensitive interests or training AI models on reactions would require a separate privacy review and any necessary consent first/,
-      /Select the same button again to remove/, /identifier is lost, earlier reactions stay in the totals and can no longer be changed or removed/,
+      /do not store your name, email, location, demographics or IP address/, /only to show totals, to keep one reaction per identifier per item/,
+      /What Civic Voice stores:.*What Google processes as our service provider: technical data such as your IP address/,
+      /deleted when the item leaves the news page and no later than about 180 days after it was published/, /Anonymous accounts unused for about 9 months are deleted/,
+      /view this browser's identifier; send it to our privacy contact/,
+      /personalised predictions or training AI models on reactions would require a separate privacy review and any necessary consent first/,
+      /selecting the same button again, from the same browser/, /identifier is lost, earlier reactions stay in the totals and can no longer be changed or removed/,
     ].forEach((re) => expect(text).toMatch(re));
     expect(screen.getByText(/apart from the anonymous identifier created when you react to official news/)).toBeInTheDocument();
   });

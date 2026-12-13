@@ -57,11 +57,19 @@ export function PrivacyContent({ reactionsEnabled = caNewsReactionsEnabled() }) 
     ...(reactionsEnabled ? [{ title: 'Reactions to official news', text: REACTIONS_PRIVACY_POLICY }] : []),
     {
       title: 'Location information',
-      text: 'If you choose to use location features, your general location (province or region) may be used temporarily to show relevant local information. Precise GPS coordinates are not stored. Location data is not shared with third parties and is not retained after your session ends.',
+      text: 'If you set a home province or territory, it is saved on your device. If you choose to submit a citizen-opinion vote, the app may ask for your device location only to work out your province or territory; precise GPS coordinates are not stored or sent. The province or territory label (for example "Ontario") is stored, without your name or any account, with your anonymous opinion votes and with the usage statistics described below. It is not shared with third parties.',
     },
     {
-      title: 'Analytics, accounts, and notifications',
-      text: `Analytics, crash reporting, user accounts, push notifications, and email features are not currently enabled${reactionsEnabled ? ', apart from the anonymous identifier created when you react to official news (see "Reactions to official news")' : ''}. If any of these are introduced in the future, this policy will be updated and users will be clearly informed before the feature is activated.`,
+      title: 'Usage statistics',
+      text: 'When you use the app on its website, it records first-party usage events in our database (Google Firebase Firestore): the page or item viewed or voted on, what you type in search (the first 100 characters), the country section, your home province or territory if you set one, time spent on a page, and the time. These records contain no name, email address, account or device identifier; we use them to understand which parts of the app are used. Please do not type personal information into search. No third-party analytics, advertising or crash-reporting service is used. Retention periods for these records are being finalised.',
+    },
+    {
+      title: 'Notifications',
+      text: 'If you allow notifications when the app asks (after you set your home province or territory, or when you turn on news alerts), your browser registers a push-notification token with Firebase Cloud Messaging (Google). The token is kept in your browser and, if you turn on news alerts, stored in our database with the alert topic you chose and the time. A token identifies a browser, not a person, and contains no name or email address. The app does not currently send push notifications automatically. You can withdraw notification permission at any time in your browser settings. Retention periods for tokens are being finalised.',
+    },
+    {
+      title: 'Accounts and email',
+      text: `User accounts and email features are not currently enabled${reactionsEnabled ? ', apart from the anonymous identifier created when you react to official news (see "Reactions to official news")' : ''}. If they are introduced in the future, this policy will be updated and users will be clearly informed before the feature is activated.`,
     },
     {
       title: 'Correction and contact submissions',

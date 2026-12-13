@@ -317,13 +317,16 @@ test('rules: firestore.rules 1.2 is the reviewed proposal, which is the frozen 1
   const deployed = lf(fs.readFileSync(path.join(dir, 'firestore.rules.baseline-1.1-deployed'), 'utf8'));
   assert.strictEqual(crypto.createHash('sha256').update(deployed).digest('hex'), 'dd149b36ba206d4bc7644e2196415325055d4f1f4ef840a03cc8b0651d278072');
   const proposed = lf(fs.readFileSync(path.join(dir, 'firestore.rules.ministers-proposed'), 'utf8'));
-  const promoted = lf(fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8'));
+  // 1.2.1 adds only the Canadian news reactions block on top of 1.2 (pinned by engine/test-firestore-rules-news-reactions.cjs).
+  const promoted = lf(fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8'))
+    .replace(/ {4}\/\/ ── CANADIAN NEWS REACTIONS[\s\S]*?(?= {4}\/\/ Anonymous usage analytics)/, '');
   assert.ok(!/match \/ministers\//.test(deployed), 'the 1.1 baseline has no ministers rule');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'), 'utf8')).firestore.rules, 'firestore.rules');
   const versionLine = (s) => s.split('\n').filter((l) => /^\/\/ Version:/.test(l));
   const withoutVersion = (s) => s.split('\n').filter((l) => !/^\/\/ Version:/.test(l)).join('\n');
   assert.strictEqual(withoutVersion(promoted), withoutVersion(proposed), 'firestore.rules must equal the reviewed proposal except the version line');
-  assert.deepStrictEqual(versionLine(promoted), ['// Version: 1.2 (promoted 2026-12-06 from the reviewed ministers proposal; 1.1 plus a read-only ministers rule; see docs/firestore-rules-proposal/ministers/README.md)']);
+  assert.strictEqual(versionLine(promoted).length, 1);
+  assert.ok(versionLine(promoted)[0].startsWith('// Version: 1.2.1 (promoted 2026-12-13 from the reviewed news-reactions proposal; 1.2 plus the Canadian news reactions rule'), versionLine(promoted)[0]);
   const block = proposed.match(/ {4}\/\/ PROPOSED \(ministers\)[\s\S]*?match \/ministers\/\{docId\} \{\n([\s\S]*?)\n {4}\}\n/);
   assert.ok(block, 'ministers block missing');
   assert.deepStrictEqual(block[1].split('\n').map((l) => l.trim()), [

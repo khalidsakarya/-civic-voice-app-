@@ -2,7 +2,7 @@ rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Civic Voice — Firestore Security Rules
-// Version: 1.2 (promoted 2026-12-06 from the reviewed ministers proposal; 1.1 plus a read-only ministers rule; see docs/firestore-rules-proposal/ministers/README.md)
+// Version: 1.2.1 (promoted 2026-12-13 from the reviewed news-reactions proposal; 1.2 plus the Canadian news reactions rule; NOT deployed by this change; see docs/firestore-rules-proposal/news-reactions/README.md)
 // Changes vs 1.0 are marked  PROPOSED (3 narrow changes: bills read, vote_counts write, citizen_votes create)
 // Created: 2026-08-15
 // See: compliance/records/CV-SEC-001 Firestore Rules Review.md
@@ -209,6 +209,86 @@ service cloud.firestore {
       allow create: if true;
       allow update: if true;
       allow delete: if false;
+    }
+
+    // ── CANADIAN NEWS REACTIONS (PROPOSED; see docs/firestore-rules-proposal/news-reactions/README.md) ──
+    // Visitor reactions (like / concerned / dislike) to official Canadian news items, kept apart from the official
+    // content (news_alerts stays read-only for clients).
+    //   ca_news_reactions/{itemId}                public counts { like, concerned, dislike, updated }
+    //   ca_news_reactions/{itemId}/ballots/{uid}  one ballot per Firebase Auth identity { reaction, created, updated }
+    // A counter changes only in the same atomic write as the caller's own ballot, and by exactly the step that ballot
+    // change implies (+1 cast, -1/+1 switch, -1 retract). Ballots are readable by their owner only and never listable.
+    // Nothing can be deleted except the caller's own ballot (a retraction, with its -1).
+    // Only Firebase ANONYMOUS identities may react: a Community (Google / email-link) account can never be linked to a
+    // reaction. Retention: the Admin SDK closes an item (sets closed_at) and then deletes its ballots; a closed item's
+    // totals can no longer be changed by any client (see docs/ca-news-reactions.md).
+    match /ca_news_reactions/{itemId} {
+      function validItem() {
+        return itemId.matches('(canada_ca|pmo|canada_gazette)-[0-9a-f]{16}');
+      }
+      function signedIn() {
+        return request.auth != null && request.auth.uid is string
+          && request.auth.token.firebase.sign_in_provider == 'anonymous';
+      }
+      function ballotPath() {
+        return /databases/$(database)/documents/ca_news_reactions/$(itemId)/ballots/$(request.auth.uid);
+      }
+      function counterPath() {
+        return /databases/$(database)/documents/ca_news_reactions/$(itemId);
+      }
+      function stepFor(k, before, after) {
+        return (after == k ? 1 : 0) - (before == k ? 1 : 0);
+      }
+      function countFollows(k, before, after, old, neu) {
+        return neu[k] is int && neu[k] >= 0 && neu[k] == old.get(k, 0) + stepFor(k, before, after);
+      }
+      // The ballot changed (before != after) and every counter moved by exactly its step.
+      function countsFollow(before, after, old, neu) {
+        return before != after
+          && countFollows('like', before, after, old, neu)
+          && countFollows('concerned', before, after, old, neu)
+          && countFollows('dislike', before, after, old, neu);
+      }
+
+      allow get, list: if true;
+      allow create, update: if signedIn() && validItem()
+        && (resource == null || !('closed_at' in resource.data))
+        && request.resource.data.keys().hasOnly(['like', 'concerned', 'dislike', 'updated'])
+        && request.resource.data.keys().hasAll(['like', 'concerned', 'dislike', 'updated'])
+        && request.resource.data.updated == request.time
+        && countsFollow(
+             exists(ballotPath()) ? get(ballotPath()).data.reaction : 'none',
+             existsAfter(ballotPath()) ? getAfter(ballotPath()).data.reaction : 'none',
+             resource == null ? {} : resource.data,
+             request.resource.data);
+      allow delete: if false;
+
+      match /ballots/{uid} {
+        function owner() {
+          return signedIn() && request.auth.uid == uid;
+        }
+        function ballotShape() {
+          return request.resource.data.keys().hasOnly(['reaction', 'created', 'updated'])
+            && request.resource.data.keys().hasAll(['reaction', 'created', 'updated'])
+            && request.resource.data.reaction in ['like', 'concerned', 'dislike']
+            && request.resource.data.updated == request.time;
+        }
+        // The counter document after this write must exist and follow the ballot change.
+        function counterFollows(before, after) {
+          return existsAfter(counterPath())
+            && countsFollow(before, after, exists(counterPath()) ? get(counterPath()).data : {}, getAfter(counterPath()).data);
+        }
+
+        allow get: if owner();
+        allow list: if false;
+        allow create: if owner() && validItem() && ballotShape()
+          && request.resource.data.created == request.time
+          && counterFollows('none', request.resource.data.reaction);
+        allow update: if owner() && validItem() && ballotShape()
+          && request.resource.data.created == resource.data.created
+          && counterFollows(resource.data.reaction, request.resource.data.reaction);
+        allow delete: if owner() && counterFollows(resource.data.reaction, 'none');
+      }
     }
 
     // Anonymous usage analytics — no PII permitted

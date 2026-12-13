@@ -20,7 +20,9 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const norm = (s) => s.replace(/\r\n/g, '\n');
-const CURRENT = norm(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8'));
+// The deployed 1.2, frozen (firestore.rules itself is 1.2.1 since the news-reactions promotion; the community proposal is
+// still based on 1.2 and stays a separate, unpromoted proposal).
+const CURRENT = norm(fs.readFileSync(path.join(ROOT, 'docs', 'firestore-rules-proposal', 'voting', 'firestore.rules.baseline-1.2-deployed'), 'utf8'));
 const PROPOSED = norm(fs.readFileSync(process.env.CV_RULES_PROPOSED_PATH
   || path.join(ROOT, 'docs', 'firestore-rules-proposal', 'community', 'firestore.rules.community-proposed'), 'utf8'));
 /** SHA-256 (LF line endings) of the deployed 1.2 ruleset (see test-firestore-rules-voting.cjs). */
@@ -35,7 +37,8 @@ const check = (name, fn) => { try { fn(); record(true, name); } catch (err) { re
 
 function staticChecks() {
   console.log('\n== proposal integrity (no emulator needed)');
-  check('firestore.rules is still the deployed 1.2 (nothing promoted)', () => {
+  check('the frozen baseline is the deployed 1.2, and the community proposal is not promoted', () => {
+    if (/COMMUNITY \(1\.2-community proposal/.test(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8'))) throw new Error('community block in firestore.rules');
     const sha = crypto.createHash('sha256').update(CURRENT).digest('hex');
     if (sha !== DEPLOYED_SHA256) throw new Error(sha);
   });
