@@ -3285,22 +3285,24 @@ function App() {
     // No start-up read of news_alerts: those records are not verified, so the bell uses What's new (LEGISinfo) instead.
   }, []);
 
-  // The official MP roster is read when the Canadian section is entered (24 h browser cache), not at start-up.
+  // The official MP roster is read when the Canadian section is entered or global search opens (24 h browser cache, once
+  // per page load; never per keystroke), not at start-up.
   const mpsFetchStartedRef = useRef(false);
   useEffect(() => {
-    if (mpsFetchStartedRef.current || selectedCountry?.type !== 'canada') return;
+    if (mpsFetchStartedRef.current || !(selectedCountry?.type === 'canada' || showGlobalSearch)) return;
     mpsFetchStartedRef.current = true;
     fetchMPs();
-  }, [selectedCountry?.type]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedCountry?.type, showGlobalSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The official Senate roster is read only when its display is activated and a Senate screen is opened (24 h cache).
+  // The official Senate roster is read only when its display is activated, and a Senate screen or global search is opened
+  // (24 h cache, once per page load). While the display is pending nothing is read, for search too.
   const senateScreenOpen = view === 'senate' || (view === 'ca-parliament' && caChamber === 'Senate');
   const senatorsFetchStartedRef = useRef(false);
   useEffect(() => {
-    if (CA_SENATE_ACTIVATION !== 'official' || senatorsFetchStartedRef.current || !senateScreenOpen) return;
+    if (CA_SENATE_ACTIVATION !== 'official' || senatorsFetchStartedRef.current || !(senateScreenOpen || showGlobalSearch)) return;
     senatorsFetchStartedRef.current = true;
     fetchSenators();
-  }, [senateScreenOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [senateScreenOpen, showGlobalSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // US Congress members (the whole collection) are read only once the US section is used; the US is not part of the
   // Canadian v1 launch, so Canadian visitors no longer pay for these reads at start-up.
@@ -28503,7 +28505,8 @@ function App() {
       billsCount: bills.length, orgsStatus: caOrgs.status,
       qpStatus: docStatus(caQp, qpDoc), petitionsStatus: docStatus(caPet, petDoc), courtStatus: CA_QUARANTINE.supremeCourtLegacy ? docStatus(caCourt, courtDoc) : 'unavailable',
     }).filter(s => s.state !== 'ready');
-    const missingText = missing.map(s => `${s.label} (${s.state === 'loading' ? 'loading…' : s.note})`).join(' · ');
+    const stillLoading = missing.filter(s => s.state === 'loading').map(s => s.label).join(', ');
+    const missingText = missing.filter(s => s.state !== 'loading').map(s => `${s.label} (${s.note})`).join(' · ');
 
     const closeSearch = () => { setShowGlobalSearch(false); setGlobalSearchQuery(''); setGlobalSearchHighlight(0); setGlobalSearchExpanded({}); };
     const handleResultClick = (item) => {
@@ -28592,7 +28595,8 @@ function App() {
             <div className="mt-4 rounded-2xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.97)', boxShadow: '0 8px 40px rgba(0,0,0,0.5)', maxHeight: '60vh', overflowY: 'auto' }}>
               {result.total === 0 && (
                 <div className="px-6 py-6 text-center text-gray-500" data-testid="ca-search-no-match">
-                  <p className="font-semibold text-gray-700">No matching records for “{typed}”</p>
+                  <p className="font-semibold text-gray-700">No matching records for “{typed}”{stillLoading ? ' yet' : ''}</p>
+                  {stillLoading && <p className="text-sm mt-1">Still loading: {stillLoading}. Matching records appear here as soon as they load.</p>}
                   <p className="text-sm mt-1">{result.billNumber ? `No bill ${result.billNumber} in the current Parliament's LEGISinfo records.` : 'Try an MP’s name, a riding, a bill number such as C-5, or a department.'}</p>
                 </div>
               )}
@@ -28617,8 +28621,9 @@ function App() {
                 </div>
               )}
               {missing.length > 0 && (
-                <div className="px-4 py-2 text-xs text-gray-500 bg-amber-50 border-t border-amber-100" data-testid="ca-search-missing">
-                  Not included in this search: {missingText}
+                <div className="px-4 py-2 text-xs text-gray-500 bg-amber-50 border-t border-amber-100" data-testid="ca-search-missing" role="status" aria-live="polite">
+                  {stillLoading && <span className="block">Loading: {stillLoading}…</span>}
+                  {missingText && <span className="block">Not included in this search: {missingText}</span>}
                 </div>
               )}
               <div className="px-4 py-2 text-xs text-gray-400 text-center bg-gray-50">

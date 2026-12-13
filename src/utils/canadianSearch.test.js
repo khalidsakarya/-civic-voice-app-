@@ -115,11 +115,51 @@ describe('show all and dataset states', () => {
   test('distinguishes ready, not loaded, loading and unavailable', () => {
     const s = datasetStatuses({ mpsStatus: 'idle', mpsCount: 0, senatorsStatus: 'pending', senatorsCount: 0, billsCount: 211, orgsStatus: 'loading', qpStatus: 'idle', petitionsStatus: 'unavailable', courtStatus: 'ready' });
     const by = Object.fromEntries(s.map((x) => [x.key, x.state]));
-    expect(by).toEqual({ MPs: 'not-loaded', Senators: 'unavailable', Bills: 'ready', Departments: 'loading', 'Question Period': 'not-loaded', Petitions: 'unavailable', 'Supreme Court': 'ready' });
+    // Rosters start loading when search opens, so an idle roster is reported as loading; a pending Senate display is unpublished.
+    expect(by).toEqual({ MPs: 'loading', Senators: 'unavailable', Bills: 'ready', Departments: 'loading', 'Question Period': 'not-loaded', Petitions: 'unavailable', 'Supreme Court': 'ready' });
+    expect(s.find((x) => x.key === 'Senators').note).toBe('not published yet');
+    const empty = datasetStatuses({ mpsStatus: 'empty', mpsCount: 0, senatorsStatus: 'ready', senatorsCount: 0, billsCount: 1, orgsStatus: 'idle' });
+    expect(empty.find((x) => x.key === 'MPs')).toMatchObject({ state: 'unavailable', note: 'not available right now' });
+    expect(empty.find((x) => x.key === 'Departments').state).toBe('loading');
     expect(s.find((x) => x.key === 'Petitions').note).toBe('not published yet');
     const err = datasetStatuses({ mpsStatus: 'error', mpsCount: 0, billsCount: 0, orgsStatus: 'unavailable' });
     expect(err.find((x) => x.key === 'MPs')).toMatchObject({ state: 'unavailable', note: 'not available right now' });
     expect(err.find((x) => x.key === 'Bills').state).toBe('unavailable');
     expect(err.find((x) => x.key === 'Departments').state).toBe('unavailable');
+  });
+});
+
+describe('politicians from the official rosters (regression: "Charles")', () => {
+  // Names, ridings and provinces as published in the House of Commons and Senate rosters (checked 2026-12-13).
+  const rosterMps = [
+    { id: 'ca-mp-1', name: 'Charles Sousa', firstName: 'Charles', lastName: 'Sousa', riding: 'Mississauga—Lakeshore', province: 'Ontario', party: 'Liberal' },
+    { id: 'ca-mp-2', name: 'Ziad Aboultaif', firstName: 'Ziad', lastName: 'Aboultaif', riding: 'Edmonton Manning', province: 'Alberta', party: 'Conservative' },
+    { id: 'ca-mp-3', name: 'Pierre Poilievre', firstName: 'Pierre', lastName: 'Poilievre', riding: 'Battle River—Crowfoot', province: 'Alberta', party: 'Conservative' },
+  ];
+  const rosterSenators = [
+    { id: 'ca-sen-1', senatorId: 1, name: 'Charles S. Adler', sortName: 'Adler, Charles S.', province: 'Manitoba', affiliationName: 'Canadian Senators Group' },
+    { id: 'ca-sen-2', senatorId: 2, name: 'Dawn Anderson', sortName: 'Anderson, Dawn', province: 'Northwest Territories', affiliationName: 'Conservative Party of Canada' },
+  ];
+  const idx = buildCanadianSearchIndex({ mps: rosterMps, senators: rosterSenators });
+  const people = (q) => (searchCanadian(idx, q).groups.find((g) => g.category === 'Politicians') || { items: [] }).items;
+
+  test.each(['Charles', 'charles', 'CHARLES', 'char'])('%s finds the MP and the senator named Charles', (q) => {
+    expect(people(q).map((p) => `${p.name} · ${p.type} · ${p.desc}`)).toEqual([
+      'Charles Sousa · Member of Parliament · Mississauga—Lakeshore · Liberal',
+      'Charles S. Adler · Senator · Manitoba · Canadian Senators Group',
+    ]);
+  });
+
+  test.each([
+    ['Sousa', ['Charles Sousa']], ['charles sousa', ['Charles Sousa']], ['Sousa Charles', ['Charles Sousa']],
+    ['Adler', ['Charles S. Adler']], ['Charles Adler', ['Charles S. Adler']], ['adler, charles', ['Charles S. Adler']],
+    ['Anderson', ['Dawn Anderson']], ['Aboultaif', ['Ziad Aboultaif']], ['Mississauga', ['Charles Sousa']], ['Manitoba', ['Charles S. Adler']],
+  ])('%s -> %j', (q, expected) => {
+    expect(people(q).map((p) => p.name)).toEqual(expected);
+  });
+
+  test('each result links to the right profile', () => {
+    expect(people('Sousa')[0].action).toEqual({ kind: 'mp', ref: rosterMps[0] });
+    expect(people('Adler')[0].action).toEqual({ kind: 'senator', ref: rosterSenators[0] });
   });
 });
