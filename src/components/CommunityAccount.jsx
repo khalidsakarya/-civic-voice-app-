@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createCommunityAuthClient } from '../auth/communityAuthClient';
 import {
   authErrorMessage, cleanCallbackUrl, isEmailLinkCallback, isValidEmail, pilotStatus, recallEmail, ELIGIBILITY_VERSION, MIN_AGE,
 } from '../utils/communityAuth';
+import { createCommunityApi, SUBMISSION_STATUS_TEXT } from '../utils/communityApi';
 
 const btn = 'text-sm font-semibold px-4 py-2 rounded-lg disabled:opacity-60 disabled:cursor-not-allowed';
 const btnPrimary = `${btn} bg-violet-700 hover:bg-violet-800 text-white`;
@@ -31,13 +32,62 @@ function EmailForm({ label, submitLabel, busy, onSubmit, testid }) {
   );
 }
 
+const SERVER_STATUS_TEXT = {
+  active: 'Pilot access: active. You can send public questions and community petitions for review.',
+  suspended: 'Your pilot access is not active. Contact Civic Voice if you think this is a mistake.',
+  revoked: 'Your pilot access is not active. Contact Civic Voice if you think this is a mistake.',
+  email_mismatch: 'Your pilot access belongs to a different email address. Sign in with the address you were invited with.',
+};
+
+const fmtDate = (ms) => (ms ? new Date(ms).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' }) : '');
+
+function MySubmissions({ server }) {
+  const left = Math.max(0, server.rate.limit - server.rate.used);
+  return (
+    <div className="border border-gray-200 rounded p-3" data-testid="ca-com-my-submissions">
+      <h3 className="text-sm font-medium text-gray-900">My submissions</h3>
+      <p className="text-xs text-gray-600 mt-1" data-testid="ca-com-allowance">
+        {left > 0
+          ? `You can send ${left} more in the next ${server.rate.window_hours} hours.`
+          : `You have reached the limit of ${server.rate.limit} in ${server.rate.window_hours} hours${server.rate.next_available_at ? `; you can send again after ${new Date(server.rate.next_available_at).toLocaleString('en-CA')}` : ''}.`}
+      </p>
+      {server.submissions.length === 0
+        ? <p className="text-xs text-gray-600 mt-2">Nothing sent yet. Everything you send is reviewed by a person before it is published.</p>
+        : (
+          <ul className="mt-2 space-y-1">
+            {server.submissions.map((s) => (
+              <li key={s.id} className="text-sm text-gray-800" data-testid="ca-com-my-item" data-status={s.status}>
+                <span className="font-medium">{s.title}</span>
+                <span className="block text-xs text-gray-600">
+                  {s.kind === 'petition' ? 'Community petition' : 'Public question'} · {fmtDate(s.created_at)} · {SUBMISSION_STATUS_TEXT[s.status] || s.status}
+                  {s.decision_note ? ` · ${s.decision_note}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+    </div>
+  );
+}
+
 /**
- * Sign-in panel of the Community tab (Stage 1): Google or a passwordless email link, sign-out, and the pilot's 18+
- * acknowledgement. Signing in does not let anyone submit, react or report: those features do not exist yet, and later
- * they will be allowed only after the server verifies the invitation. Nothing here is written to Firestore.
+ * Sign-in panel of the Community tab: Google or a passwordless email link, sign-out, and the pilot's 18+ acknowledgement.
+ *
+ * Stage 1 (participation off): signing in does nothing else, and nothing is saved.
+ * Stage 2 (participation on, preview only): the panel asks the community API for the person's pilot status. An invited
+ * person can join (the server checks the invitation and records the acknowledgement), and members see their own
+ * submissions. The browser never writes to Firestore; onSession tells the Community tab whether the server allows submitting.
  */
-export default function CommunityAccount({ client: clientProp = null, location = window.location, history = window.history, storage = window.localStorage }) {
+export default function CommunityAccount({
+  client: clientProp = null, api: apiProp = null, participation = false, onSession = null,
+  location = window.location, history = window.history, storage = window.localStorage,
+}) {
   const client = useMemo(() => clientProp || createCommunityAuthClient(), [clientProp]);
+  const api = useMemo(() => apiProp || createCommunityApi({ getIdToken: (force) => client.getIdToken(force) }), [apiProp, client]);
+  const [server, setServer] = useState(undefined); // Stage 2: undefined = not loaded, otherwise the /me response
+  const [serverError, setServerError] = useState('');
+  const [joinError, setJoinError] = useState('');
+  const [joining, setJoining] = useState(false);
   const [user, setUser] = useState(undefined); // undefined while loading
   const [claims, setClaims] = useState({});
   const [phase, setPhase] = useState('idle'); // idle | busy | sent | confirm-email
@@ -93,15 +143,58 @@ export default function CommunityAccount({ client: clientProp = null, location =
   const sendLink = run(async (email) => { await client.sendEmailLink(email); setSentTo(email); setPhase('sent'); });
   const signOut = run(async () => { await client.signOut(); setPhase('idle'); });
 
+  const loadServer = useCallback(async () => {
+    setServerError('');
+    try {
+      const data = await api.me();
+      if (data.refresh_token) { // the server just changed the display claim: pick it up
+        await client.getIdToken(true).catch(() => {});
+      }
+      setServer(data);
+      return data;
+    } catch (err) {
+      setServer(null);
+      setServerError(err.message || 'Pilot access could not be checked. Try again in a moment.');
+      return null;
+    }
+  }, [api, client]);
+
+  const verified = !!(user && user.emailVerified);
+  useEffect(() => {
+    if (!participation) return;
+    if (verified) loadServer(); else setServer(undefined);
+  }, [participation, verified, user && user.uid, loadServer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!participation || !onSession) return;
+    onSession(verified && server ? { canSubmit: server.can_submit === true, api, refresh: loadServer } : null);
+  }, [participation, onSession, verified, server, api, loadServer]);
+
+  const joinPilot = async () => {
+    setJoining(true); setJoinError('');
+    try {
+      await api.join();
+      await client.getIdToken(true).catch(() => {});
+      await loadServer();
+    } catch (err) {
+      setJoinError(err.message || 'Joining did not work. Try again in a moment.');
+    } finally {
+      setJoining(false);
+    }
+  };
+
   const status = pilotStatus(user, claims);
   const busy = phase === 'busy';
+  const member = participation && server ? server.member : null;
+  const serverText = member && SERVER_STATUS_TEXT[member.status];
 
   return (
     <section className="bg-white border border-violet-200 rounded-lg p-4 mb-4" aria-labelledby="ca-com-account-h" data-testid="ca-com-account">
       <h2 id="ca-com-account-h" className="text-sm font-semibold text-gray-900">Pilot account</h2>
       <p className="text-xs text-gray-600 mt-1">
-        You can read everything without an account. Signing in will be needed only to submit, react or report once the
-        invitation-only pilot for people {MIN_AGE} and over opens. In this preview, signing in does nothing else.
+        {participation
+          ? `You can read everything without an account. Sending questions and petitions is open only to people invited to the pilot, aged ${MIN_AGE} and over. A person reviews everything before it is published.`
+          : `You can read everything without an account. Signing in will be needed only to submit, react or report once the invitation-only pilot for people ${MIN_AGE} and over opens. In this preview, signing in does nothing else.`}
       </p>
       {error && <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded p-2 mt-3" role="alert" data-testid="ca-com-auth-error">{error}</p>}
 
@@ -135,20 +228,55 @@ export default function CommunityAccount({ client: clientProp = null, location =
       {user && (
         <div className="mt-3 space-y-3" data-testid="ca-com-auth-signed-in">
           <p className="text-sm text-gray-800">Signed in as <strong data-testid="ca-com-auth-email">{user.email || 'your account'}</strong></p>
-          <p className={`text-sm rounded p-2 border ${status === 'pilot-member' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-gray-50 border-gray-200 text-gray-800'}`} data-testid="ca-com-auth-status" data-status={status}>
-            {STATUS_TEXT[status]}
-          </p>
+          {!participation && (
+            <p className={`text-sm rounded p-2 border ${status === 'pilot-member' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-gray-50 border-gray-200 text-gray-800'}`} data-testid="ca-com-auth-status" data-status={status}>
+              {STATUS_TEXT[status]}
+            </p>
+          )}
+          {participation && !verified && (
+            <p className="text-sm rounded p-2 border bg-gray-50 border-gray-200 text-gray-800" data-testid="ca-com-auth-status" data-status="unverified">{STATUS_TEXT.unverified}</p>
+          )}
+          {participation && verified && server === undefined && !serverError && (
+            <p className="text-sm text-gray-600" data-testid="ca-com-server-loading">Checking your pilot access…</p>
+          )}
+          {participation && serverError && (
+            <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded p-2" role="alert" data-testid="ca-com-server-error">
+              {serverError} <button type="button" className="underline" onClick={loadServer}>Try again</button>
+            </p>
+          )}
+          {participation && verified && server && (
+            <p className={`text-sm rounded p-2 border ${server.can_submit ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-gray-50 border-gray-200 text-gray-800'}`}
+              data-testid="ca-com-auth-status" data-status={member ? member.status : 'awaiting-invitation'}>
+              {serverText || STATUS_TEXT['awaiting-invitation']}
+            </p>
+          )}
+          {participation && server && server.can_submit && <MySubmissions server={server} />}
+          {(!participation || (verified && server && !member)) && (
           <fieldset className="border border-gray-200 rounded p-3" data-testid="ca-com-eligibility">
             <legend className="text-sm font-medium text-gray-900 px-1">Pilot eligibility</legend>
             <label className="flex items-start gap-2 text-sm text-gray-800">
               <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-1" data-testid="ca-com-eligibility-ack" />
               <span>I confirm that I am {MIN_AGE} or older and that I will follow the community rules.</span>
             </label>
-            <p className="text-xs text-gray-600 mt-2" data-testid="ca-com-eligibility-note">
-              {ack ? 'Thank you. ' : ''}This is a self-declaration: Civic Voice does not ask for your date of birth or check ID. In this
-              preview it is not saved; when invitations open, it will be recorded with your invitation (wording {ELIGIBILITY_VERSION}).
-            </p>
+            {participation ? (
+              <>
+                <p className="text-xs text-gray-600 mt-2" data-testid="ca-com-eligibility-note">
+                  This is a self-declaration: Civic Voice does not ask for your date of birth or check ID. When you join, it is recorded
+                  with your invitation (wording {ELIGIBILITY_VERSION}). Joining works only for an address Civic Voice has invited.
+                </p>
+                {joinError && <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded p-2 mt-2" role="alert" data-testid="ca-com-join-error">{joinError}</p>}
+                <button type="button" onClick={joinPilot} disabled={!ack || joining} className={`${btnPrimary} mt-2`} data-testid="ca-com-join">
+                  {joining ? 'Checking your invitation…' : 'Join the pilot'}
+                </button>
+              </>
+            ) : (
+              <p className="text-xs text-gray-600 mt-2" data-testid="ca-com-eligibility-note">
+                {ack ? 'Thank you. ' : ''}This is a self-declaration: Civic Voice does not ask for your date of birth or check ID. In this
+                preview it is not saved; when invitations open, it will be recorded with your invitation (wording {ELIGIBILITY_VERSION}).
+              </p>
+            )}
           </fieldset>
+          )}
           <button type="button" onClick={signOut} disabled={busy} className={btnSecondary} data-testid="ca-com-auth-signout">Sign out</button>
         </div>
       )}

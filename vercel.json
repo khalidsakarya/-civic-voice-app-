@@ -2,6 +2,9 @@
   "functions": {
     "api/congress-signed-laws.js": {
       "maxDuration": 60
+    },
+    "api/community/*.js": {
+      "maxDuration": 15
     }
   },
   "headers": [
