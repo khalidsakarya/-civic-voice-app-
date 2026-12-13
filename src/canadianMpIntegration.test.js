@@ -26,11 +26,11 @@ describe('official MP roster in the app', () => {
     expect(app).toMatch(/href=\{CA_MPS_OFFICIAL_URL\}/);
   });
 
-  test('the roster loads when the Canadian section is entered, not at start-up', () => {
+  test('the roster loads when the Canadian section is entered or global search opens, not at start-up', () => {
     const mount = slice('useEffect(() => {\n    fetchBills();', 400);
     expect(mount).not.toMatch(/fetchMPs\(\)/);
     const lazy = slice('const mpsFetchStartedRef = useRef(false);', 400);
-    expect(lazy).toMatch(/selectedCountry\?\.type !== 'canada'/);
+    expect(lazy).toContain("!(selectedCountry?.type === 'canada' || showGlobalSearch)");
     expect(lazy.indexOf('mpsFetchStartedRef.current = true;')).toBeLessThan(lazy.indexOf('fetchMPs();'));
   });
 

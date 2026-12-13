@@ -152,9 +152,10 @@ export function visibleResults(result, expanded = {}) {
  * "not available". state: 'ready' | 'loading' | 'not-loaded' | 'unavailable'.
  */
 export function datasetStatuses({ mpsStatus, mpsCount, senatorsStatus, senatorsCount, billsCount, orgsStatus, qpStatus, petitionsStatus, courtStatus }) {
-  const roster = (status, count, label, page) => {
+  // Rosters and the organizations list start loading when search opens, so 'idle' only lasts until the first render after.
+  const roster = (status, count, label) => {
     if (count > 0) return { key: label, label, state: 'ready' };
-    if (status === 'loading' || status === 'idle') return { key: label, label, state: status === 'loading' ? 'loading' : 'not-loaded', note: page };
+    if (status === 'loading' || status === 'idle') return { key: label, label, state: 'loading' };
     if (status === 'pending') return { key: label, label, state: 'unavailable', note: 'not published yet' };
     return { key: label, label, state: 'unavailable', note: 'not available right now' };
   };
@@ -164,13 +165,12 @@ export function datasetStatuses({ mpsStatus, mpsCount, senatorsStatus, senatorsC
       : status === 'unavailable' ? { key: label, label, state: 'unavailable', note: 'not published yet' }
         : { key: label, label, state: 'not-loaded', note: page });
   return [
-    roster(mpsStatus, mpsCount, 'MPs', 'open Parliament to load'),
-    roster(senatorsStatus, senatorsCount, 'Senators', 'open the Senate page to load'),
+    roster(mpsStatus, mpsCount, 'MPs'),
+    roster(senatorsStatus, senatorsCount, 'Senators'),
     billsCount > 0 ? { key: 'Bills', label: 'Bills', state: 'ready' } : { key: 'Bills', label: 'Bills', state: 'unavailable', note: 'not available right now' },
     orgsStatus === 'ready' ? { key: 'Departments', label: 'Departments', state: 'ready' }
-      : orgsStatus === 'loading' ? { key: 'Departments', label: 'Departments', state: 'loading' }
-        : orgsStatus === 'unavailable' ? { key: 'Departments', label: 'Departments', state: 'unavailable', note: 'not available right now' }
-          : { key: 'Departments', label: 'Departments', state: 'not-loaded', note: 'open Government Ministries to load' },
+      : orgsStatus === 'unavailable' ? { key: 'Departments', label: 'Departments', state: 'unavailable', note: 'not available right now' }
+        : { key: 'Departments', label: 'Departments', state: 'loading' },
     doc(qpStatus, 'Question Period', 'open Question Period to load'),
     doc(petitionsStatus, 'Petitions', 'open Petitions to load'),
     doc(courtStatus, 'Supreme Court', 'open the Supreme Court page to load'),
