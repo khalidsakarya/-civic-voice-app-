@@ -3,6 +3,7 @@ import {
   isManagedPetitionsDoc, filterPetitions, categoryOptions, sponsorOptions, caucusOptions, provinceBreakdown, formatHocTime,
   petitionUrl, memberUrl, safeHocLink, CERTIFICATION_THRESHOLD, HOC_PETITIONS_URL, HOC_PETITIONS_ABOUT_URL, HOC_NOTICES_URL,
 } from '../utils/canadianPetitions';
+import CaCommunity from './CaCommunity';
 
 const PAGE = 20;
 const num = (n) => Number(n).toLocaleString('en-CA');
@@ -79,13 +80,23 @@ function PetitionCard({ p, onOpenMember, canOpenMember }) {
   );
 }
 
+const TABS = [
+  { key: 'official', short: 'Official', label: 'Official — House of Commons' },
+  { key: 'community', short: 'Community', label: 'Community — Civic Voice' },
+];
+
 /**
  * Official House of Commons e-petitions open for signature (Canada only): search, filters and links to each official
  * petition and to the sponsoring MP. Factual metadata and links only; petitions are read and signed on ourcommons.ca.
+ * With communityEnabled, a separate Community tab shows the design preview of Civic Voice community questions and petitions
+ * (example content only; see CaCommunity).
  */
 export default function CaPetitions({
   doc = null, status = 'idle', onBack = () => {}, onOpenMember = () => {}, canOpenMember = () => false, initialFilters = {}, onFiltersChange = () => {},
+  communityEnabled = false,
 }) {
+  const [tab, setTab] = useState('official');
+  const showCommunity = communityEnabled && tab === 'community';
   const ready = isManagedPetitionsDoc(doc);
   const loading = status === 'idle' || status === 'loading';
   const [f, setFilters] = useState({ ...NO_FILTERS, ...initialFilters });
@@ -104,99 +115,117 @@ export default function CaPetitions({
         <div className="max-w-4xl mx-auto px-4 py-3 sm:py-4">
           <button onClick={onBack} className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-2 text-sm sm:text-base">← Back</button>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Petitions</h1>
-          <p className="text-sm text-gray-600">Official House of Commons e-petitions open for signature</p>
+          <p className="text-sm text-gray-600">
+            {showCommunity ? 'Questions and petitions by Civic Voice users (design preview)' : 'Official House of Commons e-petitions open for signature'}
+          </p>
+          {communityEnabled && (
+            <div className="flex gap-1 mt-3 border-b border-gray-200" role="tablist" aria-label="Petition type">
+              {TABS.map((t) => (
+                <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)} data-testid={`ca-pet-tab-${t.key}`}
+                  className={`px-3 py-2 text-sm font-semibold -mb-px border-b-2 ${tab === t.key
+                    ? (t.key === 'official' ? 'border-emerald-700 text-emerald-800' : 'border-violet-700 text-violet-800')
+                    : 'border-transparent text-gray-600 hover:text-gray-900'}`}>
+                  <span className="sm:hidden">{t.short}</span><span className="hidden sm:inline">{t.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <div className="max-w-4xl mx-auto px-4 py-4 sm:py-6">
-        <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3 mb-4" role="note" data-testid="ca-pet-official-note">
-          These are official petitions to the House of Commons of Canada. Civic Voice does not host, collect signatures for or
-          endorse them: each petition is read and signed only on <Ext href={HOC_PETITIONS_URL}>ourcommons.ca</Ext>, and the
-          House&apos;s own disclaimer applies. A petition with at least {CERTIFICATION_THRESHOLD} valid signatures is certified and can be
-          presented in the House; the government then has 45 days to respond (<Ext href={HOC_PETITIONS_ABOUT_URL}>how petitions work</Ext>).
-        </p>
-        {ready && (
+        {showCommunity ? <CaCommunity /> : (
           <>
-            <p className="text-xs text-gray-600 bg-white border border-gray-200 rounded-lg p-3 mb-4" data-testid="ca-pet-asof">
-              {num(doc.petitions.length)} e-petitions were open for signature when last verified against the House of Commons website,
-              {' '}{ottawaDate(doc.data_source_retrieved_at)}. Signature counts change continuously: the official page shows the current count.
-              This is not an official version.
+          <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3 mb-4" role="note" data-testid="ca-pet-official-note">
+            These are official petitions to the House of Commons of Canada. Civic Voice does not host, collect signatures for or
+            endorse them: each petition is read and signed only on <Ext href={HOC_PETITIONS_URL}>ourcommons.ca</Ext>, and the
+            House&apos;s own disclaimer applies. A petition with at least {CERTIFICATION_THRESHOLD} valid signatures is certified and can be
+            presented in the House; the government then has 45 days to respond (<Ext href={HOC_PETITIONS_ABOUT_URL}>how petitions work</Ext>).
+          </p>
+          {ready && (
+            <>
+              <p className="text-xs text-gray-600 bg-white border border-gray-200 rounded-lg p-3 mb-4" data-testid="ca-pet-asof">
+                {num(doc.petitions.length)} e-petitions were open for signature when last verified against the House of Commons website,
+                {' '}{ottawaDate(doc.data_source_retrieved_at)}. Signature counts change continuously: the official page shows the current count.
+                This is not an official version.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3" data-testid="ca-pet-filters">
+                <label className="text-xs text-gray-600 flex flex-col gap-1 sm:col-span-2">Search
+                  <input type="search" value={f.q} onChange={set('q')} placeholder="Petition number, subject, keyword or MP"
+                    aria-label="Search petitions" className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm" />
+                </label>
+                <label className="text-xs text-gray-600 flex flex-col gap-1">Subject
+                  <select value={f.category} onChange={set('category')} aria-label="Filter by subject" className={selectCls}>
+                    <option value="">All subjects ({categories.length})</option>
+                    {categories.map((c) => <option key={c.category} value={c.category}>{c.category} ({c.count})</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600 flex flex-col gap-1">Sponsoring MP
+                  <select value={f.personId} onChange={set('personId')} aria-label="Filter by sponsoring MP" className={selectCls}>
+                    <option value="">All MPs ({sponsors.length})</option>
+                    {sponsors.map((s) => <option key={s.personId} value={s.personId}>{s.name} ({s.count})</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600 flex flex-col gap-1">Sponsor&apos;s caucus
+                  <select value={f.caucus} onChange={set('caucus')} aria-label="Filter by caucus" className={selectCls}>
+                    <option value="">All caucuses</option>
+                    {caucuses.map((c) => <option key={c.caucus} value={c.caucus}>{c.caucus} ({c.count})</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600 flex flex-col gap-1">Closing
+                  <select value={f.closing} onChange={set('closing')} aria-label="Filter by closing date" className={selectCls}>
+                    <option value="">Any time</option>
+                    <option value="7">Within 7 days</option>
+                    <option value="30">Within 30 days</option>
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600 flex flex-col gap-1">Signatures
+                  <select value={f.reached} onChange={set('reached')} aria-label="Filter by signatures" className={selectCls}>
+                    <option value="">Any number</option>
+                    <option value="yes">{CERTIFICATION_THRESHOLD} or more</option>
+                    <option value="no">Fewer than {CERTIFICATION_THRESHOLD}</option>
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600 flex flex-col gap-1">Sort
+                  <select value={f.sort} onChange={set('sort')} aria-label="Sort petitions" className={selectCls}>
+                    <option value="closing">Closing soonest</option>
+                    <option value="signatures">Most signatures</option>
+                    <option value="newest">Newest</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-sm text-gray-700">
+                <span data-testid="ca-pet-count">{num(list.length)} petition{list.length === 1 ? '' : 's'}</span>
+                {filtered && <button type="button" onClick={() => setF({ ...NO_FILTERS, sort: f.sort })} className="text-xs text-blue-700 underline">Clear filters</button>}
+              </div>
+              <div className="space-y-3">
+                {list.slice(0, shown).map((p) => <PetitionCard key={p.number} p={p} onOpenMember={onOpenMember} canOpenMember={canOpenMember} />)}
+                {list.length === 0 && <p className="text-sm text-gray-600" data-testid="ca-pet-no-results">No petition matches these filters.</p>}
+              </div>
+              {list.length > shown && (
+                <button type="button" onClick={() => setShown((n) => n + PAGE)} className="mt-4 w-full py-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-700 hover:bg-gray-50" data-testid="ca-pet-more">
+                  Show more ({num(list.length - shown)} remaining)
+                </button>
+              )}
+              <p className="text-xs text-gray-500 mt-5" data-testid="ca-pet-notes">
+                Subjects and keywords are those the House assigns. Times are Ottawa time as published. Signatures by province or
+                territory are as published and can add up to less than the total. Petitions that have closed, been presented or
+                received a government response are on <Ext href={HOC_PETITIONS_URL}>ourcommons.ca</Ext>.
+              </p>
+            </>
+          )}
+          {!ready && loading && <p className="text-sm text-gray-600" data-testid="ca-pet-loading">Loading petitions…</p>}
+          {!ready && !loading && (
+            <p className="text-sm text-gray-600 bg-white border border-gray-200 rounded-lg p-3" data-testid="ca-pet-unavailable">
+              Petitions are not available in Civic Voice right now. See the <Ext href={HOC_PETITIONS_URL}>House of Commons petitions</Ext>.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3" data-testid="ca-pet-filters">
-              <label className="text-xs text-gray-600 flex flex-col gap-1 sm:col-span-2">Search
-                <input type="search" value={f.q} onChange={set('q')} placeholder="Petition number, subject, keyword or MP"
-                  aria-label="Search petitions" className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm" />
-              </label>
-              <label className="text-xs text-gray-600 flex flex-col gap-1">Subject
-                <select value={f.category} onChange={set('category')} aria-label="Filter by subject" className={selectCls}>
-                  <option value="">All subjects ({categories.length})</option>
-                  {categories.map((c) => <option key={c.category} value={c.category}>{c.category} ({c.count})</option>)}
-                </select>
-              </label>
-              <label className="text-xs text-gray-600 flex flex-col gap-1">Sponsoring MP
-                <select value={f.personId} onChange={set('personId')} aria-label="Filter by sponsoring MP" className={selectCls}>
-                  <option value="">All MPs ({sponsors.length})</option>
-                  {sponsors.map((s) => <option key={s.personId} value={s.personId}>{s.name} ({s.count})</option>)}
-                </select>
-              </label>
-              <label className="text-xs text-gray-600 flex flex-col gap-1">Sponsor&apos;s caucus
-                <select value={f.caucus} onChange={set('caucus')} aria-label="Filter by caucus" className={selectCls}>
-                  <option value="">All caucuses</option>
-                  {caucuses.map((c) => <option key={c.caucus} value={c.caucus}>{c.caucus} ({c.count})</option>)}
-                </select>
-              </label>
-              <label className="text-xs text-gray-600 flex flex-col gap-1">Closing
-                <select value={f.closing} onChange={set('closing')} aria-label="Filter by closing date" className={selectCls}>
-                  <option value="">Any time</option>
-                  <option value="7">Within 7 days</option>
-                  <option value="30">Within 30 days</option>
-                </select>
-              </label>
-              <label className="text-xs text-gray-600 flex flex-col gap-1">Signatures
-                <select value={f.reached} onChange={set('reached')} aria-label="Filter by signatures" className={selectCls}>
-                  <option value="">Any number</option>
-                  <option value="yes">{CERTIFICATION_THRESHOLD} or more</option>
-                  <option value="no">Fewer than {CERTIFICATION_THRESHOLD}</option>
-                </select>
-              </label>
-              <label className="text-xs text-gray-600 flex flex-col gap-1">Sort
-                <select value={f.sort} onChange={set('sort')} aria-label="Sort petitions" className={selectCls}>
-                  <option value="closing">Closing soonest</option>
-                  <option value="signatures">Most signatures</option>
-                  <option value="newest">Newest</option>
-                </select>
-              </label>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-sm text-gray-700">
-              <span data-testid="ca-pet-count">{num(list.length)} petition{list.length === 1 ? '' : 's'}</span>
-              {filtered && <button type="button" onClick={() => setF({ ...NO_FILTERS, sort: f.sort })} className="text-xs text-blue-700 underline">Clear filters</button>}
-            </div>
-            <div className="space-y-3">
-              {list.slice(0, shown).map((p) => <PetitionCard key={p.number} p={p} onOpenMember={onOpenMember} canOpenMember={canOpenMember} />)}
-              {list.length === 0 && <p className="text-sm text-gray-600" data-testid="ca-pet-no-results">No petition matches these filters.</p>}
-            </div>
-            {list.length > shown && (
-              <button type="button" onClick={() => setShown((n) => n + PAGE)} className="mt-4 w-full py-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-700 hover:bg-gray-50" data-testid="ca-pet-more">
-                Show more ({num(list.length - shown)} remaining)
-              </button>
-            )}
-            <p className="text-xs text-gray-500 mt-5" data-testid="ca-pet-notes">
-              Subjects and keywords are those the House assigns. Times are Ottawa time as published. Signatures by province or
-              territory are as published and can add up to less than the total. Petitions that have closed, been presented or
-              received a government response are on <Ext href={HOC_PETITIONS_URL}>ourcommons.ca</Ext>.
-            </p>
+          )}
+          <p className="text-xs text-gray-500 mt-6" data-testid="ca-pet-attribution">
+            Source: House of Commons of Canada, e-petitions (<Ext href={HOC_PETITIONS_URL}>ourcommons.ca/petitions</Ext>). Civic Voice lists
+            factual information (number, subject, keywords, dates, signature counts and the sponsoring MP) with a link to each official
+            petition; the text of petitions, the petitioners&apos; names and government responses are not reproduced. <Ext href={HOC_NOTICES_URL}>Important notices</Ext>
+          </p>
           </>
         )}
-        {!ready && loading && <p className="text-sm text-gray-600" data-testid="ca-pet-loading">Loading petitions…</p>}
-        {!ready && !loading && (
-          <p className="text-sm text-gray-600 bg-white border border-gray-200 rounded-lg p-3" data-testid="ca-pet-unavailable">
-            Petitions are not available in Civic Voice right now. See the <Ext href={HOC_PETITIONS_URL}>House of Commons petitions</Ext>.
-          </p>
-        )}
-        <p className="text-xs text-gray-500 mt-6" data-testid="ca-pet-attribution">
-          Source: House of Commons of Canada, e-petitions (<Ext href={HOC_PETITIONS_URL}>ourcommons.ca/petitions</Ext>). Civic Voice lists
-          factual information (number, subject, keywords, dates, signature counts and the sponsoring MP) with a link to each official
-          petition; the text of petitions, the petitioners&apos; names and government responses are not reproduced. <Ext href={HOC_NOTICES_URL}>Important notices</Ext>
-        </p>
       </div>
     </div>
   );
