@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, ExternalLink } from 'lucide-react';
+import { caNewsReactionsEnabled, REACTIONS_PRIVACY_POLICY } from '../utils/caNewsReactions';
 
 const LEGAL_PAGES = {
   privacy: {
@@ -34,7 +35,8 @@ const LEGAL_PAGES = {
   },
 };
 
-function PrivacyContent() {
+/** `reactionsEnabled`: the news-reactions section appears only in builds where that feature is switched on. */
+export function PrivacyContent({ reactionsEnabled = caNewsReactionsEnabled() }) {
   const sections = [
     {
       title: 'No account required',
@@ -52,13 +54,14 @@ function PrivacyContent() {
       title: 'No political profiles or voting recommendations',
       text: 'This app does not build political profiles about users. It does not track your political views, infer your voting intentions, or make voting recommendations based on your usage.',
     },
+    ...(reactionsEnabled ? [{ title: 'Reactions to official news', text: REACTIONS_PRIVACY_POLICY }] : []),
     {
       title: 'Location information',
       text: 'If you choose to use location features, your general location (province or region) may be used temporarily to show relevant local information. Precise GPS coordinates are not stored. Location data is not shared with third parties and is not retained after your session ends.',
     },
     {
       title: 'Analytics, accounts, and notifications',
-      text: 'Analytics, crash reporting, user accounts, push notifications, and email features are not currently enabled. If any of these are introduced in the future, this policy will be updated and users will be clearly informed before the feature is activated.',
+      text: `Analytics, crash reporting, user accounts, push notifications, and email features are not currently enabled${reactionsEnabled ? ', apart from the anonymous identifier created when you react to official news (see "Reactions to official news")' : ''}. If any of these are introduced in the future, this policy will be updated and users will be clearly informed before the feature is activated.`,
     },
     {
       title: 'Correction and contact submissions',

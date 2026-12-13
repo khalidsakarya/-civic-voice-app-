@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-SOP-004 |
-| **Version** | 0.1 |
+| **Version** | 0.2 |
 | **Status** | Draft |
 | **Owner** | Founder / Technical Lead |
 | **Effective Date** | TBD — pending review |
@@ -166,12 +166,26 @@ Access to Firestore collections must be scoped to what is needed:
 | `citizen_votes` | Admin SDK (data pipeline scripts); Firebase console (Technical Lead) |
 | Government data collections | Admin SDK (monthly update scripts); Firebase console (Technical Lead, Developer) |
 | Any collection holding potentially identifying data | Technical Lead only; reviewed quarterly |
+| `ca_news_reactions` ballots (pseudonymous; prepared, not active) | Clients only through the security rules (each identifier its own ballot). Admin SDK or console access only to act on a documented access or deletion request, or to produce aggregate totals approved under CV-POL-001 §4.7; never to export or analyse ballots identifier by identifier without a privacy review |
 
 **Step 6.4 — Firebase Authentication.**
 If Firebase Authentication is enabled (for future optional account features), user
 records must only be accessible by the Technical Lead and authorised server-side code.
 No developer should access raw user authentication records unless investigating a
 specific confirmed incident.
+
+**Step 6.5 — Anonymous sign-in for news reactions (prepared, not active).**
+Canadian news reactions use the Firebase Anonymous provider through a separate client app instance
+(`cv-news-reactions`). Before enabling it:
+
+- the Anonymous provider is enabled in `civic-voice-5ea94` only with the Founder's written approval, recorded with the
+  date and approver; no other provider settings change at the same time;
+- the `ca_news_reactions` rules are deployed first (Section 7), so the identifier cannot write anywhere else;
+- `REACT_APP_CA_NEWS_REACTIONS` is set on a Vercel Preview before Production.
+
+Anonymous identifiers are pseudonymous and are **not** proof of unique individuals: do not use them to count people,
+and do not link them to Community accounts, usage events or other data. Disabling the provider stops new identifiers;
+unsetting the flag hides reactions without deleting data.
 
 ---
 
@@ -201,6 +215,7 @@ For each Firestore collection, confirm:
 | **Admin SDK bypass** | Admin SDK (server-side) bypasses security rules — confirm only approved scripts use Admin SDK credentials |
 | **No wildcard write rules** | No rule permits unauthenticated writes to government data collections |
 | **Rate limiting** | Consider whether Firestore rules or Cloud Functions include rate limiting for write operations |
+| **Ballot-counter consistency** (`ca_news_reactions`, if deployed) | Counters change only with the caller's own ballot, by the exact step for a cast, switch or retraction; never negative; ballots owner-readable, never listable; `npm run test:rules:reactions` passes on the deployed text (including the concurrency cases) |
 
 **Step 7.3 — Record the review.**
 After each rules review, create a Firestore Rules Review Record (Section 19.2) noting:
@@ -488,7 +503,7 @@ expected for both authorised and unauthorised access patterns.
 The Technical Lead should configure alerts in GCP or Firebase for:
 
 - Unusually high Firestore write volumes (may indicate a runaway script or abuse)
-- Firebase Authentication anomalies (if authentication is enabled)
+- Firebase Authentication anomalies (if authentication is enabled), including a spike in anonymous sign-ups or in `ca_news_reactions` writes if news reactions are active
 - Billing anomalies that may indicate unauthorised resource use
 
 **Step 15.4 — Log retention.**
@@ -703,3 +718,4 @@ at the time of public launch.
 | Version | Date | Author | Change |
 |---|---|---|---|
 | 0.1 | 2026-07-26 | Founder / Technical Lead | Initial draft — Canadian launch scope |
+| 0.2 | 2026-12-13 | Prepared for review (pending owner review) | Canadian news reactions (prepared, not active): Step 6.3 `ca_news_reactions` access row, Step 6.5 anonymous sign-in controls, Step 7.2 ballot-counter consistency check, Step 15.3 alerts. |

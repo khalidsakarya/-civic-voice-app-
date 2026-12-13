@@ -1,8 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   officialNewsItems, royalAssentItems, NEWS_FILTERS, KIND_INFO, matchesFilter, siteName, formatDay, formatCheckedAt, filterCounts,
   OFFICIAL_NEWS_SOURCES, CA_NEWS_STALE_MS,
 } from '../utils/caOfficialNews';
+import {
+  isReactableId, readCountsCache, writeCountsCache, readMyReactions, writeMyReaction, applySteps, REACTION_ERROR,
+} from '../utils/caNewsReactions';
+import { browserStorage } from '../utils/browserCache';
+import { ReactionBar, ReactionsNotice } from './CaNewsReactions';
 
 const PAGE = 25;
 
@@ -15,7 +20,7 @@ function KindPill({ kind }) {
   return <span className={`inline-block font-semibold px-2 py-0.5 rounded border ${info.className}`} data-testid="ca-news-kind">{info.label}</span>;
 }
 
-function NewsCard({ item }) {
+function NewsCard({ item, reaction }) {
   return (
     <article className="bg-white rounded-lg border border-gray-200 p-4" data-testid="ca-news-card" data-kind={item.kind}>
       <p className="text-xs text-gray-600 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -33,6 +38,7 @@ function NewsCard({ item }) {
         <Ext href={item.url} testId="ca-news-source">Read on {siteName(item.url)}</Ext>
         {item.url_fr && <span lang="fr"><Ext href={item.url_fr} testId="ca-news-fr">Version française</Ext></span>}
       </p>
+      {reaction && <ReactionBar itemId={item.id} title={item.title} {...reaction} />}
     </article>
   );
 }
@@ -62,10 +68,14 @@ function RoyalAssentCard({ item, onOpenBill }) {
 
 /**
  * Canadian News & Announcements. Shows only the managed official document (news_alerts/ca-official-news) and Royal
- * Assent from the official bills; nothing generated (no costs, impact scores, summaries or votes). Without an approved
+ * Assent from the official bills; nothing generated (no costs, impact scores or summaries). Without an approved
  * document it says so and links to the official sources.
+ *
+ * `reactions` (a client from src/reactions/caNewsReactionsClient.js, or null when the feature is off) adds visitor
+ * reactions to official news and Gazette items, never to Royal Assent cards. Visitor reactions are stored apart from the
+ * official content (ca_news_reactions); counts are read only for the cards on screen and cached for 10 minutes.
  */
-export default function CaOfficialNews({ status = 'idle', doc = null, bills = [], onBack, onOpenBill, now = Date.now() }) {
+export default function CaOfficialNews({ status = 'idle', doc = null, bills = [], onBack, onOpenBill, now = Date.now(), reactions = null, storage = browserStorage() }) {
   const [filter, setFilter] = useState('all');
   const [shown, setShown] = useState(PAGE);
   const items = useMemo(() => officialNewsItems(doc), [doc]);
@@ -82,6 +92,46 @@ export default function CaOfficialNews({ status = 'idle', doc = null, bills = []
   }, [hasDoc, items, royal, filter]);
 
   const pick = (id) => { setFilter(id); setShown(PAGE); };
+
+  // ── visitor reactions (only when the feature is on) ──
+  const [reactionCounts, setReactionCounts] = useState({});
+  const [mine, setMine] = useState(() => (reactions ? readMyReactions(storage) : {}));
+  const [pending, setPending] = useState({});
+  const [reactError, setReactError] = useState({});
+  const visibleIds = useMemo(() => list.slice(0, shown).filter((i) => i.kind !== 'royal_assent' && isReactableId(i.id)).map((i) => i.id), [list, shown]);
+  const idsKey = visibleIds.join(',');
+  useEffect(() => {
+    if (!reactions || visibleIds.length === 0) return;
+    const { fresh, missing } = readCountsCache(storage, visibleIds);
+    if (Object.keys(fresh).length) setReactionCounts((prev) => ({ ...prev, ...fresh }));
+    if (missing.length === 0) return;
+    reactions.counts(missing)
+      .then((got) => { writeCountsCache(storage, got); setReactionCounts((prev) => ({ ...prev, ...got })); })
+      .catch(() => { /* counts stay "–"; reacting still works */ });
+  }, [reactions, idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onReact = useCallback(async (itemId, choice) => {
+    if (!reactions || pending[itemId]) return;
+    setPending((p) => ({ ...p, [itemId]: true }));
+    setReactError((e) => ({ ...e, [itemId]: null }));
+    try {
+      const res = await reactions.react(itemId, choice);
+      writeMyReaction(storage, itemId, res.next);
+      setMine((m) => ({ ...m, [itemId]: res.next }));
+      setReactionCounts((prev) => {
+        const next = applySteps(prev[itemId], res.steps);
+        writeCountsCache(storage, { [itemId]: next });
+        return { ...prev, [itemId]: next };
+      });
+    } catch (_) {
+      setReactError((e) => ({ ...e, [itemId]: REACTION_ERROR }));
+    } finally {
+      setPending((p) => ({ ...p, [itemId]: false }));
+    }
+  }, [reactions, pending, storage]);
+  const reactionFor = (item) => (reactions && isReactableId(item.id)
+    ? { counts: reactionCounts[item.id] || null, mine: mine[item.id] || null, pending: !!pending[item.id], error: reactError[item.id] || null, onReact }
+    : null);
 
   return (
     <div className="min-h-screen bg-gray-50" data-testid="ca-news">
@@ -120,13 +170,15 @@ export default function CaOfficialNews({ status = 'idle', doc = null, bills = []
           </p>
         )}
 
+        {reactions && hasDoc && <ReactionsNotice />}
+
         {filter === 'gazette' && hasDoc && (
           <p className="text-xs text-gray-600" data-testid="ca-news-gazette-note">Each entry is a Gazette issue as announced in the official feed (an extra edition can hold a single regulation). Part I publishes notices and proposed regulations; Part II publishes official regulations. Only the issues published on gazette.gc.ca are official.</p>
         )}
 
         {list.slice(0, shown).map((item) => (item.kind === 'royal_assent'
           ? <RoyalAssentCard key={item.id} item={item} onOpenBill={onOpenBill} />
-          : <NewsCard key={item.id} item={item} />))}
+          : <NewsCard key={item.id} item={item} reaction={reactionFor(item)} />))}
 
         {list.length === 0 && (hasDoc || filter === 'royal_assent') && <p className="text-sm text-gray-600" data-testid="ca-news-none">Nothing of this type in the period shown.</p>}
 
@@ -137,7 +189,7 @@ export default function CaOfficialNews({ status = 'idle', doc = null, bills = []
         )}
 
         <footer className="text-xs text-gray-500 pt-4 border-t border-gray-200 space-y-1" data-testid="ca-news-attribution">
-          <p>Sources: Canada.ca News Centre (Government of Canada departments), Office of the Prime Minister (pm.gc.ca), Canada Gazette (gazette.gc.ca) and LEGISinfo (Library of Parliament). Titles and excerpts are copied from the source. Civic Voice adds no summaries, ratings or cost estimates.</p>
+          <p>Sources: Canada.ca News Centre (Government of Canada departments), Office of the Prime Minister (pm.gc.ca), Canada Gazette (gazette.gc.ca) and LEGISinfo (Library of Parliament). Titles and excerpts are copied from the source. Civic Voice adds no summaries, ratings or cost estimates.{reactions ? ' Reactions come from visitors, not from Civic Voice or the Government of Canada.' : ''}</p>
           <p>Reproduced for non-commercial public information. This is not an official version; follow the links for the original.</p>
         </footer>
       </div>
