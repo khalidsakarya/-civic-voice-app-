@@ -154,8 +154,7 @@ function Analysis({ entry, departments, labels, onDepartment }) {
   );
 }
 
-function ContractList({ contracts, departments, labels, competitive, onOpen, org, setOrg, entry, selectionPerYear }) {
-  const [query, setQuery] = useState('');
+function ContractList({ contracts, departments, labels, competitive, onOpen, org, setOrg, query, setQuery, entry, selectionPerYear }) {
   const [method, setMethod] = useState('all');
   const [value, setValue] = useState('all');
   const [shown, setShown] = useState(PAGE);
@@ -241,10 +240,13 @@ function ContractList({ contracts, departments, labels, competitive, onOpen, org
  * Government Contracts: the federal proactive disclosure of contracts over $10,000. Counts and values are computed over
  * every disclosure record of the fiscal year; the list holds the largest contracts. Nothing is estimated or rated.
  */
-export default function CaContractsBrowser({ summary, status, fy, onFy, contracts, contractsStatus, onOpen, retrievedLabel, initialOrg = 'all', onOrgChange }) {
+export default function CaContractsBrowser({ summary, status, fy, onFy, contracts, contractsStatus, onOpen, retrievedLabel, initialOrg = 'all', onOrgChange, initialQuery = '', onQueryChange }) {
   const [tab, setTab] = useState('contracts');
   const [org, setOrgState] = useState(initialOrg);
   const setOrg = (o) => { setOrgState(o); if (onOrgChange) onOrgChange(o); };
+  // The contract search is kept here (not in the list) so it survives a fiscal-year change; global search can set it.
+  const [query, setQueryState] = useState(initialQuery);
+  const setQuery = (q) => { setQueryState(q); if (onQueryChange) onQueryChange(q); };
   if (status === 'loading' || status === 'idle') {
     return <p className="text-sm text-gray-500 italic py-8 text-center" role="status">Loading official data…</p>;
   }
@@ -293,7 +295,7 @@ export default function CaContractsBrowser({ summary, status, fy, onFy, contract
       {tab === 'analysis' && <Analysis entry={entry} departments={summary.departments} labels={summary.labels} onDepartment={showDepartment} />}
       {tab === 'contracts' && (contractsStatus === 'ready' && contracts ? (
         <ContractList contracts={contracts} departments={summary.departments} labels={summary.labels} competitive={summary.competitive}
-          onOpen={onOpen} org={org} setOrg={setOrg} entry={entry} selectionPerYear={summary.selectionPerYear} />
+          onOpen={onOpen} org={org} setOrg={setOrg} query={query} setQuery={setQuery} entry={entry} selectionPerYear={summary.selectionPerYear} />
       ) : contractsStatus === 'error' ? (
         <p className="text-sm text-gray-500 text-center py-6" data-testid="ca-contracts-list-unavailable">
           The contract list for {fyLabel(entry.fy)} could not be loaded. <Ext href={officialSearchUrl()}>Search the official records</Ext>
