@@ -44,9 +44,13 @@ snapshot; nothing is downloaded):
 node engine/canada-official-news-update.cjs --write --plan=<dir>/official-news-proposed.json --approved-sha256=<hash>
 ```
 
+**Done 2026-12-13 (approved):** created `news_alerts/ca-official-news` in `civic-voice-5ea94` at 19:58:22 UTC from plan
+`f5c4cf17a271e2fbec7aed7c27773b49ffc05be2eb41b9b23703e9364bd8e76a` (379 records, sources retrieved 19:48:24 UTC, content
+SHA-256 `62198d89259efa2d66e6d6c6a59a88d3d35ca8570fca7c3268831467f6b83814`); read-back verified. Legacy records unchanged.
+
 Later refreshes: `--write` alone (writes only when the content changed). The workflow
 `.github/workflows/canada-official-news-update.yml` runs three times a day only when the repository variable
-`CA_NEWS_AUTO_UPDATE_ENABLED` is `true`; manual runs default to check.
+`CA_NEWS_AUTO_UPDATE_ENABLED` is `true`; manual runs default to check. The variable is not set: automatic refresh remains disabled.
 
 A run FAILS (nothing written) when a feed cannot be read, redirects off its official host or changes structure, an
 item has a bad link or date, a count is implausible, a source is stale or the document is too large. It is BLOCKED
