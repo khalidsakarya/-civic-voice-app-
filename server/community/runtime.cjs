@@ -10,7 +10,8 @@
  * - CV_COMMUNITY_SCREENING_PROVIDER          optional, default 'manual'.
  * - CV_COMMUNITY_REQUIRE_APP_CHECK='true'    optional; refuse requests without a valid App Check token.
  *
- * Refuses to run on a Vercel Production deployment unless CV_COMMUNITY_ALLOW_PRODUCTION is 'true' (not set anywhere yet).
+ * Always refuses to run on a Vercel Production deployment (VERCEL_ENV or VERCEL_TARGET_ENV 'production'). There is no
+ * environment-variable override: enabling Production needs a reviewed code change, not just a dashboard setting.
  * In emulator tests (FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST set) no service account is needed.
  */
 const { ApiError } = require('./http.cjs');
@@ -23,12 +24,14 @@ let cached = null;
 
 function notAvailable(reason) {
   console.error(`[community-api] not available: ${reason}`);
-  return new ApiError(503, 'not_available', 'Community participation is not available right now.');
+  const err = new ApiError(503, 'not_available', 'Community participation is not available right now.');
+  err.reason = reason; // server-side only; never sent to the browser
+  return err;
 }
 
 function createDeps(env = process.env) {
   if (env.CV_COMMUNITY_API_ENABLED !== 'true') throw notAvailable('CV_COMMUNITY_API_ENABLED is not true');
-  if (env.VERCEL_ENV === 'production' && env.CV_COMMUNITY_ALLOW_PRODUCTION !== 'true') throw notAvailable('production is not enabled');
+  if (env.VERCEL_ENV === 'production' || env.VERCEL_TARGET_ENV === 'production') throw notAvailable('production deployments are not enabled');
 
   let hmacKey;
   try { hmacKey = decodeHmacKey(env.CV_COMMUNITY_INVITE_HMAC_KEY); } catch (err) { throw notAvailable(err.message); }
