@@ -55,7 +55,9 @@ describe('start-up reads', () => {
     expect(submit).toMatch(/addDoc\(collection\(db, 'citizen_votes'\)/);
   });
 
-  test('news alerts are cached for 15 minutes with a stale fallback', () => {
-    expect(app).toMatch(/key: 'news_alerts:CA',\s*ttlMs: 15 \* 60 \* 1000/);
+  test('news_alerts is not read at start-up (unverified records; the bell uses LEGISinfo bill stages)', () => {
+    expect(app).not.toMatch(/news_alerts:CA/);
+    expect(app).not.toMatch(/orderBy\('timestamp', 'desc'\)/);
+    expect(app).toMatch(/const caWhatsNewEvents = useMemo\(\(\) => billStageEvents\(bills\), \[bills\]\);/);
   });
 });
