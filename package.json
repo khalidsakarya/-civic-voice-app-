@@ -8,6 +8,7 @@
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^13.5.0",
     "firebase": "^12.10.0",
+    "firebase-admin": "^13.10.0",
     "lucide-react": "^0.563.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -35,7 +36,9 @@
     "test:rules": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules.cjs\"",
     "test:rules:ministers": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-ministers.cjs\"",
     "test:rules:voting": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-voting.cjs\"",
-    "test:rules:community": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-community.cjs\""
+    "test:rules:community": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-community.cjs\"",
+    "test:community:unit": "node --test server/community/__tests__/unit.test.cjs",
+    "test:community:api": "firebase emulators:exec --config server/community/__tests__/firebase.json --only firestore,auth --project demo-civic-community \"node --test --test-concurrency=1 server/community/__tests__/api.test.cjs\""
   },
   "eslintConfig": {
     "extends": [
@@ -60,7 +63,6 @@
     "@tailwindcss/postcss": "^4.1.18",
     "autoprefixer": "^10.4.24",
     "dotenv": "^17.3.1",
-    "firebase-admin": "^13.8.0",
     "pdf-parse": "^1.1.1",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.3.0",

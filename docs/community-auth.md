@@ -58,7 +58,8 @@ Planned design:
 
 1. **Invitations stay on the server.**
    - The founder records each invitation with an engine script: dry-run by default, Admin SDK, project guard.
-   - It is stored in `community_invites/{sha256(lower-cased email)}` as `{ status, created_at, expires_at }`.
+   - It is stored in `community_invites/{HMAC-SHA-256(server secret, lower-cased email)}` as `{ status, created_at, expires_at }`
+     (Stage 2 uses a keyed HMAC, not plain SHA-256; see `docs/community-stage2.md`).
    - Browsers cannot read or write this collection (see the rules).
 2. **Joining.** The signed-in person confirms the 18+ acknowledgement. The Community tab then calls
    `POST /api/community/join` (Vercel) with the Firebase ID token and an App Check token.

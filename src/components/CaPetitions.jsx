@@ -94,7 +94,7 @@ const TABS = [
  */
 export default function CaPetitions({
   doc = null, status = 'idle', onBack = () => {}, onOpenMember = () => {}, canOpenMember = () => false, initialFilters = {}, onFiltersChange = () => {},
-  communityEnabled = false, communityAuthEnabled = false,
+  communityEnabled = false, communityAuthEnabled = false, communitySubmitEnabled = false,
 }) {
   // Returning from a sign-in email opens the Community tab, where the sign-in is completed.
   const [tab, setTab] = useState(() => (communityEnabled && communityAuthEnabled && isEmailLinkCallback(window.location.href) ? 'community' : 'official'));
@@ -135,7 +135,7 @@ export default function CaPetitions({
         </div>
       </div>
       <div className="max-w-4xl mx-auto px-4 py-4 sm:py-6">
-        {showCommunity ? <CaCommunity authEnabled={communityAuthEnabled} /> : (
+        {showCommunity ? <CaCommunity authEnabled={communityAuthEnabled} submitEnabled={communitySubmitEnabled} /> : (
           <>
           <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3 mb-4" role="note" data-testid="ca-pet-official-note">
             These are official petitions to the House of Commons of Canada. Civic Voice does not host, collect signatures for or

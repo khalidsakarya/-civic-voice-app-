@@ -18,6 +18,15 @@ export function communityAuthEnabled(env = process.env) {
   return env.NODE_ENV === 'development' || env.REACT_APP_CA_COMMUNITY_AUTH === 'true';
 }
 
+/**
+ * Stage 2 participation (joining with an invitation, submitting for review) appears only where sign-in is enabled and
+ * REACT_APP_CA_COMMUNITY_SUBMIT is exactly 'true' (a Vercel Preview branch until approved). Showing the form allows
+ * nothing by itself: the server checks the invitation, the membership and the limits on every request.
+ */
+export function communitySubmitEnabled(env = process.env) {
+  return communityAuthEnabled(env) && env.REACT_APP_CA_COMMUNITY_SUBMIT === 'true';
+}
+
 /** Version of the pilot eligibility wording (18+ and community rules); the server will record it with the acknowledgement. */
 export const ELIGIBILITY_VERSION = 'pilot-2026-12';
 export const MIN_AGE = 18;

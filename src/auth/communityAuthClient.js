@@ -66,6 +66,13 @@ export function createCommunityAuthClient({ load = sdk, storage = defaultStorage
       }
     },
 
+    /** The signed-in person's ID token for the community API (forceRefresh after the server changes their claims). */
+    async getIdToken(forceRefresh = false) {
+      const { auth } = await load();
+      if (!auth.currentUser) return null;
+      return auth.currentUser.getIdToken(forceRefresh);
+    },
+
     async signOut() {
       const { m, auth } = await load();
       return m.signOut(auth);
