@@ -106,6 +106,8 @@ import CaQuestionPeriod, { CaMpHouseActivity } from './components/CaQuestionPeri
 import { CA_QP_COLLECTION, CA_QP_DOC_ID, CA_QP_CACHE_KEY, CA_QP_CACHE_TTL_MS, isManagedQpDoc, hubCardMeta as caQpHubMeta, qpSearchItems as caQpSearchItems, peekQpDoc } from './utils/canadianQuestionPeriod';
 import CaPetitions from './components/CaPetitions';
 import CaOfficialNews from './components/CaOfficialNews';
+import { caNewsReactionsEnabled } from './utils/caNewsReactions';
+import { caNewsReactionsClient } from './reactions/caNewsReactionsClient';
 import { CA_NEWS_COLLECTION, CA_NEWS_DOC_ID, CA_NEWS_CACHE_KEY, CA_NEWS_CACHE_TTL_MS, isManagedCaNewsDoc } from './utils/caOfficialNews';
 import { communityPreviewEnabled } from './utils/communityPetitions';
 import { communityAuthEnabled, communitySubmitEnabled, isEmailLinkCallback } from './utils/communityAuth';
@@ -37160,6 +37162,7 @@ function App() {
       {view === 'election-tracker' && renderElectionTracker()}
       {view === 'news-canada' && (
         <CaOfficialNews
+          reactions={caNewsReactionsEnabled() ? caNewsReactionsClient() : null}
           status={caNews.status}
           doc={caNews.doc}
           bills={bills}
