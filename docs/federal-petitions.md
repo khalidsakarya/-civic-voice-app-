@@ -68,6 +68,22 @@ and electronic petitions of the current Parliament). Its download, and the site'
 reCAPTCHA Enterprise token, as do filtered searches (text, type, status, keyword, sponsor or sort order). Civic Voice
 never bypasses or automates a CAPTCHA, so those routes are closed to an automated refresh.
 
+**Re-checked on 2026-12-13.** The Open Data catalogue still lists the Petitions feed
+(`https://petitions.ourcommons.ca/en/Petition/Search?Category=All&output=xml`). One plain request, without a CAPTCHA
+token, returned the HTML search page asking for a reCAPTCHA token, not XML. Even if it were open, it would not replace
+the current method on its own:
+- **Missing fields:** the feed's documented fields include the status, number, title, sponsor and the sponsor's
+  constituency, caucus and province, signature counts by province, and opening and closing times. They do not include
+  the House's subject category and keywords, or the sponsor's PersonId, which the page uses.
+- **Extra personal information:** it includes the petitioner's first and last name, which Civic Voice would have to
+  discard.
+- **Wider scope:** it covers every paper and electronic petition of the current Parliament, not only those open for
+  signature.
+
+The catalogue describes open data in general as data that can be freely shared and used. It names no licence for the
+Petitions feed and does not change the Speaker's Permission. If the House later offers documented, token-free access
+to the feed, reassess it: one request instead of about 126, with category and keywords still needing another source.
+
 **The listing Civic Voice uses is not a documented data interface.**
 - `SearchAsync` is the request the public search page makes in the background. The page itself does not ask for a
   CAPTCHA for the unfiltered list.
@@ -153,6 +169,16 @@ and the page notes that it can add up to less than the total. A breakdown larger
   (`docs/mp-roster-licence-request.md`).
 - **Before the first import is approved,** the Founder records in SRC-FED-019 either a decision that the use is
   non-commercial or the House's answer.
+- **Founder position, recorded 2026-12-13** (in SRC-FED-019):
+  - Civic Voice is currently intended for non-commercial public-information use.
+  - This holds only while no advertising, paid features, sponsorship or other commercial use is active. On 2026-12-13
+    none was found in the app code or on the live site.
+  - This is Civic Voice's own reading of the Speaker's Permission. It is **not** a licence, authorization or
+    confirmation from the House of Commons, and the House has not been asked yet.
+  - **Before any monetization or commercial reuse** (advertising, paid features, sponsorship, or reuse or resale of the
+    data), reassess this source and, where needed, obtain written authorization from the Office of the Speaker first.
+    Until then, switch off or remove the petitions data.
+  - Data-access and reliability questions stay open, so automatic refreshes stay off.
 
 ### Attribution
 
