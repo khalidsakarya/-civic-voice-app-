@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-POL-001 |
-| **Version** | 0.2 |
+| **Version** | 0.3 |
 | **Status** | Draft |
 | **Owner** | Founder / Privacy Lead |
 | **Effective Date** | TBD — pending legal review |
@@ -127,6 +127,58 @@ If you grant your browser's notification permission when the App asks (after you
 we will rely on your express consent, and you will be able
 to opt out at any time. See Section 11 for more detail.
 
+#### 4.7 Reactions to Official News (Prepared — Not Currently Active)
+
+> **Status:** built but switched off (`REACT_APP_CA_NEWS_REACTIONS`). This section must be reviewed and approved, and
+> the in-app Privacy page updated, before the feature is enabled. **[DRAFT, TBD pending owner / legal review.]**
+
+On Canada → News & Announcements, you may choose to react to an official news release, statement or Canada Gazette
+issue with **Like**, **Concerned** or **Dislike**. Reacting is optional and needs no account, name or email address.
+Royal Assent entries do not take reactions.
+
+**What is recorded.** The first time you react, Firebase Authentication (Google) creates an **anonymous account** for
+your browser, identified by a random string (the "anonymous identifier", a Firebase UID). We then store:
+
+- a **ballot**: the item reacted to (its official item ID), your reaction, and the server times it was first cast and
+  last changed, filed under your anonymous identifier; one ballot per identifier per item;
+- the item's **public totals** (number of Likes, Concerned and Dislikes, and the time of the last change), which hold
+  no identifier.
+
+Your browser also keeps, on your device only, the anonymous identifier and a list of the reactions it made, to
+highlight your buttons.
+
+**What is not recorded with a ballot:** your name, email address, province, location, IP address, demographics,
+device details, or any inferred interest. Ballots are not combined with usage events or any other information about
+you. Firebase Authentication, as our service provider, processes technical data such as IP addresses when it creates
+and maintains anonymous accounts, including to limit abuse (see Sections 8 and 17).
+
+**A pseudonymous identifier, not a person.** The anonymous identifier is a **pseudonymous** identifier: it lets us keep
+one reaction per identifier per item and let that identifier change or remove it, but it does not tell us who you are,
+and it is **not proof of a unique individual**. One person can have several identifiers (a private window, another
+browser or device, or cleared browser data each start a new one), and anyone can react. Reaction totals are therefore
+**not one per person, not a poll and not representative of Canadians**, and we do not present them as such.
+
+**Why we collect it (present purposes only):**
+
+1. to show the public totals for each official item;
+2. to keep one reaction per identifier per item, and to let you change or remove yours;
+3. to protect the feature's integrity (security rules, abuse prevention) and operate it.
+
+Reactions to government announcements may reveal views on public matters, so we treat ballots as potentially
+sensitive and keep them to the minimum above. Totals may later contribute to **aggregate statistical analysis** (for
+example how totals for announcements change over time) **only after a privacy review and any consent that review
+requires**. The following are **not** permitted without a separate privacy review and any necessary consent, completed
+**before** implementation:
+
+- profiling individuals or analysing reactions identifier by identifier;
+- inferring political opinions, sensitive interests or other characteristics of a person;
+- using ballots, or data derived from them, to train or evaluate AI or machine-learning models;
+- combining ballots with other data about a visitor, or sharing ballot-level data with anyone.
+
+**Changing or removing a reaction.** Select a different button to change your reaction; select the same button again to
+remove it. Removing deletes your ballot and subtracts it from the totals. This works only from the browser that holds
+the same anonymous identifier. See Section 12 for retention and Section 14 for requests.
+
 ---
 
 ### 5. Information We Do Not Intentionally Collect
@@ -138,8 +190,9 @@ We do not intentionally collect, and have designed the App to avoid collecting:
   and are then discarded. Precise GPS coordinates are not stored, logged, or transmitted.
 - **Your name, date of birth, SIN, health information, or financial information.**
 - **Political opinions, party affiliations, or voting intentions** — citizen-opinion votes
-  are anonymous and are not linked to your identity. Civic Voice does not create political
-  profiles of users.
+  are anonymous and are not linked to your identity. Reactions to official news (Section 4.7, not currently active)
+  are linked only to a pseudonymous anonymous identifier, never to your name or contact details. Civic Voice does not
+  create political profiles of users and does not infer political opinions from reactions.
 - **Advertising identifiers or cross-app tracking identifiers** — the App does not use
   advertising SDKs or participate in behavioural advertising.
 - **Children's personal information** — see Section 16.
@@ -157,6 +210,8 @@ We use the personal information we collect for the following purposes only:
 | Respond to feedback or correction requests (future) | Name/email if provided by user | Consent |
 | Hold a notification token and the chosen alert topic so notifications can reach opted-in users (no automated sender is deployed; sending is future) | Notification token, alert topic, timestamp | Consent |
 | Security, abuse prevention, and infrastructure operation | Server/hosting logs (IP address via platform) | Legitimate interest |
+| Show public totals of reactions to official news; keep one reaction per identifier per item and let it be changed or removed (Section 4.7; **not currently active**) | Anonymous identifier (Firebase UID), item ID, reaction, server times | **[TBD — legal review.]** Proposed: consent, given by choosing to react after the notice on the page |
+| Aggregate statistical analysis of reaction totals (**future; only after a privacy review and any consent it requires**) | Totals per item and time; no identifiers | **[TBD — requires a separate privacy review before any use]** |
 
 **We do not sell your personal information to any third party.**
 **We do not use your personal information to serve you advertising.**
@@ -193,6 +248,7 @@ We use the following service providers (data processors) to operate Civic Voice 
 |---|---|---|---|
 | **Vercel Inc.** | Web hosting and serverless API functions | Server request logs (including IP address) | United States — see Section 17 |
 | **Google LLC — Firebase / Firestore** | Database (anonymous vote counts) | Anonymous vote records; province/territory label | United States — see Section 17 |
+| **Google LLC — Firebase Authentication** (only when news reactions are active, Section 4.7) | Creates and keeps the anonymous identifier for a browser that reacts | Anonymous account (random UID, creation and last sign-in times); technical data such as IP address for abuse protection | United States — see Section 17 |
 
 We have, or will enter into, data processing agreements with each service provider that
 restrict how they may use data we share with them.
@@ -251,6 +307,10 @@ If push notifications or email communications are introduced in the future:
 | Data | Retention Period |
 |---|---|
 | Anonymous citizen-opinion vote records (Firestore) | TBD — retained as aggregate; individual records deleted on verified request |
+| News reaction ballots (Firestore `ca_news_reactions/{item}/ballots/{identifier}`, Section 4.7) | Until you remove the reaction, the ballot is deleted on request, or the feature is retired. **[TBD — owner / legal decision: a maximum period after which ballots are deleted and totals kept.]** |
+| News reaction totals (Firestore `ca_news_reactions/{item}`; no identifier) | Kept as aggregate statistics while the feature operates and afterwards for aggregate analysis, subject to the review in Section 4.7 |
+| Anonymous Firebase Authentication accounts (Section 4.7) | **[TBD — owner / legal decision.]** They persist until deleted. Automatic deletion of inactive anonymous accounts is a Firebase Identity Platform option that is not configured. Deleting an account does not by itself delete its ballots |
+| Reaction identifier and reaction list in your browser | Until you clear your browser data; we do not hold a copy of the list |
 | First-party usage events (Firestore `user_events`) | TBD — no deletion or expiry mechanism identified; owner / legal decision |
 | Notification tokens (Firestore `fcm_tokens`, only with news alerts) | TBD — no deletion or expiry mechanism identified; owner / legal decision |
 | App preferences (localStorage, device only) | Until you clear app/browser data or uninstall; we do not hold a copy |
@@ -260,6 +320,12 @@ If push notifications or email communications are introduced in the future:
 
 When personal information is no longer required for the purpose it was collected, we will
 delete it or render it non-identifying.
+
+**Lost anonymous identifiers (news reactions).** If your browser's anonymous identifier is lost (you cleared site data,
+used a private window that has closed, or changed browser or device), the reactions made with it **stay in the totals,
+and they can no longer be changed or removed from the App**. Civic Voice cannot find them from your name, email or
+device, because it does not hold those. Removing a reaction before clearing your browser data is the reliable way to
+withdraw it.
 
 ---
 
@@ -272,7 +338,9 @@ loss, theft, unauthorised access, disclosure, copying, use, or modification, inc
   TLS/HTTPS encryption.
 - **Access controls** — database collections containing any personal or potentially
   identifying information are access-restricted; anonymous vote records are write-accessible
-  to the App but not bulk-readable by clients.
+  to the App but not bulk-readable by clients. News reaction ballots (Section 4.7) can be read only by the identifier
+  that cast them and can never be listed; the public totals can change only together with a matching ballot change,
+  as enforced by the database security rules.
 - **Data minimisation** — we design features to collect the minimum information necessary.
   For example, if location permission is granted, coordinates are processed in-memory only
   to resolve province/territory and are not stored.
@@ -301,6 +369,12 @@ To exercise any of these rights, please contact us at:
 Please include enough information to allow us to identify and respond to your request.
 We will acknowledge your request within **10 business days** and aim to respond fully within
 **30 days**, or notify you if more time is required.
+
+**News reactions (Section 4.7).** You can remove your own reaction at any time from the browser that made it, by
+selecting the same button again. Because ballots are filed only under a pseudonymous identifier, we can act on an
+access or deletion request for a ballot only if you give us that identifier from the same browser **[TBD — how the App
+shows it; owner decision]**. Without it we cannot locate your ballots, and we will tell you so. Totals that no longer
+include an identifier are aggregate statistics, not your personal information.
 
 If you are unsatisfied with our response, you may contact the **Office of the Privacy
 Commissioner of Canada (OPC)** at [www.priv.gc.ca](https://www.priv.gc.ca).
@@ -350,7 +424,8 @@ privacy legislation. We mitigate this risk by:
 - Using service providers that have published data processing agreements and comply with
   recognised transfer mechanisms.
 - Minimising the personal information that reaches our providers (e.g., anonymous votes
-  contain no user identifier).
+  contain no user identifier; news reaction ballots, if activated, contain only a pseudonymous identifier, the item,
+  the reaction and server times).
 
 By using Civic Voice Canada, you acknowledge that your information may be processed outside
 Canada in jurisdictions where different privacy laws apply.
@@ -400,3 +475,4 @@ Website: [www.priv.gc.ca](https://www.priv.gc.ca)
 |---------|------|--------|--------|
 | 0.1 | 2026-07-26 | Founder / Privacy Lead | Initial draft — Canadian launch scope |
 | 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | Sections 4.2, 4.6, 6, 9, 11 and 12 corrected to match the implementation: a push-notification token is registered after opt-in; first-party usage events are recorded automatically; the vote-record fields. Manual sending is UNCONFIRMED. Wording is a placeholder pending legal review. See CV-ISS-022. |
+| 0.3 | 2026-12-13 | Prepared for review (pending owner / legal review) | Prepared, not active: Section 4.7 Reactions to Official News (pseudonymous Firebase anonymous identifier, not proof of a unique individual; ballot fields; present purposes; aggregate analysis only after review; profiling, sensitive inference, AI training and data combination require a separate review and consent first; changing and removing). Sections 5, 6, 8, 12 (ballot, totals and anonymous-account retention; lost identifiers), 13, 14 and 17 updated accordingly. The feature stays off until this version is approved. |

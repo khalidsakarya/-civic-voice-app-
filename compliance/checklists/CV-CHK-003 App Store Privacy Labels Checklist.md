@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-CHK-003 |
-| **Version** | 0.2 |
+| **Version** | 0.3 |
 | **Status** | Draft |
 | **Owner** | Founder / Privacy Lead |
 | **Effective Date** | TBD — pending review |
@@ -137,7 +137,7 @@ checklist, CV-REG-002, and CV-POL-001 before the next App Store update is submit
 | PC-01 | Contact Info | **Name** | No name collected — app does not require accounts or name entry | | Declare as Not Collected | No | No | — | Not in CV-REG-002 | | | Confirm no name field exists in any form, feedback, or correction request flow in submitted build |
 | PC-02 | Contact Info | **Email address** | No email collected — accounts not enabled; feedback form not deployed | | Not Collected — Feature Not Enabled | No | No | — | CV-REG-002: Email address row (future only) | | | Re-assess if feedback form or accounts are deployed before submission |
 | PC-03 | Contact Info | **Phone number** | Not collected | | Declare as Not Collected | No | No | — | Not in CV-REG-002 | | | Confirm no phone number field exists |
-| PC-04 | Identifiers | **User ID / Firebase UID** | Firebase Authentication not enabled — no user accounts | | Not Collected — Feature Not Enabled | No | No | — | CV-REG-002: Firebase UID row (future only) | | | Re-assess if accounts are enabled before submission |
+| PC-04 | Identifiers | **User ID / Firebase UID** | Firebase Authentication not enabled — no user accounts | | Not Collected — Feature Not Enabled | No | No | — | CV-REG-002: Firebase UID row (future only); Anonymous reaction identifier row | | | Re-assess if accounts are enabled before submission. **If news reactions are enabled in the submitted build** (`REACT_APP_CA_NEWS_REACTIONS`), a Firebase anonymous UID is created on the first reaction: Declare as Collected (User ID), Linked to User: Potentially (pseudonymous; not linked to a name or email), Tracking: No, Purpose: App Functionality. See USC-04. |
 | PC-05 | Identifiers | **Device ID** | No advertising ID or cross-app tracking ID collected; no analytics SDK deployed | | Pending Decision | No | No | — | CV-REG-002: Device/browser identifiers row | | | Confirm no analytics or advertising SDK is integrated in the submitted build. Depends on CV-ISS-006 (analytics) and CV-ISS-007 (crash reporting). |
 
 ---
@@ -168,6 +168,7 @@ checklist, CV-REG-002, and CV-POL-001 before the next App Store update is submit
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | USC-01 | User Content | **User feedback / correction request text** | No feedback form or correction request form deployed in current build | | Not Collected — Feature Not Enabled | No | No | — | CV-REG-002: User feedback / correction request text row | | | Re-assess if an in-app feedback or correction request form is deployed before submission. |
 | USC-02 | User Content | **Citizen-opinion votes (Support / Concern / Oppose)** | Anonymous vote records written to Firestore: `{ politicianId (the item voted on), voteType, userRegion, country, timestamp }` — no user identifier | | Declare as Collected | No — no UID, IP, or device ID in schema | No | App Functionality | CV-REG-002: Anonymous citizen-opinion vote record row | | | Not linked to user identity. Declare under User Content or Other User Content. Purpose: App Functionality (aggregating public civic opinion counts). |
+| USC-04 | User Content | **Reactions to official Canadian news (Like / Concerned / Dislike)** | **Prepared, not active**: ballot `{ reaction, created, updated }` filed under the Firebase anonymous UID in `ca_news_reactions/{itemId}/ballots/{uid}`; public totals per item | Rules proposal `docs/firestore-rules-proposal/news-reactions/`; emulator tests | If enabled: Declare as Collected (Other User Content) · If disabled: Not Collected — Feature Not Enabled | Potentially (pseudonymous UID) | No | App Functionality | CV-REG-002: News reaction ballot row | | | Not used for analytics, advertising or profiling. Any future aggregate analysis needs a privacy review first, and the label must then be re-assessed. |
 | USC-03 | User Content | **Followed officials / followed topics (Follow feature)** | Follow state stored in localStorage only — not transmitted to any server | | Declare as Not Collected | No | No | — | CV-REG-002: Local saved preferences row | | | Follow state never leaves the device. Confirm by code review that follow state is not synced to Firestore or any server. |
 
 ---
@@ -204,7 +205,7 @@ checklist, CV-REG-002, and CV-POL-001 before the next App Store update is submit
 | Item ID | Apple Privacy Area | Data Type / Practice | Current App Status | Evidence | Label Decision | Linked to User? | Used for Tracking? | Purpose | Related Privacy Data Map Row | Reviewer | Date | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | SEN-01 | Sensitive Info | **Advertising identifiers** | No advertising SDK or IDFA/GAID use | | Declare as Not Collected | No | No | — | CV-REG-002: Device/browser identifiers row | | | Confirm by code review and SDK audit that no advertising identifier is accessed |
-| SEN-02 | Sensitive Info | **Political profile / voting intention / party affiliation** | Not collected — citizen-opinion votes are anonymous and not linked to identity or party | | Declare as Not Collected | No | No | — | CV-REG-002: Political profiling row | | | CV-POL-001 explicitly states Civic Voice does not create political profiles. Confirm no inferred political data is stored. |
+| SEN-02 | Sensitive Info | **Political profile / voting intention / party affiliation** | Not collected — citizen-opinion votes are anonymous and not linked to identity or party | | Declare as Not Collected | No | No | — | CV-REG-002: Political profiling row | | | CV-POL-001 explicitly states Civic Voice does not create political profiles. Confirm no inferred political data is stored. If news reactions are enabled: confirm ballots hold only the reaction, item and server times under a pseudonymous UID, and that no profile or inference is derived from them (CV-POL-001 §4.7). |
 | SEN-03 | Sensitive Info | **Other sensitive information** (race, religion, health, union membership, sexual orientation, immigration status, biometric data) | Not collected | | Declare as Not Collected | No | No | — | Not in CV-REG-002 | | | Confirm by code review. Civic Voice Canada has no features that would collect this data. |
 | SEN-04 | Health and Fitness | **Health or fitness data** | Not collected | | Not Applicable | No | No | — | Not in CV-REG-002 | | | Not relevant to a civic information app |
 | SEN-05 | Contacts | **Contacts** | Not collected | | Not Applicable | No | No | — | Not in CV-REG-002 | | | App does not access device contacts |
@@ -224,7 +225,7 @@ service integrated into the submitted build.
 | **Firebase Analytics** | Confirm | If integrated: device ID, usage events, demographics | Declare as Collected if integrated | TBD | | | Depends on CV-ISS-006. If not integrated in submitted build: Not Collected — Feature Not Enabled. |
 | **Firebase Crashlytics** | Confirm | If integrated: crash reports, device info, OS version, stack traces | Declare as Collected if integrated | TBD | | | Depends on CV-ISS-007. If not integrated in submitted build: Not Collected — Feature Not Enabled. |
 | **Firebase Cloud Messaging (FCM)** | Confirm | If integrated: push notification token, device info | Declare as Collected if token registered | TBD | | | Depends on CV-ISS-008. **2026-11-25 correction:** token registration is implemented; declare as Collected unless the feature is removed or disabled in the submitted build. If not deployed: Not Collected — Feature Not Enabled. |
-| **Firebase Authentication** | Confirm | If enabled: user ID, email, sign-in metadata | Declare as Collected if enabled | TBD | | | Depends on CV-ISS-008. If not enabled in submitted build: Not Collected — Feature Not Enabled. |
+| **Firebase Authentication** | Confirm | If enabled: user ID, email, sign-in metadata | Declare as Collected if enabled | TBD | | | Depends on CV-ISS-008. If not enabled in submitted build: Not Collected — Feature Not Enabled. Two separate uses: Community sign-in (Google / email link; preview only) and **anonymous sign-in for news reactions** (prepared; Anonymous provider not enabled in `civic-voice-5ea94`). Check each against the submitted build. |
 | **Any other third-party SDK** | Confirm before submission | TBD | TBD | TBD | | | List all SDKs present in the build — including any UI libraries, charting libraries, or HTTP clients that make network requests |
 
 ---
@@ -257,6 +258,8 @@ Complete this section before finalising LOC-01 and LOC-02 label decisions.
 | AUTH-R-03 | If enabled: CV-REG-002 Firebase UID row updated | | | | |
 | AUTH-R-04 | If enabled: CV-POL-001 §4.4 updated and reviewed | | | | |
 | AUTH-R-05 | If not enabled: confirmed by build review that Firebase Auth SDK is not initialised | | | | |
+| AUTH-R-06 | News reactions: confirm whether `REACT_APP_CA_NEWS_REACTIONS` is `true` in the submitted build and whether the Anonymous provider is enabled; when off, the Auth SDK loads only on a reaction, so none is created | | | | |
+| AUTH-R-07 | If news reactions are enabled: anonymous UID declared (PC-04), reactions declared (USC-04), CV-POL-001 §4.7 approved, in-app Privacy page shows the reactions section | | | | |
 
 ---
 
@@ -356,3 +359,4 @@ Privacy Lead and Founder have signed off.
 |---|---|---|---|
 | 0.1 | 2026-08-02 | Founder / Privacy Lead | Initial draft — Canadian launch scope |
 | 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | ID-01 and the FCM SDK row corrected: token registration is implemented. See CV-ISS-022. |
+| 0.3 | 2026-12-13 | Prepared for review (pending owner / legal review) | Canadian news reactions (prepared, not active): PC-04 note on the Firebase anonymous UID, new USC-04, SEN-02 note, Firebase Authentication SDK note, AUTH-R-06 and AUTH-R-07. |

@@ -190,3 +190,27 @@ describe('reaction bar on the news page', () => {
     expect(within(card).getByRole('button', { name: 'Dislike, 0 reactions' })).toHaveAttribute('aria-pressed', 'false');
   });
 });
+
+describe('in-app Privacy page', () => {
+  // eslint-disable-next-line global-require
+  const { PrivacyContent } = require('./components/LegalPages');
+
+  test('off: no reactions section, the accounts sentence is unchanged', () => {
+    render(<PrivacyContent reactionsEnabled={false} />);
+    expect(screen.queryByText('Reactions to official news')).toBeNull();
+    expect(screen.getByText(/user accounts, push notifications, and email features are not currently enabled\. If any/)).toBeInTheDocument();
+  });
+
+  test('on: pseudonymous identifier, not a unique person, purposes, separate review, removal and lost identifiers', () => {
+    render(<PrivacyContent reactionsEnabled />);
+    expect(screen.getByText('Reactions to official news')).toBeInTheDocument();
+    const text = screen.getByText(/If you choose to react to an official news item/).textContent;
+    [
+      /pseudonymous/, /not proof of a unique person/, /not one per person and are not a poll/,
+      /do not store your name, email, location, demographics or IP address/, /only to show totals and to keep one reaction per identifier per item/,
+      /profiling individuals, inferring sensitive interests or training AI models on reactions would require a separate privacy review and any necessary consent first/,
+      /Select the same button again to remove/, /identifier is lost, earlier reactions stay in the totals and can no longer be changed or removed/,
+    ].forEach((re) => expect(text).toMatch(re));
+    expect(screen.getByText(/apart from the anonymous identifier created when you react to official news/)).toBeInTheDocument();
+  });
+});

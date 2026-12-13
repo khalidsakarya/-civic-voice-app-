@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-CHK-002 |
-| **Version** | 0.2 |
+| **Version** | 0.3 |
 | **Status** | Draft |
 | **Owner** | Founder / Compliance Lead |
 | **Effective Date** | TBD — pending review |
@@ -143,6 +143,10 @@ A separate checklist will be required for US, UK, or Australian launches.
 | PRV-08 | No user accounts or email addresses stored without the account/privacy controls defined in CV-POL-001 §4.4 | CV-POL-001 · CV-REG-002 | Critical | | | Developer · Privacy Lead | | | Accounts not currently enabled — confirm status |
 | PRV-09 | Data processing agreements (DPAs) confirmed or in progress with Vercel and Firebase/Google | CV-POL-001 | High | | | Founder | | | Required for cross-border transfer disclosure in CV-POL-001 §17 |
 | PRV-10 | User data retention periods confirmed and documented in CV-POL-001 §12 and CV-REG-002 | CV-POL-001 · CV-REG-002 | High | | | Privacy Lead | | | TBD periods in CV-POL-001 must be resolved before publication |
+| PRV-11 | News reactions (if enabled): CV-POL-001 §4.7 and CV-REG-002 reaction rows approved, and the in-app Privacy page shows the reactions section, **before** `REACT_APP_CA_NEWS_REACTIONS` is set | CV-POL-001 · CV-REG-002 · docs/ca-news-reactions.md | Critical | | | Privacy Lead | | | Feature prepared, off. Mark NA if not enabled in the launch build |
+| PRV-12 | News reactions: ballot schema confirmed as `{ reaction, created, updated }` under the anonymous UID only; no location, demographics or other fields (checked against the deployed rules) | CV-REG-002 · CV-POL-001 §4.7 | Critical | | | Developer · Privacy Lead | | | Rules refuse any other field |
+| PRV-13 | News reactions: retention decided for ballots and anonymous accounts; the lost-identifier limitation and request handling (how a visitor obtains their identifier) decided | CV-POL-001 §12, §14 | High | | | Privacy Lead | | | TBD items in CV-POL-001 §4.7, §12, §14 |
+| PRV-14 | News reactions: no individual profiling, sensitive-interest inference, AI training or data combination is implemented without a separate privacy review and any necessary consent | CV-POL-001 §4.7 | Critical | | | Privacy Lead · Developer | | | Present purposes only: totals, one reaction per identifier, integrity |
 
 ---
 
@@ -152,10 +156,11 @@ A separate checklist will be required for US, UK, or Australian launches.
 |---|---|---|---|---|---|---|---|---|---|
 | FBS-01 | Firestore security rules reviewed per CV-SOP-004 §7 before public launch | CV-SOP-004 | Critical | | | Technical Lead | | | Firestore Rules Review Record must exist |
 | FBS-02 | No Firestore collection containing government data is bulk-readable by unauthenticated clients | CV-SOP-004 | Critical | | | Technical Lead · Developer | | | Test rules with Firebase Rules Playground or equivalent |
-| FBS-03 | Client-side writes are limited to `citizen_votes` (or equivalent) per security rules — no client writes to government data collections | CV-SOP-004 | Critical | | | Technical Lead · Developer | | | |
+| FBS-03 | Client-side writes are limited to `citizen_votes` (or equivalent) per security rules — no client writes to government data collections | CV-SOP-004 | Critical | | | Technical Lead · Developer | | | If news reactions are enabled, `ca_news_reactions` is also client-writable, only through its rule (ballot and counter together); `news_alerts` stays read-only |
 | FBS-04 | All government data in Firestore was written via authenticated Admin SDK — not client-side | CV-SOP-004 · CV-SOP-002 | Critical | | | Technical Lead · Developer | | | Confirm write method in Monthly Update Log |
 | FBS-05 | Monthly update process has been executed at least once end-to-end in production (or a production-equivalent environment) before public launch | CV-SOP-002 | High | | | Data Lead | | | Untested pipeline is a launch risk |
 | FBS-06 | Pre-update snapshot / rollback plan confirmed and documented | CV-SOP-002 | High | | | Technical Lead | | | Required before any live data write |
+| FBS-07 | News reactions (if enabled): rules deployed from the reviewed proposal; `npm run test:rules:reactions` passed on the deployed text; Anonymous provider enabled only after approval; Firestore Rules Review Record created | CV-SOP-004 §7 · docs/firestore-rules-proposal/news-reactions | Critical | | | Technical Lead | | | Test includes casts, switches, retractions, concurrency and nonnegative counts |
 
 ---
 
@@ -369,3 +374,4 @@ The following records are produced as part of completing this checklist.
 |---|---|---|---|
 | 0.1 | 2026-08-02 | Founder / Compliance Lead | Initial draft — Canadian launch scope |
 | 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | PRV-07 and CAS-02 notes corrected: push token registration is implemented. See CV-ISS-022. |
+| 0.3 | 2026-12-13 | Prepared for review (pending owner / legal review) | Canadian news reactions (prepared, not active): PRV-11 to PRV-14, FBS-03 note, FBS-07. |

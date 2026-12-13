@@ -59,51 +59,53 @@ pages is unchanged.
 - Ballots hold no demographics, location or inferred preferences, and must not be joined with usage events or any
   other data about a person. Any analysis beyond the displayed totals needs the privacy review below first.
 
-## Privacy explanation shown on the page
+## Privacy documentation (prepared 2026-12-13; pending owner / legal review)
 
-> When you react, Firebase Authentication (Google) creates a random anonymous identifier for this browser. Civic Voice
-> stores your reaction with that identifier and the time; not your name, email, location or demographics. Reactions
-> are shown as totals and may later contribute to aggregate statistical analysis, subject to applicable privacy review
-> and consent.
+All of these describe the feature as **prepared, not active**. They must be approved before the flag is set.
 
-## Privacy-policy changes needed before activation
+| Document | Change |
+|---|---|
+| CV-POL-001 Privacy Policy, v0.3 | New §4.7 Reactions to Official News. Updates to §5, §6, §8, §12, §13, §14 and §17 (see below) |
+| CV-REG-002 Privacy Data Map, v0.3 | Rows: anonymous reaction identifier, news reaction ballot, news reaction totals, local reaction memory. Political-profiling note. Required by the map's Governing Rule before the feature is enabled |
+| In-app Privacy page (`src/components/LegalPages.jsx`) | "Reactions to official news" section, and a qualified accounts sentence. **Both appear only in builds where `REACT_APP_CA_NEWS_REACTIONS` is on**, so the live page stays accurate while the feature is off |
+| On-page "How reactions are recorded" | Adds: pseudonymous, not proof of a unique person, how to remove, and the lost-identifier limitation |
+| CV-CHK-002 Pre-Launch Checklist, v0.3 | PRV-11 to PRV-14 (approval before the flag, ballot schema, retention and requests, no profiling, inference or AI training without review), FBS-03 note, FBS-07 (rules deployment and tests) |
+| CV-CHK-003 App Store Privacy Labels, v0.3 | PC-04 note (anonymous UID), new USC-04 (reactions), SEN-02 note, Firebase Authentication SDK note, AUTH-R-06 and AUTH-R-07 |
+| CV-SOP-004 Security and Firebase Access, v0.2 | §6.3 access row, §6.5 anonymous sign-in controls, §7.2 ballot-counter consistency check, §15.3 alerts |
 
-Current texts contradict this feature, so they must be updated, and reviewed by the owner and legal review, before it
-is switched on.
+What CV-POL-001 §4.7 and the in-app page now say:
+- **Identifier:** the anonymous Firebase UID is a **pseudonymous identifier, not proof of a unique individual**. One
+  person can have several; totals are not one per person, not a poll and not representative.
+- **What is recorded:**
+  - **Recorded:** the item, the reaction, server times and the identifier.
+  - **Not recorded:** name, email, province or location, IP address, demographics, inferences.
+  - **Not combined** with other data.
+- **Present purposes only:**
+  1. public totals;
+  2. one reaction per identifier per item, with change and removal;
+  3. integrity and operation.
 
-**CV-POL-001 Privacy Policy** (`compliance/policies/CV-POL-001 Privacy Policy.md`):
-- **Section 4.2** says vote records contain no device identifier and are used only for in-app counts. Add a section
-  for news reactions:
-  - a pseudonymous Firebase anonymous identifier, the reaction and the server times;
-  - the purpose: public totals, and possible future aggregate statistical analysis subject to review and consent;
-  - one ballot per identifier;
-  - retraction by selecting again.
-- **Section 5** says political opinions are not linked to identity. State that reactions are linked only to a pseudonymous identifier, never to a named person.
-- **Section 6:** add the processing purpose and the legal basis.
-- **Sections 8 and 17, service providers and international processing:** add Firebase Authentication (Google LLC, United States). It
-  processes the anonymous account and, for abuse protection, IP addresses at sign-up.
-- **Section 12, retention:**
-  - ballots are kept until retracted, or deleted on request;
-  - anonymous accounts persist unless Firebase's automatic clean-up of anonymous accounts (an Identity Platform feature) is enabled;
-  - totals are kept as aggregates.
-- **Sections 13 and 17, safeguards:** replace "anonymous votes contain no user identifier" and "anonymous vote records are write-accessible" for this feature.
-- **Section 14, access, correction and deletion:** explain that Civic Voice cannot link an anonymous identifier to a
-  person. A visitor can retract from the same browser, and other requests need the identifier from that browser.
-  Decide whether to show it on the page.
-
-**In-app Privacy Policy** (`src/components/LegalPages.jsx`): the section "Analytics, accounts, and notifications"
-states that user accounts and analytics are not enabled. Anonymous Firebase accounts would contradict it. That
-section is already out of date: first-party usage events are recorded, and Community sign-in exists on preview
-branches. Add a "Reactions to news" item matching the text above.
-
-**Records and checklists:**
-- CV-CHK-003 App Store Privacy Labels: an identifier, and "other user content" for reactions.
-- CV-CHK-002 Pre-Launch: privacy review sign-off.
-- CV-SOP-004 Security and Firebase Access: the new Auth provider.
+  Aggregate statistical analysis of totals is possible later, only after a privacy review and any consent it requires.
+- **Needs a separate review and any necessary consent, before implementation:**
+  - individual profiling;
+  - sensitive-interest or political inference;
+  - AI or machine-learning training or evaluation;
+  - combining data;
+  - sharing ballot-level data.
+- **Retention:**
+  - **Ballots:** kept until removed, deleted on request or retired; the maximum period is **TBD**.
+  - **Totals:** kept as aggregates.
+  - **Anonymous accounts:** persist until deleted, with automatic clean-up not configured; this is **TBD**.
+  - **Browser copy:** kept until the visitor clears it.
+- **Deletion and lost identifiers:**
+  - Visitors remove their own reaction by selecting it again, from the same browser.
+  - Requests can be acted on only with the identifier from that browser. How the App shows it is **TBD**.
+  - If the identifier is lost, earlier reactions stay in the totals and can no longer be changed or removed. Civic
+    Voice cannot find them, because it holds no name, email or device data.
 
 ## Activation (each step needs approval)
 
-1. Privacy texts above updated and reviewed.
+1. Privacy documentation above approved (owner / legal review), including its TBD decisions.
 2. Merge this branch. The feature stays off.
 3. Deploy the rules: promote `firestore.rules.reactions-proposed` into `firestore.rules`, re-run
    `npm run test:rules:reactions`, then deploy.

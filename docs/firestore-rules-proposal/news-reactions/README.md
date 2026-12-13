@@ -51,7 +51,7 @@ in the browser for 10 minutes.
 ## Tests
 
 `npm run test:rules:reactions` runs in the Firebase emulator (Java 21+; project `demo-civic-rules`; nothing touches
-production). Last run 2026-12-13: **83 passed, 0 failed**.
+production). Last run 2026-12-13: **89 passed, 0 failed**.
 
 - **Integrity:** `firestore.rules` is still the deployed 1.2; the proposal differs only by the block and the version
   line; the block matches only `ca_news_reactions` and its ballots.
@@ -62,6 +62,18 @@ production). Last run 2026-12-13: **83 passed, 0 failed**.
   - Stored results are exact: like → concerned → dislike → retract leaves 0/0/0 and no ballot, and `created` is
     kept on a switch. Three visitors' counts equal their ballots.
   - 25 tampering cases are refused.
+  - **Concurrency:** after each case, every count equals the number of ballots holding that reaction, and none is
+    negative.
+    - 12 visitors cast on one item at the same moment, and all 12 are counted.
+    - One visitor clicks Like in two tabs at once: at most one ballot.
+    - One visitor switches to Concerned and to Dislike in two tabs at once.
+    - A retraction races a switch.
+    - Two simultaneous hand-made (non-transaction) casts by one visitor: exactly one is accepted.
+    - A burst of 40 random reactions by 8 visitors on two items, all at once.
+
+    Transactions re-read the caller's ballot on conflict; counter increments are applied atomically on the server; the
+    rules compare each write with the stored state at commit, so a stale or duplicate write is refused rather than
+    double-counted.
   - Legacy `news_votes` and `news_vote_counts` and `news_alerts` behave exactly as under 1.2.
 - **Mutation check:** each of 8 deliberately weakened copies of the block was caught by at least one failing case:
   - no step check;

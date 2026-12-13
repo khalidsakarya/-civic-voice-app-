@@ -213,6 +213,57 @@ async function emulatorSuites() {
         const got = await R.fetchReactionCounts(F, ctxDb(null), [A, B, 'not-an-id']);
         if (JSON.stringify(got) !== JSON.stringify({ [A]: { like: 0, concerned: 0, dislike: 0 }, [B]: { like: 1, concerned: 0, dislike: 0 } })) throw new Error(JSON.stringify(got));
       });
+      // ── concurrency: the invariant "each count = number of ballots holding that reaction, never negative" ──
+      const ballotsOf = (id) => stored(async (db) => (await getDocs(collection(db, C, id, 'ballots'))).docs.map((d) => d.data().reaction));
+      const invariant = async (id) => {
+        const c = (await countsOf(id)) || { like: 0, concerned: 0, dislike: 0 };
+        const b = await ballotsOf(id);
+        for (const k of ['like', 'concerned', 'dislike']) {
+          const n = b.filter((r) => r === k).length;
+          if (!Number.isInteger(c[k]) || c[k] < 0 || c[k] !== n) throw new Error(`${k}: count ${c[k]}, ballots ${n} (${JSON.stringify(c)} / ${JSON.stringify(b)})`);
+        }
+        return { c, b };
+      };
+      await shape('concurrent: 12 visitors cast at the same moment on one item; all 12 counted, counts equal ballots', async () => {
+        const kinds = ['like', 'concerned', 'dislike'];
+        await Promise.all(Array.from({ length: 12 }, (_, i) => react(ctxDb(`p${i}`), `p${i}`, A, kinds[i % 3])));
+        const { c, b } = await invariant(A);
+        if (b.length !== 12 || c.like !== 4 || c.concerned !== 4 || c.dislike !== 4) throw new Error(JSON.stringify(c));
+      });
+      await shape('concurrent: one visitor in two tabs clicks Like at the same moment; one ballot at most, counts equal ballots', async () => {
+        const r = await Promise.allSettled([react(ctxDb('twin'), 'twin', A, 'like'), react(ctxDb('twin'), 'twin', A, 'like')]);
+        const { b } = await invariant(A);
+        if (b.length > 1) throw new Error(`ballots ${b.length}`);
+        if (r.every((x) => x.status === 'rejected')) throw new Error('both tabs failed');
+      });
+      await shape('concurrent: one visitor in two tabs switches (Concerned vs Dislike) from an existing Like; counts equal ballots', async () => {
+        await Promise.allSettled([react(ctxDb('alice'), 'alice', B, 'concerned'), react(ctxDb('alice'), 'alice', B, 'dislike')]);
+        const { b } = await invariant(B);
+        if (b.length > 1) throw new Error(`ballots ${b.length}`);
+      });
+      await shape('concurrent: retract racing a switch by the same visitor never leaves a negative or orphan count', async () => {
+        await Promise.allSettled([react(ctxDb('alice'), 'alice', B, 'like'), react(ctxDb('alice'), 'alice', B, 'dislike'), react(ctxDb('alice'), 'alice', B, 'like')]);
+        await invariant(B);
+      });
+      await shape('concurrent, no transaction: two simultaneous hand-made casts by one visitor; exactly one accepted', async () => {
+        const cast = () => { const db = ctxDb('racer'); return batch(db, (bt) => {
+          bt.set(doc(db, C, A, 'ballots', 'racer'), { reaction: 'like', created: now(), updated: now() }); bt.set(doc(db, C, A), steps({ like: 1 }), { merge: true });
+        }); };
+        const r = await Promise.allSettled([cast(), cast()]);
+        const ok = r.filter((x) => x.status === 'fulfilled').length;
+        const { c } = await invariant(A);
+        if (ok !== 1 || c.like !== 1) throw new Error(`accepted ${ok}, like ${c.like}`);
+      });
+      await shape('concurrent burst: 8 visitors × 5 random reactions each, all at once, on two items; counts equal ballots on both', async () => {
+        let seedN = 7;
+        const rnd = () => { seedN = (seedN * 1103515245 + 12345) % 2147483648; return seedN / 2147483648; };
+        const kinds = ['like', 'concerned', 'dislike'];
+        const ops = [];
+        for (let u = 0; u < 8; u += 1) for (let j = 0; j < 5; j += 1) ops.push([`b${u}`, rnd() < 0.5 ? A : B, kinds[Math.floor(rnd() * 3)]]);
+        await Promise.allSettled(ops.map(([uid, id, k]) => react(ctxDb(uid), uid, id, k)));
+        await invariant(A);
+        await invariant(B); // B was seeded with alice's like; still consistent
+      });
       await shape('legacy votes are untouched by reactions', async () => {
         await react(ctxDb('alice'), 'alice', B, 'dislike');
         const legacy = await stored(async (db) => (await getDoc(doc(db, 'news_vote_counts', LEGACY))).data());
