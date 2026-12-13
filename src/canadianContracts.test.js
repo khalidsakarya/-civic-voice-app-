@@ -242,3 +242,47 @@ test('an unmanaged or missing summary shows an honest unavailable message with t
   expect(within(box).getByRole('link')).toHaveAttribute('href', 'https://search.open.canada.ca/contracts/');
   expect(mockState.gets.filter((g) => g.startsWith('government_contracts/'))).toEqual(['government_contracts/ca-fed-contracts-summary']);
 }, 60000);
+
+test('global search: Ctrl+K, departments read once when search opens, and a contract search opens Government Contracts with the query', async () => {
+  render(<App />);
+  await screen.findAllByText('Explore Government');
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  const input = await screen.findByLabelText('Search Civic Voice Canada');
+  // Canadian examples only.
+  expect(screen.queryByText('Trump')).toBeNull();
+  expect(screen.getByRole('button', { name: 'C-5' })).toBeInTheDocument();
+
+  // The organizations list is read once when search opens, never per keystroke.
+  fireEvent.change(input, { target: { value: 'defence' } });
+  expect(await screen.findByText('National Defence')).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: 'national def' } });
+  fireEvent.change(input, { target: { value: 'DND' } });
+  expect(screen.getByText('National Defence')).toBeInTheDocument();
+  expect(mockState.gets.filter((g) => g === 'federal_departments/ca-federal-organizations')).toHaveLength(1);
+
+  // No match: says so, and names the datasets this search could not include.
+  fireEvent.change(input, { target: { value: 'zzqx' } });
+  expect(screen.getByTestId('ca-search-no-match')).toHaveTextContent('No matching records for “zzqx”');
+  expect(screen.getByTestId('ca-search-missing')).toHaveTextContent('Petitions');
+  // A bill number that is not in the records: no contract row, a bill-specific message.
+  fireEvent.change(input, { target: { value: 'c 999' } });
+  expect(screen.getByTestId('ca-search-no-match')).toHaveTextContent('No bill C-999');
+  expect(screen.queryByText(/Search federal contracts/)).toBeNull();
+
+  // Contracts: the row opens the Canadian contracts page with the search filled in (arrow keys + Enter).
+  fireEvent.change(input, { target: { value: 'Shipyards' } });
+  expect(screen.getByText('Search federal contracts for “Shipyards”')).toBeInTheDocument();
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  const browser = within(await screen.findByTestId('ca-contracts-browser'));
+  expect(screen.queryByLabelText('Search Civic Voice Canada')).toBeNull();
+  const cards = await browser.findAllByTestId('ca-contract-card');
+  expect(cards.map((c) => c.textContent)).toEqual([expect.stringContaining('Vancouver Shipyards Co Ltd')]);
+  expect(browser.getByLabelText(/Search the largest contracts of 2025–26/)).toHaveValue('Shipyards');
+
+  // Escape closes the overlay.
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  fireEvent.keyDown(await screen.findByLabelText('Search Civic Voice Canada'), { key: 'Escape' });
+  expect(screen.queryByLabelText('Search Civic Voice Canada')).toBeNull();
+  expect(mockState.writes).toHaveLength(0);
+}, 60000);

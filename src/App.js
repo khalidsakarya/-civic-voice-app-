@@ -115,7 +115,8 @@ import CaSenatorRecords from './components/CaSenatorRecords';
 import { CA_SENATE_DIVISIONS_DOC, caSenRecordId } from './utils/canadianSenatorRecords';
 import { CA_HOUSE_DIVISIONS_DOC, caMpRecordId } from './utils/canadianMpRecords';
 
-import { cachedFetch, removeCache, browserStorage } from './utils/browserCache';
+import { cachedFetch, removeCache, browserStorage, readCache } from './utils/browserCache';
+import { buildCanadianSearchIndex, searchCanadian, visibleResults, datasetStatuses, CA_SEARCH_HINTS, CA_SEARCH_GROUP_LIMIT } from './utils/canadianSearch';
 import { sharedVoteCounts, displayCount, SHARED_COUNTS_UNAVAILABLE } from './utils/mpVoteDisplay';
 import { CA_QUARANTINE, CA_OFFICIAL_SPENDING_LINKS, isCanadianMember, isCaDisclosureRead } from './utils/caQuarantine';
 import { CA_MP_FILTERS, CA_MP_LIMIT, CA_MP_CACHE_KEY, CA_MP_CACHE_TTL_MS, CA_MPS_OFFICIAL_URL, prepareOfficialMps, mpVoteId, commonsSeatSummary, commonsLabel } from './utils/canadianMps';
@@ -2211,6 +2212,7 @@ function App() {
   const [caContractsFy, setCaContractsFy] = useState(null);
   const [caContractsList, setCaContractsList] = useState({ fy: null, status: 'idle', items: null });
   const [caContractsOrg, setCaContractsOrg] = useState('all');
+  const [caContractsQuery, setCaContractsQuery] = useState(''); // contract-list search, also set from global search
   const caContractsRetryRef = useRef(false);
   /** Pre-aggregated `summary_stats` docs (`department_summary`, `member_stats`, `contract_stats`) for hub cards; detailed collection reads remain fallbacks. */
   const [summaryStatsDashboard, setSummaryStatsDashboard] = useState(null);
@@ -2941,6 +2943,7 @@ function App() {
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [globalSearchHighlight, setGlobalSearchHighlight] = useState(0);
+  const [globalSearchExpanded, setGlobalSearchExpanded] = useState({}); // search groups showing all results
   const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem('cv_onboarding_done'));
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [onboardingAnimKey, setOnboardingAnimKey] = useState(0);
@@ -3252,6 +3255,7 @@ function App() {
         setShowGlobalSearch(s => !s);
         setGlobalSearchQuery('');
         setGlobalSearchHighlight(0);
+        setGlobalSearchExpanded({});
       }
     };
     window.addEventListener('keydown', handler);
@@ -4026,7 +4030,8 @@ function App() {
   // Government Ministries: one read of federal_departments/ca-federal-organizations (the managed GC InfoBase document),
   // through a 24 h browser cache; a stale copy is used if Firestore is unreadable. No other Canadian department record is read.
   useEffect(() => {
-    if (!['ministries', 'ministry-detail', 'contract-detail', 'money-canada'].includes(view) || caOrgs.status !== 'idle') return;
+    // Global search also needs the list: one cached read when search opens (none while typing), unless already loaded.
+    if (!(showGlobalSearch || ['ministries', 'ministry-detail', 'contract-detail', 'money-canada'].includes(view)) || caOrgs.status !== 'idle') return;
     setCaOrgs({ status: 'loading', data: null });
     (async () => {
       const { value } = await cachedFetch({
@@ -4042,7 +4047,7 @@ function App() {
       const data = prepareOrganizations(value);
       setCaOrgs({ status: data ? 'ready' : 'unavailable', data });
     })();
-  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, showGlobalSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Budget Distribution tab of an organization profile: read only when the tab is opened. At most two reads
   // (federal_departments/ca-federal-budget-summary and the chosen ca-federal-budget-<fy>), each cached for 24 h.
@@ -28477,220 +28482,88 @@ function App() {
 
   const renderSearchOverlay = () => {
     try {
-    // Build search index from all available data
-    const q = globalSearchQuery.trim().toLowerCase();
-
-    const COURT_CASES_FALLBACK = [
-      { id: 'ca-1', country: '🇨🇦', flag: '🇨🇦', name: 'Reference re Supreme Court Act, ss. 5 and 6', type: 'Court Case', desc: 'Constitutional reference on Supreme Court of Canada appointments', nav: () => setView('supreme-court') },
-      { id: 'ca-2', country: '🇨🇦', flag: '🇨🇦', name: 'Hislop v Canada (Attorney General)', type: 'Court Case', desc: 'Same-sex survivor benefits and equality rights under the Charter', nav: () => setView('supreme-court') },
-      { id: 'ca-3', country: '🇨🇦', flag: '🇨🇦', name: 'Carter v Canada (Attorney General)', type: 'Court Case', desc: 'Right to physician-assisted death — landmark Charter ruling', nav: () => setView('supreme-court') },
-      { id: 'us-1', country: '🇺🇸', flag: '🇺🇸', name: 'Dobbs v. Jackson Women\'s Health Organization', type: 'Court Case', desc: 'Overturned Roe v. Wade — states may regulate abortion', nav: () => setView('us-supreme-court') },
-      { id: 'us-2', country: '🇺🇸', flag: '🇺🇸', name: 'Trump v. United States', type: 'Court Case', desc: 'Presidential immunity from criminal prosecution for official acts', nav: () => setView('us-supreme-court') },
-      { id: 'us-3', country: '🇺🇸', flag: '🇺🇸', name: 'Biden v. Nebraska', type: 'Court Case', desc: 'Student loan forgiveness program ruled to exceed executive authority', nav: () => setView('us-supreme-court') },
-      { id: 'uk-1', country: '🇬🇧', flag: '🇬🇧', name: 'R (Miller) v Secretary of State for Exiting the EU', type: 'Court Case', desc: 'Parliamentary approval required before triggering Article 50', nav: () => setView('uk-supreme-court') },
-      { id: 'uk-2', country: '🇬🇧', flag: '🇬🇧', name: 'Cherry/Miller No.2 — Prorogation Case', type: 'Court Case', desc: 'Supreme Court ruled prorogation of Parliament unlawful', nav: () => setView('uk-supreme-court') },
-      { id: 'au-1', country: '🇦🇺', flag: '🇦🇺', name: 'NZYQ v Minister for Immigration', type: 'Court Case', desc: 'High Court ruled indefinite immigration detention unlawful', nav: () => setView('au-high-court') },
-      { id: 'au-2', country: '🇦🇺', flag: '🇦🇺', name: 'Commonwealth v Tasmania (Tasmanian Dam Case)', type: 'Court Case', desc: 'Landmark environmental case on Commonwealth\'s treaty power', nav: () => setView('au-high-court') },
-    ];
-
-    const AUDIT_FALLBACK = [
-      { id: 'aud-ca-1', flag: '🇨🇦', name: 'CBSA Arrive Can App Audit', type: 'Audit Finding', desc: 'Auditor General found $54M app could have been built for $80K', nav: () => setView('money-canada') },
-      { id: 'aud-ca-2', flag: '🇨🇦', name: 'Canada Emergency Wage Subsidy Fraud', type: 'Audit Finding', desc: '$27.4B in payments — $4.6B flagged as potentially ineligible', nav: () => setView('money-canada') },
-      { id: 'aud-us-1', flag: '🇺🇸', name: 'DoD Financial Statement Audit Failure', type: 'Audit Finding', desc: 'Pentagon failed its 6th consecutive financial audit in 2024', nav: () => setView('money-usa') },
-      { id: 'aud-us-2', flag: '🇺🇸', name: 'COVID EIDL Loan Fraud', type: 'Audit Finding', desc: 'SBA issued $200B+ in potentially fraudulent pandemic loans', nav: () => setView('money-usa') },
-      { id: 'aud-uk-1', flag: '🇬🇧', name: 'HS2 Cost Overrun Investigation', type: 'Audit Finding', desc: 'Rail project costs ballooned from £33B to £106B+', nav: () => setView('money-uk') },
-      { id: 'aud-uk-2', flag: '🇬🇧', name: 'PPE Procurement Scandal', type: 'Audit Finding', desc: '£12B in PPE contracts — £4B of equipment deemed unusable', nav: () => setView('money-uk') },
-      { id: 'aud-au-1', flag: '🇦🇺', name: 'Robodebt Royal Commission', type: 'Audit Finding', desc: 'Unlawful debt scheme harmed 443K Australians — $1.8B repaid', nav: () => setView('money-australia') },
-      { id: 'aud-au-2', flag: '🇦🇺', name: 'National Disability Insurance Scheme Overpayments', type: 'Audit Finding', desc: 'ANAO identified $1.7B in potential overpayments and fraud', nav: () => setView('money-australia') },
-    ];
-
-    // Compile full index
-    const allItems = [];
-
-    // Politicians — Canadian MPs
-    (mps.length > 0 ? mps : []).forEach(mp => {
-      allItems.push({
-        id: `mp-${mp.name}`, category: 'Politicians', flag: '🇨🇦',
-        name: mp.name, type: 'Canadian MP',
-        desc: `${mp.constituency || mp.riding || 'Parliament Hill'} · ${mp.party || ''}`,
-        nav: () => { setSelectedMember(mp); setView('member-detail'); },
-      });
+    // Canada v1: one index of verified Canadian datasets already loaded or cached in this browser. Typing never reads
+    // Firestore; the federal organizations list is read once (24 h cache) when search opens, by the Government Ministries effect.
+    const storage = browserStorage();
+    const caMps = mps.length > 0 ? mps
+      : prepareOfficialMps(readCache(storage, CA_MP_CACHE_KEY, { ttlMs: CA_MP_CACHE_TTL_MS, allowStale: true, validate: (v) => Array.isArray(v) && v.length > 0 }) || []);
+    const qpDoc = caQp.doc || peekQpDoc(storage);
+    const petDoc = caPet.doc || peekPetitionsDoc(storage);
+    const courtDoc = CA_QUARANTINE.supremeCourtLegacy ? (caCourt.doc || peekCourtDoc(storage)) : null;
+    const index = buildCanadianSearchIndex({
+      mps: caMps,
+      senators: senatorsStatus === 'ready' ? senators : [],
+      bills,
+      orgs: caOrgs.data ? caOrgs.data.orgs : [],
+      qpItems: caQpSearchItems(qpDoc),
+      petitionItems: caPetSearchItems(petDoc),
+      courtItems: caCourtSearchItems(courtDoc),
+      primeMinister: { name: CA_PM_NAME },
     });
+    const result = searchCanadian(index, globalSearchQuery);
+    const active = result.query.replace(/ /g, '').length >= 2 || !!result.billNumber;
+    const { groups } = visibleResults(result, globalSearchExpanded);
+    const typed = globalSearchQuery.trim();
+    // Contracts are searched on their own page (its list of the largest contracts per fiscal year, and the official search).
+    const contractsRow = active && !result.billNumber ? {
+      id: 'ca-contracts-search', category: 'Contracts', name: `Search federal contracts for “${typed}”`, type: 'Government Contracts',
+      desc: 'Opens Government Contracts with this search: the largest contracts of each fiscal year, and a link to the full official search',
+      action: { kind: 'contracts', query: typed },
+    } : null;
+    const flatList = [...groups.flatMap(g => g.shown), ...(contractsRow ? [contractsRow] : [])];
+    const docStatus = (s, d) => (d ? 'ready' : s.status);
+    const missing = datasetStatuses({
+      mpsStatus: mpsStatus, mpsCount: caMps.length, senatorsStatus, senatorsCount: senatorsStatus === 'ready' ? senators.length : 0,
+      billsCount: bills.length, orgsStatus: caOrgs.status,
+      qpStatus: docStatus(caQp, qpDoc), petitionsStatus: docStatus(caPet, petDoc), courtStatus: CA_QUARANTINE.supremeCourtLegacy ? docStatus(caCourt, courtDoc) : 'unavailable',
+    }).filter(s => s.state !== 'ready');
+    const missingText = missing.map(s => `${s.label} (${s.state === 'loading' ? 'loading…' : s.note})`).join(' · ');
 
-    // Politicians — US Congress
-    congressMembers.forEach(m => {
-      allItems.push({
-        id: `us-${m.name}`, category: 'Politicians', flag: '🇺🇸',
-        name: m.name, type: m.district === 'Senator' ? 'US Senator' : 'US Representative',
-        desc: `${m.state} · ${m.party}`,
-        nav: () => { setSelectedMember(m); setShowMemberPanel(true); },
-      });
-    });
-
-    // Politicians — AU (static data)
-    [...AU_SENATORS_DATA, ...AU_REPS_DATA].forEach(m => {
-      allItems.push({
-        id: `au-${m.name}`, category: 'Politicians', flag: '🇦🇺',
-        name: m.name, type: m.role || 'AU Member of Parliament',
-        desc: `${m.state || ''}${m.electorate ? ' · ' + m.electorate : ''} · ${m.party || ''}`,
-        nav: () => setView('au-parliament'),
-      });
-    });
-
-    // Leaders
-    [
-      { name: 'Mark Carney', flag: '🇨🇦', type: 'Prime Minister', desc: '24th PM of Canada · Liberal Party', nav: () => setView('canada-pm-detail') },
-      { name: 'Donald Trump', flag: '🇺🇸', type: 'President', desc: '47th President of the United States · Republican', nav: () => setView('president-detail') },
-      { name: 'Keir Starmer', flag: '🇬🇧', type: 'Prime Minister', desc: 'PM of the United Kingdom · Labour', nav: () => setView('uk-pm-detail') },
-      { name: 'Anthony Albanese', flag: '🇦🇺', type: 'Prime Minister', desc: '31st PM of Australia · Labor', nav: () => setView('albanese-detail') },
-    ].forEach(l => allItems.push({ id: `leader-${l.name}`, category: 'Politicians', ...l }));
-
-    // Bills — Canada
-    (bills.length > 0 ? bills : caFirestoreBills).forEach(b => {
-      allItems.push({
-        id: `bill-ca-${b.id || b.billNumber}`, category: 'Bills', flag: '🇨🇦',
-        name: b.title || b.billNumber || 'Canadian Bill',
-        type: 'Canadian Bill',
-        desc: b.status || '',
-        nav: () => { setSelectedBill(mapFirestoreBillToCA(b)); setView('bill-detail'); },
-      });
-    });
-
-    // Bills — US
-    (usBills.length > 0 ? usBills : usFirestoreBills).forEach(b => {
-      allItems.push({
-        id: `bill-us-${b.id || b.billNumber}`, category: 'Bills', flag: '🇺🇸',
-        name: b.title || b.billNumber || 'US Bill',
-        type: 'US Bill',
-        desc: b.description || b.summary || b.status || '',
-        nav: () => { setSelectedBill(b); setView('us-bill-detail'); },
-      });
-    });
-
-    // Bills — Australia
-    auBills.forEach(b => {
-      allItems.push({
-        id: `bill-au-${b.id || b.billNumber}`, category: 'Bills', flag: '🇦🇺',
-        name: b.title || b.billNumber || 'AU Bill',
-        type: 'AU Bill',
-        desc: b.description || b.summary || b.status || '',
-        nav: () => setView('au-legislative-hub'),
-      });
-    });
-
-    // Departments — Canada (official federal organizations, once the Government Ministries section has loaded them)
-    (caOrgs.data ? caOrgs.data.orgs : []).forEach(o => {
-      allItems.push({
-        id: `org-ca-${o.orgId}`, category: 'Departments', flag: '🇨🇦',
-        name: o.name, type: o.formLabel || 'Federal organization',
-        desc: o.ministry ? `${o.ministry} portfolio` : (o.formLabel || ''),
-        nav: () => { setSelectedMinistry(o); setView('ministry-detail'); },
-      });
-    });
-
-    // Departments — UK
-    ukDepartments.forEach(d => {
-      allItems.push({
-        id: `dep-uk-${d.id || d.name}`, category: 'Departments', flag: '🇬🇧',
-        name: d.name, type: 'UK Department',
-        desc: `Secretary: ${d.secretary || d.minister || 'N/A'} · Budget: ${d.budget || 'N/A'}`,
-        nav: () => { setSelectedUkDepartment(d); setView('uk-department-detail'); },
-      });
-    });
-
-    // Departments — Australia
-    auDepartments.forEach(d => {
-      allItems.push({
-        id: `dep-au-${d.id || d.name}`, category: 'Departments', flag: '🇦🇺',
-        name: d.name, type: 'AU Department',
-        desc: `Secretary: ${d.secretary || 'N/A'} · Budget: ${d.budget || 'N/A'}`,
-        nav: () => { setSelectedAuDepartment(d); setView('au-department-detail'); },
-      });
-    });
-
-    // Court Cases — from courtCases state (keyed by jurisdiction)
-    // Canada: verified Supreme Court judgments only (the managed document, from state or this browser's cache; no extra read).
-    const caCases = CA_QUARANTINE.supremeCourtLegacy ? [] : (courtCases['CA'] || []);
-    if (CA_QUARANTINE.supremeCourtLegacy) {
-      caCourtSearchItems(caCourt.doc || peekCourtDoc(browserStorage())).forEach(c => {
-        allItems.push({ id: `case-ca-${c.id}`, category: 'Court Cases', flag: '🇨🇦', name: c.name, type: 'Supreme Court of Canada', desc: c.desc, nav: () => setView('supreme-court') });
-      });
-    }
-    // Canada: Question Period topic headings (the managed document, from state or this browser's cache; no extra read).
-    caQpSearchItems(caQp.doc || peekQpDoc(browserStorage())).forEach(t => {
-      allItems.push({ id: `qp-ca-${t.id}`, category: 'Question Period', flag: '🇨🇦', name: t.name, type: 'House of Commons', desc: t.desc, nav: () => openCaQuestionPeriod({ topic: t.name, section: t.section }) });
-    });
-    // Canada: official e-petitions open for signature (the managed document, from state or this browser's cache; no extra read).
-    caPetSearchItems(caPet.doc || peekPetitionsDoc(browserStorage())).forEach(p => {
-      allItems.push({ id: `pet-ca-${p.id}`, category: 'Petitions', flag: '🇨🇦', name: p.name, type: 'House of Commons e-petition', desc: p.desc, nav: () => openCaPetitions({ q: p.number }) });
-    });
-    const usCases = courtCases['US'] || [];
-    const ukCases = courtCases['UK'] || [];
-
-    caCases.forEach(c => {
-      const cname = c.title || c.name || c.case_name || '';
-      allItems.push({ id: `case-ca-${c.id || cname}`, category: 'Court Cases', flag: '🇨🇦', name: cname, type: 'CA Supreme Court', desc: c.summary || c.description || '', nav: () => setView('supreme-court') });
-    });
-    usCases.forEach(c => {
-      const cname = c.title || c.name || c.case_name || '';
-      allItems.push({ id: `case-us-${c.id || cname}`, category: 'Court Cases', flag: '🇺🇸', name: cname, type: 'US Supreme Court', desc: c.summary || c.description || '', nav: () => setView('us-supreme-court') });
-    });
-    ukCases.forEach(c => {
-      const cname = c.title || c.name || c.case_name || '';
-      allItems.push({ id: `case-uk-${c.id || cname}`, category: 'Court Cases', flag: '🇬🇧', name: cname, type: 'UK Supreme Court', desc: c.summary || c.description || '', nav: () => setView('uk-supreme-court') });
-    });
-
-    // Add fallbacks for any category with 0 results after filtering
-    // The typed-in Canadian examples (ids ca-*) are not shown for Canada v1: search lists only verified judgments.
-    COURT_CASES_FALLBACK.filter(c => !(CA_QUARANTINE.supremeCourtLegacy && String(c.id).startsWith('ca-'))).forEach(c => allItems.push({ ...c, category: 'Court Cases' }));
-    AUDIT_FALLBACK.forEach(a => allItems.push({ ...a, category: 'Audit Findings' }));
-
-    // Filter by query
-    const filtered = q.length < 2 ? [] : allItems.filter(item =>
-      (item.name || '').toLowerCase().includes(q) ||
-      (item.desc || '').toLowerCase().includes(q) ||
-      (item.type || '').toLowerCase().includes(q)
-    );
-
-    // Deduplicate by id
-    const seen = new Set();
-    const deduped = filtered.filter(item => {
-      if (seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    });
-
-    // Group by category
-    const CATEGORIES = ['Politicians', 'Bills', 'Question Period', 'Petitions', 'Departments', 'Court Cases', 'Audit Findings'];
-    const grouped = {};
-    CATEGORIES.forEach(cat => { grouped[cat] = deduped.filter(i => i.category === cat); });
-
-    // Flat list for keyboard nav
-    const flatList = CATEGORIES.flatMap(cat => grouped[cat]);
-
+    const closeSearch = () => { setShowGlobalSearch(false); setGlobalSearchQuery(''); setGlobalSearchHighlight(0); setGlobalSearchExpanded({}); };
     const handleResultClick = (item) => {
-      item.nav();
-      setShowGlobalSearch(false);
-      setGlobalSearchQuery('');
-      setGlobalSearchHighlight(0);
+      const a = item.action;
+      if (a.kind === 'mp') { setSelectedMember(a.ref); setView('member-detail'); }
+      else if (a.kind === 'senator') { setSelectedSenator(a.ref); setShowSenatorPanel(true); }
+      else if (a.kind === 'bill') { setSelectedBill(mapFirestoreBillToCA(a.ref)); setView('bill-detail'); }
+      else if (a.kind === 'org') { setSelectedMinistry(a.ref); setView('ministry-detail'); }
+      else if (a.kind === 'qp') openCaQuestionPeriod({ topic: a.topic, section: a.section });
+      else if (a.kind === 'petition') openCaPetitions({ q: a.number });
+      else if (a.kind === 'contracts') { setCaContractsQuery(a.query); setView('contracts'); }
+      else if (a.kind === 'view') setView(a.view);
+      closeSearch();
     };
 
-    const typeBg = {
-      'Canadian MP': '#dc2626', 'US Senator': '#1d4ed8', 'US Representative': '#1d4ed8',
-      'AU Member of Parliament': '#d97706', 'Prime Minister': '#7c3aed', 'President': '#1d4ed8',
-      'UK MP': '#E4003B', 'Canadian Bill': '#059669', 'US Bill': '#1d4ed8',
-      'AU Bill': '#d97706', 'Canadian Ministry': '#dc2626', 'UK Department': '#E4003B',
-      'AU Department': '#d97706', 'CA Supreme Court': '#7c3aed', 'US Supreme Court': '#1d4ed8',
-      'UK Supreme Court': '#7c3aed', 'Court Case': '#7c3aed', 'Audit Finding': '#ef4444', 'House of Commons': '#be123c',
-    };
-
+    const typeBg = { Politicians: '#dc2626', Bills: '#059669', Departments: '#b45309', 'Question Period': '#be123c', Petitions: '#2563eb', 'Court Cases': '#7c3aed', Contracts: '#ea580c' };
     let flatIdx = 0;
+    const renderRow = (item) => {
+      const globalIdx = flatIdx++;
+      const isHighlighted = globalIdx === globalSearchHighlight;
+      return (
+        <button
+          key={item.id}
+          onClick={() => handleResultClick(item)}
+          onMouseEnter={() => setGlobalSearchHighlight(globalIdx)}
+          className="w-full text-left flex items-center gap-3 px-4 py-3 border-b border-gray-50 transition-colors"
+          style={{ background: isHighlighted ? 'rgba(99,102,241,0.08)' : 'white', borderLeft: isHighlighted ? '3px solid #6366f1' : '3px solid transparent' }}
+        >
+          <span className="text-xl flex-shrink-0">🇨🇦</span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-semibold text-gray-900 text-sm truncate">{item.name}</span>
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white flex-shrink-0" style={{ background: typeBg[item.category] || '#6b7280' }}>{item.type}</span>
+            </div>
+            {item.desc && <p className="text-xs text-gray-500 truncate mt-0.5">{item.desc}</p>}
+          </div>
+          <span className="text-gray-300 flex-shrink-0">→</span>
+        </button>
+      );
+    };
 
     return (
       <div
         className="fixed inset-0 z-[300] flex flex-col"
         style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}
-        onClick={e => { if (e.target === e.currentTarget) { setShowGlobalSearch(false); setGlobalSearchQuery(''); setGlobalSearchHighlight(0); } }}
+        onClick={e => { if (e.target === e.currentTarget) closeSearch(); }}
       >
         <div className="w-full max-w-2xl mx-auto mt-16 px-4" onClick={e => e.stopPropagation()}>
           {/* Search input */}
@@ -28699,28 +28572,26 @@ function App() {
             <input
               autoFocus
               type="text"
+              aria-label="Search Civic Voice Canada"
               value={globalSearchQuery}
-              onChange={e => { setGlobalSearchQuery(e.target.value); setGlobalSearchHighlight(0); }}
+              onChange={e => { setGlobalSearchQuery(e.target.value); setGlobalSearchHighlight(0); setGlobalSearchExpanded({}); }}
               onKeyDown={e => {
-                if (e.key === 'Escape') { setShowGlobalSearch(false); setGlobalSearchQuery(''); setGlobalSearchHighlight(0); }
+                if (e.key === 'Escape') closeSearch();
                 else if (e.key === 'ArrowDown') { setGlobalSearchHighlight(h => Math.min(h + 1, flatList.length - 1)); e.preventDefault(); }
                 else if (e.key === 'ArrowUp') { setGlobalSearchHighlight(h => Math.max(h - 1, 0)); e.preventDefault(); }
                 else if (e.key === 'Enter' && flatList.length > 0) { handleResultClick(flatList[globalSearchHighlight] || flatList[0]); }
               }}
-              placeholder="Search politicians, bills, departments, court cases..."
+              placeholder="Search MPs, bills, departments, petitions..."
               className="w-full pl-12 pr-12 py-4 rounded-2xl text-lg font-medium outline-none"
               style={{ background: 'rgba(255,255,255,0.97)', color: '#111', boxShadow: '0 8px 40px rgba(0,0,0,0.5)' }}
             />
-            <button
-              onClick={() => { setShowGlobalSearch(false); setGlobalSearchQuery(''); setGlobalSearchHighlight(0); }}
-              className="absolute right-4 text-gray-400 hover:text-gray-600 text-xl font-bold"
-            >✕</button>
+            <button onClick={closeSearch} aria-label="Close search" className="absolute right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
           </div>
 
-          {/* Hints when empty */}
-          {q.length < 2 && (
+          {/* Canadian examples when empty */}
+          {!active && (
             <div className="mt-6 flex flex-wrap gap-2 justify-center">
-              {['Carney', 'Trump', 'Health Canada', 'Supreme Court', 'NHS', 'Albanese'].map(hint => (
+              {CA_SEARCH_HINTS.map(hint => (
                 <button key={hint} onClick={() => setGlobalSearchQuery(hint)}
                   className="px-3 py-1.5 rounded-full text-sm font-medium text-white"
                   style={{ background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.25)' }}>
@@ -28731,56 +28602,42 @@ function App() {
           )}
 
           {/* Results */}
-          {q.length >= 2 && (
+          {active && (
             <div className="mt-4 rounded-2xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.97)', boxShadow: '0 8px 40px rgba(0,0,0,0.5)', maxHeight: '60vh', overflowY: 'auto' }}>
-              {deduped.length === 0 ? (
-                <div className="px-6 py-10 text-center text-gray-400">
-                  <div className="text-4xl mb-3">🔍</div>
-                  <p className="font-semibold text-gray-600">No results for "{globalSearchQuery}"</p>
-                  <p className="text-sm mt-1">Try searching a politician name, department, or bill number</p>
-                </div>
-              ) : (
-                CATEGORIES.map(cat => {
-                  const items = grouped[cat];
-                  if (items.length === 0) return null;
-                  return (
-                    <div key={cat}>
-                      <div className="px-4 py-2 text-xs font-bold uppercase tracking-widest text-gray-400 bg-gray-50 border-b border-gray-100">
-                        {cat} <span className="ml-1 text-gray-300">({items.length})</span>
-                      </div>
-                      {items.slice(0, 5).map(item => {
-                        const globalIdx = flatIdx++;
-                        const isHighlighted = globalIdx === globalSearchHighlight;
-                        const bgColor = typeBg[item.type] || '#6b7280';
-                        return (
-                          <button
-                            key={item.id}
-                            onClick={() => handleResultClick(item)}
-                            onMouseEnter={() => setGlobalSearchHighlight(globalIdx)}
-                            className="w-full text-left flex items-center gap-3 px-4 py-3 border-b border-gray-50 transition-colors"
-                            style={{ background: isHighlighted ? 'rgba(99,102,241,0.08)' : 'white', borderLeft: isHighlighted ? '3px solid #6366f1' : '3px solid transparent' }}
-                          >
-                            <span className="text-xl flex-shrink-0">{item.flag}</span>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-semibold text-gray-900 text-sm truncate">{item.name}</span>
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white flex-shrink-0" style={{ background: bgColor }}>{item.type}</span>
-                              </div>
-                              <p className="text-xs text-gray-500 truncate mt-0.5">{item.desc}</p>
-                            </div>
-                            <span className="text-gray-300 flex-shrink-0">→</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })
-              )}
-              {deduped.length > 0 && (
-                <div className="px-4 py-2 text-xs text-gray-400 text-center bg-gray-50">
-                  {deduped.length} result{deduped.length !== 1 ? 's' : ''} · ↑↓ to navigate · Enter to select · Esc to close
+              {result.total === 0 && (
+                <div className="px-6 py-6 text-center text-gray-500" data-testid="ca-search-no-match">
+                  <p className="font-semibold text-gray-700">No matching records for “{typed}”</p>
+                  <p className="text-sm mt-1">{result.billNumber ? `No bill ${result.billNumber} in the current Parliament's LEGISinfo records.` : 'Try an MP’s name, a riding, a bill number such as C-5, or a department.'}</p>
                 </div>
               )}
+              {groups.map(g => (
+                <div key={g.category}>
+                  <div className="px-4 py-2 text-xs font-bold uppercase tracking-widest text-gray-400 bg-gray-50 border-b border-gray-100">
+                    {g.category} <span className="ml-1 text-gray-300">({g.total})</span>
+                  </div>
+                  {g.shown.map(renderRow)}
+                  {g.total > CA_SEARCH_GROUP_LIMIT && g.shown.length < g.total && (
+                    <button type="button" onClick={() => setGlobalSearchExpanded(x => ({ ...x, [g.category]: true }))}
+                      className="w-full text-left px-4 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 border-b border-gray-100">
+                      Show all {g.total} results in {g.category}
+                    </button>
+                  )}
+                </div>
+              ))}
+              {contractsRow && (
+                <div>
+                  <div className="px-4 py-2 text-xs font-bold uppercase tracking-widest text-gray-400 bg-gray-50 border-b border-gray-100">Contracts</div>
+                  {renderRow(contractsRow)}
+                </div>
+              )}
+              {missing.length > 0 && (
+                <div className="px-4 py-2 text-xs text-gray-500 bg-amber-50 border-t border-amber-100" data-testid="ca-search-missing">
+                  Not included in this search: {missingText}
+                </div>
+              )}
+              <div className="px-4 py-2 text-xs text-gray-400 text-center bg-gray-50">
+                {result.total} result{result.total !== 1 ? 's' : ''} · ↑↓ to navigate · Enter to select · Esc to close
+              </div>
             </div>
           )}
         </div>
@@ -28797,7 +28654,7 @@ function App() {
               <input autoFocus type="text" value={globalSearchQuery}
                 onChange={e => setGlobalSearchQuery(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Escape') { setShowGlobalSearch(false); setGlobalSearchQuery(''); } }}
-                placeholder="Search politicians, bills, departments, court cases..."
+                placeholder="Search MPs, bills, departments, petitions..."
                 className="w-full pl-12 pr-12 py-4 rounded-2xl text-lg font-medium outline-none"
                 style={{ background: 'rgba(255,255,255,0.97)', color: '#111', boxShadow: '0 8px 40px rgba(0,0,0,0.5)' }} />
               <button onClick={() => { setShowGlobalSearch(false); setGlobalSearchQuery(''); }} className="absolute right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
@@ -32631,6 +32488,8 @@ function App() {
             contractsStatus={list.status}
             initialOrg={caContractsOrg}
             onOrgChange={setCaContractsOrg}
+            initialQuery={caContractsQuery}
+            onQueryChange={setCaContractsQuery}
             retrievedLabel={caContractsRetrieved}
             onOpen={(c) => { setSelectedContract(c); setView('contract-detail'); }}
           />

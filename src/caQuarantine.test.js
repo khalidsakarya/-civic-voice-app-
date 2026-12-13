@@ -129,9 +129,10 @@ describe('Canadian financial pages', () => {
     expect(card).toContain('caCourtHubMeta(caCourt.doc || peekCourtDoc(browserStorage()))');
     expect(card).toContain("'Judgments, hearings & justices'");
     const s = fnBody('renderSearchOverlay');
-    expect(s).toContain("const caCases = CA_QUARANTINE.supremeCourtLegacy ? [] : (courtCases['CA'] || []);");
-    expect(s).toContain('caCourtSearchItems(caCourt.doc || peekCourtDoc(browserStorage()))');
-    expect(s).toContain("COURT_CASES_FALLBACK.filter(c => !(CA_QUARANTINE.supremeCourtLegacy && String(c.id).startsWith('ca-')))");
+    expect(s).toContain('const courtDoc = CA_QUARANTINE.supremeCourtLegacy ? (caCourt.doc || peekCourtDoc(storage)) : null;');
+    expect(s).toContain('courtItems: caCourtSearchItems(courtDoc),');
+    // Canada v1 search: no typed-in court cases or audit findings, no legacy court records.
+    expect(s).not.toMatch(/COURT_CASES_FALLBACK|AUDIT_FALLBACK|courtCases\[/);
   });
   test('the promise page shows a notice for Canada', () => {
     expect(fnBody('renderPromiseTrackerPage')).toContain("if (CA_QUARANTINE.promiseTracker && leaderName === 'Mark Carney') {");
