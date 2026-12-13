@@ -127,7 +127,8 @@ The separate voting proposal (1.3) also starts from 1.2. Whichever is promoted s
   - writes refused, even with a verified email and the `cv_pilot` claim;
   - existing data unchanged (the official petitions document, an existing vote counter).
 
-  They need Java 21+: `npm run test:rules:community`.
+  They need Java 21+: `npm run test:rules:community`. The first run, on 2026-12-12, passed all 56 checks (see
+  the proposal README).
 
 ## App Check: assessment and recommendation
 

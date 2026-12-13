@@ -27,9 +27,16 @@ node engine/test-firestore-rules-community.cjs     # static checks only (no emul
 npm run test:rules:community                       # plus 26 access cases on 1.2 and on the proposal (Java 21+)
 ```
 
+### Results (2026-12-12, local emulator, Temurin JDK 21.0.13)
+
+- `npm run test:rules:community`: **56 passed, 0 failed**. That is 4 static checks, plus the 26 access cases on
+  the deployed 1.2 rules (all community access refused) and the same 26 on the proposal (as designed).
+- Existing suites, unchanged by this proposal: `test:rules` 143/143, `test:rules:ministers` 39/39,
+  `test:rules:voting` 124/124.
+
 ## Before promoting
 
-1. Run the emulator cases and record the result here.
+1. Run the emulator cases again and record the result here.
 2. If the voting proposal (1.3) is promoted first, rebase this section onto it. Both start from 1.2.
 3. Promote by copying the proposal into `firestore.rules`, with a review like `docs/firestore-rules-proposal/DEPLOYMENT.md`.
    **Deploying needs separate approval.** There is no reason to deploy before the Stage 2 API exists. Until then, the
