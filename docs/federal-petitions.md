@@ -16,7 +16,7 @@ Canada only. US, UK and Australian pages are unchanged.
 
 | Where | Content |
 |---|---|
-| Federal hub → **Petitions** (`CaPetitions`) | One card per e-petition open for signature, each with: <ul><li>an "Official e-petition" badge and the number;</li><li>the time left;</li><li>the House's subject category and keywords;</li><li>the validated signature total, with progress towards the 500 needed for certification;</li><li>the opening and closing times;</li><li>the sponsoring MP, with riding and caucus;</li><li>a **Read and sign on ourcommons.ca ↗** button;</li><li>signatures by province or territory, on request.</li></ul> Search covers number, subject, keyword and MP. Filters: subject, sponsoring MP, the sponsor's caucus, closing within 7 or 30 days, 500 or more signatures. Sorts: closing soonest, most signatures, newest. |
+| Federal hub → **Petitions** (`CaPetitions`) | One card per e-petition open for signature, each with: <ul><li>a "House of Commons e-petition" label and the number;</li><li>the time left;</li><li>the House's subject category and keywords;</li><li>the validated signature total, with progress towards the 500 needed for certification;</li><li>the opening and closing times;</li><li>the sponsoring MP, with riding and caucus;</li><li>a **Read and sign on ourcommons.ca ↗** button;</li><li>signatures by province or territory, on request.</li></ul> Search covers number, subject, keyword and MP. Filters: subject, sponsoring MP, the sponsor's caucus, closing within 7 or 30 days, 500 or more signatures. Sorts: closing soonest, most signatures, newest. |
 | Sponsoring MP | Opens the Civic Voice MP profile when the MP is in the official roster, with a "← Back to Petitions" link. Otherwise it opens the official member page on ourcommons.ca. |
 | Hub card and app-wide search | The hub card shows the number of e-petitions open for signature. Search lists each petition under "Petitions" and opens the page filtered to it. Both use the copy already in the browser and make no extra read. |
 
@@ -45,7 +45,8 @@ must never be mixed.
 | Prerequisites | None beyond this runbook | Sign-in, App Check, one-signature-per-account rules, moderation and reporting, privacy and retention rules, Privacy Policy and Terms updates, and a separate register and privacy review |
 
 The app keeps them visually and structurally separate:
-- official cards carry the "Official e-petition" badge and link only to ourcommons.ca;
+- official cards carry the "House of Commons e-petition" label (not "Official", so that Civic Voice's copy is not
+  presented as official) and link only to ourcommons.ca;
 - community petitions, if built, get their own section, label, collection and search category;
 - community petitions must state that they are not petitions to Parliament.
 

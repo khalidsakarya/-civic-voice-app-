@@ -44,7 +44,7 @@ function PetitionCard({ p, onOpenMember, canOpenMember }) {
   return (
     <article className="bg-white rounded-lg border border-gray-200 p-4" data-testid="ca-pet-card" data-number={p.number}>
       <p className="text-xs text-gray-600 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="inline-block font-semibold px-2 py-0.5 rounded border bg-emerald-50 text-emerald-800 border-emerald-200">Official e-petition</span>
+        <span className="inline-block font-semibold px-2 py-0.5 rounded border bg-emerald-50 text-emerald-800 border-emerald-200" data-testid="ca-pet-kind">House of Commons e-petition</span>
         <span className="font-mono">{p.number}</span>
         <span className={`font-semibold ${p.closed ? 'text-gray-500' : p.daysLeft <= 7 ? 'text-amber-700' : 'text-gray-700'}`} data-testid="ca-pet-closing">· {closingLabel(p)}</span>
       </p>

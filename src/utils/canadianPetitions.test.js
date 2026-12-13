@@ -103,6 +103,11 @@ describe('CaPetitions page', () => {
   test('lists official petitions with links to ourcommons.ca and states that Civic Voice does not collect signatures', () => {
     render(<CaPetitions doc={petDoc()} status="ready" />);
     expect(screen.getAllByTestId('ca-pet-card')).toHaveLength(4);
+    // The label names the petition's kind without presenting Civic Voice's copy as official.
+    expect(screen.getAllByTestId('ca-pet-kind').map((b) => b.textContent)).toEqual(Array(4).fill('House of Commons e-petition'));
+    expect(screen.queryByText('Official e-petition')).toBeNull();
+    expect(screen.getByTestId('ca-pet-asof').textContent).toMatch(/when last verified against the House of Commons website/);
+    expect(screen.getByTestId('ca-pet-asof').textContent).toMatch(/This is not an official version/);
     expect(screen.getByTestId('ca-pet-official-note').textContent).toMatch(/does not host, collect signatures for or\s+endorse them/);
     const links = screen.getAllByTestId('ca-pet-official').map((a) => a.getAttribute('href'));
     expect(links.every((h) => h.startsWith('https://www.ourcommons.ca/petitions/en/Petition/Details?Petition=e-'))).toBe(true);
