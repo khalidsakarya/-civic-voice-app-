@@ -104,6 +104,7 @@ import CaSupremeCourt from './components/CaSupremeCourt';
 import CaQuestionPeriod, { CaMpHouseActivity } from './components/CaQuestionPeriod';
 import { CA_QP_COLLECTION, CA_QP_DOC_ID, CA_QP_CACHE_KEY, CA_QP_CACHE_TTL_MS, isManagedQpDoc, hubCardMeta as caQpHubMeta, qpSearchItems as caQpSearchItems, peekQpDoc } from './utils/canadianQuestionPeriod';
 import CaPetitions from './components/CaPetitions';
+import { communityPreviewEnabled } from './utils/communityPetitions';
 import { CA_PET_COLLECTION, CA_PET_DOC_ID, CA_PET_CACHE_KEY, CA_PET_CACHE_TTL_MS, isManagedPetitionsDoc, hubCardMeta as caPetHubMeta, petitionSearchItems as caPetSearchItems, peekPetitionsDoc } from './utils/canadianPetitions';
 import { CA_COURT_COLLECTION, CA_COURT_DOC_ID, CA_COURT_CACHE_KEY, CA_COURT_CACHE_TTL_MS, isManagedCourtDoc, hubCardMeta as caCourtHubMeta, courtSearchItems as caCourtSearchItems, peekCourtDoc } from './utils/canadianSupremeCourt';
 import { CA_STATS_COLLECTION, CA_STATS_DOC_ID, CA_STATS_CACHE_KEY, CA_UNEMPLOYMENT_COLLECTION, CA_UNEMPLOYMENT_DOC_ID, CA_UNEMPLOYMENT_CACHE_KEY, isManagedStatisticsDoc, isManagedUnemploymentDoc, pickUnemploymentFields } from './utils/canadianStatistics';
@@ -8158,6 +8159,7 @@ function App() {
       initialFilters={caPetFilters}
       onFiltersChange={setCaPetFilters}
       onOpenMember={openCaMpFromPetitions}
+      communityEnabled={communityPreviewEnabled()}
       canOpenMember={(pid) => mps.some(m => m.id === `ca-mp-${pid}`)}
     />
   );
