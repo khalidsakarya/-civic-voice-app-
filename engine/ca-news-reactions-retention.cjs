@@ -1,31 +1,43 @@
 /**
- * Retention clean-up and deletion requests for Canadian news reactions (ca_news_reactions). Admin SDK; runs by hand
- * (the Spark plan has no Cloud Functions). No schedule exists: a monthly run is a manual step until one is approved.
+ * Retention clean-up and verified deletion requests for Canadian news reactions (ca_news_reactions). Admin SDK; runs
+ * by hand (the Spark plan has no Cloud Functions, and no schedule exists).
  *
- * PROPOSED retention (pending owner / legal approval; mirrors REACTIONS_RETENTION in src/utils/caNewsReactions.js and
- * CV-POL-001 §12):
- *   - an item is CLOSED when it has left the official news page (no longer in news_alerts/ca-official-news) or is
- *     RETENTION.closeAfterDays old, whichever is first: one transaction reads every ballot, records daily totals without
- *     identifiers (by_day, from each ballot's server time) and sets closed_at, after which the rules refuse every client
- *     write to the item; then its ballots are deleted. The totals are never changed by closing.
- *   - anonymous Firebase Authentication accounts (no provider, email or phone) with no activity for
- *     RETENTION.accountInactiveDays are deleted. Their ballots are gone by then (an account last active at T reacted
- *     only to items published before T, which close by T + closeAfterDays + one monthly cycle).
+ * PROPOSED retention (pending owner / legal approval; deadlines mirror REACTIONS_RETENTION in
+ * src/utils/caNewsReactions.js and CV-POL-001 §12):
+ *   - DEADLINES: a ballot is deleted no later than ballotDeadlineDays after its item's publication; an anonymous account
+ *     no later than accountDeadlineDays after its last activity.
+ *   - A manual run happens at most every SCHEDULE.maxRunIntervalDays and its plan is applied within
+ *     SCHEDULE.planMaxAgeDays, so the script acts EARLIER than each deadline by that margin (closeAfterDays,
+ *     accountInactiveDays below). A missed or late run can still exceed a deadline: the plan reports such items as
+ *     overdue and warns when the last clean-up is older than the run interval.
+ *   - An item is CLOSED when it has left the official news page (no longer in news_alerts/ca-official-news) or reaches
+ *     closeAfterDays: one transaction re-reads every ballot, checks that the stored totals equal the ballots, records
+ *     by_day and sets closed_at (after which the rules refuse every client write); then its ballots are deleted.
+ *     by_day is a breakdown of the FINAL surviving ballots by the UTC date of each ballot's last change. It is NOT a
+ *     daily history: earlier reactions that were switched or removed are not in it, and a ballot cast in May and
+ *     switched in June counts only in June. Real trends need periodic aggregate snapshots (a later version).
+ *   - If an item's totals disagree with its ballots, NOTHING is done to it: the plan lists it under "inconsistent" with
+ *     both sets of numbers, and apply re-checks in the transaction and skips it. It stays open with its ballots until
+ *     the cause is investigated and a correction is separately approved.
+ *   - Anonymous Firebase Authentication accounts (no provider, email or phone) inactive for accountInactiveDays are
+ *     deleted after a re-check. Community accounts are never touched.
+ *
+ * DELETION REQUESTS need proof of control of the anonymous identity, not just its identifier: a request record
+ * ca_news_reaction_requests/{uid} = { type: 'delete', created } that only a browser signed in as that anonymous identity
+ * can create (PROPOSED rules and UI, not built or deployed; see docs/ca-news-reactions.md). Without such a record
+ * --forget refuses to plan anything.
  *
  * CHECK BY DEFAULT. Modes (anything else is refused):
  *   node engine/ca-news-reactions-retention.cjs [--report-dir=<dir>]
- *       Read only: the news document (1 read), every counter, the ballots of items to close, the Auth account list
- *       (Auth API, not Firestore). Saves reactions-retention-plan.json and prints its SHA-256. Nothing is written.
+ *       Read only: the news document (1 read), every counter, per-reaction ballot counts of items due to close, a ballot
+ *       count of closed items, and the Auth account list. Saves the plan and prints its SHA-256.
  *   node engine/ca-news-reactions-retention.cjs --forget=<identifier> [--report-dir=<dir>]
- *       Read only: the plan for a deletion request (that identifier's ballots on open items, and its account).
+ *       Read only: the plan for a VERIFIED deletion request (refused without the request record).
  *   node engine/ca-news-reactions-retention.cjs --apply --plan=<file> --approved-sha256=<hash>
- *       Carries out exactly the reviewed plan (at most 72 hours old, same project), re-checking each step: an item
- *       whose counter changed since the plan, or an account that is no longer anonymous or inactive, is skipped.
- *       A deletion request removes each ballot and subtracts it from an open item's totals in one transaction
- *       (a closed item's totals are final aggregates and stay), then deletes the anonymous account.
+ *       Carries out exactly the reviewed plan (at most 72 hours old, same project), re-checking each step.
  *
- * Plans name identifiers: keep them out of git (the default report directory is the system temp folder) and delete
- * them after use. Ballots are never backed up: deleting them is the purpose.
+ * Plans name identifiers: keep them out of git (default: the system temp folder) and delete them after use. Ballots are
+ * never backed up: deleting them is the purpose.
  */
 'use strict';
 
@@ -36,11 +48,23 @@ const crypto = require('crypto');
 
 const COLLECTION = 'ca_news_reactions';
 const BALLOTS = 'ballots';
+const REQUESTS = 'ca_news_reaction_requests';
 const NEWS = { collection: 'news_alerts', doc: 'ca-official-news' };
 const KINDS = Object.freeze(['like', 'concerned', 'dislike']);
-const RETENTION = Object.freeze({ closeAfterDays: 180, accountInactiveDays: 270 });
+/** The proposed deadlines (what the Privacy Policy promises). */
+const DEADLINES = Object.freeze({ ballotDeadlineDays: 180, accountDeadlineDays: 270 });
+/** The operating assumption that turns deadlines into action thresholds. */
+const SCHEDULE = Object.freeze({ maxRunIntervalDays: 31, planMaxAgeDays: 3 });
+const MARGIN_DAYS = SCHEDULE.maxRunIntervalDays + SCHEDULE.planMaxAgeDays;
+const RETENTION = Object.freeze({
+  ...DEADLINES,
+  closeAfterDays: DEADLINES.ballotDeadlineDays - MARGIN_DAYS,
+  accountInactiveDays: DEADLINES.accountDeadlineDays - MARGIN_DAYS,
+});
+const BY_DAY_BASIS = 'final_ballots_by_last_change_date';
+const REQUEST_MAX_AGE_DAYS = 30;
 const MIN_NEWS_ITEMS = 50;
-const PLAN_MAX_AGE_MS = 72 * 3600 * 1000;
+const PLAN_MAX_AGE_MS = SCHEDULE.planMaxAgeDays * 24 * 3600 * 1000;
 const BATCH = 400;
 const DAY = 24 * 3600 * 1000;
 const ITEM_ID = /^(canada_ca|pmo|canada_gazette)-[0-9a-f]{16}$/;
@@ -49,6 +73,8 @@ const UID = /^[A-Za-z0-9]{20,128}$/;
 const millis = (t) => (t == null ? null : typeof t.toMillis === 'function' ? t.toMillis() : Number.isFinite(Date.parse(t)) ? Date.parse(t) : null);
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const planHash = (plan) => sha256(JSON.stringify(plan));
+const totalsOf = (data) => Object.fromEntries(KINDS.map((k) => [k, Number.isInteger(data && data[k]) ? data[k] : 0]));
+const sameCounts = (a, b) => KINDS.every((k) => a[k] === b[k]);
 
 function parseArgs(argv) {
   const out = { apply: false, plan: null, approvedSha256: null, forget: null, reportDir: null };
@@ -76,7 +102,10 @@ const isAnonymousUser = (u) => !!u && (!u.providerData || u.providerData.length 
 const lastActive = (u) => Math.max(...[u.metadata && u.metadata.creationTime, u.metadata && u.metadata.lastSignInTime, u.metadata && u.metadata.lastRefreshTime]
   .map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite), 0);
 
-/** Daily totals without identifiers, by the UTC date of each ballot's last server time. */
+/**
+ * The final surviving ballots grouped by the UTC date of each ballot's last change (BY_DAY_BASIS). Not a daily
+ * history: switched or removed reactions are not in it, and a switched ballot counts only on its last date.
+ */
 function byDay(ballots) {
   const out = {};
   for (const b of ballots) {
@@ -90,33 +119,65 @@ function byDay(ballots) {
   return Object.fromEntries(Object.keys(out).sort().map((k) => [k, out[k]]));
 }
 
-/**
- * Pure: which items to close, which closed items still hold ballots, which anonymous accounts to delete.
- * @param {{ newsItems: {id: string, published_date: string}[], counters: {id: string, updated: number|null, closed: boolean, ballots: number}[], users: object[], now: Date }} o
- */
-function planRetention({ newsItems, counters, users, now, retention = RETENTION, project }) {
+/** Pure: which items are due to close and which counters disagree with their ballots. */
+function dueToClose({ newsItems, counters, now, retention = RETENTION }) {
   if (!Array.isArray(newsItems) || newsItems.length < MIN_NEWS_ITEMS) throw new Error(`the official news document has ${newsItems ? newsItems.length : 'no'} items (at least ${MIN_NEWS_ITEMS} expected); nothing planned`);
   const published = new Map(newsItems.map((i) => [i.id, i.published_date]));
-  const cutoffDate = new Date(now.getTime() - retention.closeAfterDays * DAY).toISOString().slice(0, 10);
-  const close = [];
-  const finish = [];
-  for (const c of [...counters].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (!ITEM_ID.test(c.id)) continue;
-    if (c.closed) { if (c.ballots > 0) finish.push({ id: c.id, ballots: c.ballots }); continue; }
+  const day = (n) => new Date(now.getTime() - n * DAY).toISOString().slice(0, 10);
+  const closeCut = day(retention.closeAfterDays);
+  const deadlineCut = day(retention.ballotDeadlineDays);
+  return counters.filter((c) => ITEM_ID.test(c.id) && !c.closed).map((c) => {
     const p = published.get(c.id);
-    const reason = p === undefined ? 'left_page' : p < cutoffDate ? 'age' : null;
-    if (reason) close.push({ id: c.id, reason, published_date: p || null, counter_updated_ms: c.updated, ballots: c.ballots });
-  }
-  const accountCutoff = now.getTime() - retention.accountInactiveDays * DAY;
-  const accounts = users.filter(isAnonymousUser).map((u) => ({ uid: u.uid, last_active_ms: lastActive(u) }))
-    .filter((u) => u.last_active_ms < accountCutoff).sort((a, b) => a.uid.localeCompare(b.uid));
-  return { kind: 'retention', project, created_at: now.toISOString(), retention: { ...retention }, close, finish, delete_accounts: accounts };
+    const reason = p === undefined ? 'left_page' : p < closeCut ? 'age' : null;
+    return reason && { id: c.id, reason, published_date: p || null, overdue: !!p && p < deadlineCut };
+  }).filter(Boolean);
 }
 
-/** Pure: a deletion request for one identifier. */
-function planForget({ uid, ballots, user, now, project }) {
+/**
+ * Pure: the retention plan. `counters` carry { id, updated, closed, closed_at, totals, ballots (per reaction, for items
+ * due to close), ballot_count (closed items) }.
+ */
+function planRetention({ newsItems, counters, users, now, retention = RETENTION, project }) {
+  const due = new Map(dueToClose({ newsItems, counters, now, retention }).map((d) => [d.id, d]));
+  const close = [];
+  const inconsistent = [];
+  const finish = [];
+  for (const c of [...counters].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (c.closed) { if (c.ballot_count > 0) finish.push({ id: c.id, ballots: c.ballot_count }); continue; }
+    const d = due.get(c.id);
+    if (!d) continue;
+    const entry = { ...d, counter_updated_ms: c.updated, totals: c.totals, ballots: c.ballots };
+    (sameCounts(c.totals, c.ballots) ? close : inconsistent).push(entry);
+  }
+  const warnings = [];
+  const lastRun = Math.max(0, ...counters.map((c) => c.closed_at || 0));
+  if (lastRun && now.getTime() - lastRun > SCHEDULE.maxRunIntervalDays * DAY) warnings.push(`the last clean-up closed an item on ${new Date(lastRun).toISOString().slice(0, 10)}, more than ${SCHEDULE.maxRunIntervalDays} days ago: deadlines may have been missed`);
+  const overdue = close.concat(inconsistent).filter((c) => c.overdue).map((c) => c.id);
+  if (overdue.length) warnings.push(`${overdue.length} item(s) are past the ${retention.ballotDeadlineDays}-day ballot deadline`);
+  if (inconsistent.length) warnings.push(`${inconsistent.length} item(s) have totals that differ from their ballots: NOT closed and NOT deleted; investigate before any correction`);
+  const accountCutoff = now.getTime() - retention.accountInactiveDays * DAY;
+  const accountDeadline = now.getTime() - retention.accountDeadlineDays * DAY;
+  const accounts = users.filter(isAnonymousUser).map((u) => ({ uid: u.uid, last_active_ms: lastActive(u) }))
+    .filter((u) => u.last_active_ms < accountCutoff).sort((a, b) => a.uid.localeCompare(b.uid));
+  const overdueAccounts = accounts.filter((a) => a.last_active_ms < accountDeadline).length;
+  if (overdueAccounts) warnings.push(`${overdueAccounts} anonymous account(s) are past the ${retention.accountDeadlineDays}-day deadline`);
+  return { kind: 'retention', project, created_at: now.toISOString(), retention: { ...retention }, schedule: { ...SCHEDULE }, close, inconsistent, finish, delete_accounts: accounts, overdue_items: overdue, warnings };
+}
+
+/** A deletion request record is valid when it has exactly { type: 'delete', created } and is recent. */
+function checkRequest(data, now) {
+  if (!data) return 'no verified deletion request record for this identifier (possession of an identifier is not authorization)';
+  const keys = Object.keys(data).sort().join(',');
+  if (keys !== 'created,type' || data.type !== 'delete') return 'the request record does not have the expected shape';
+  const t = millis(data.created);
+  if (t == null || now.getTime() - t > REQUEST_MAX_AGE_DAYS * DAY || t > now.getTime() + 60000) return `the request record is not from the last ${REQUEST_MAX_AGE_DAYS} days`;
+  return null;
+}
+
+/** Pure: a verified deletion request for one identifier. */
+function planForget({ uid, ballots, user, request, now, project }) {
   return {
-    kind: 'forget', project, created_at: now.toISOString(), uid,
+    kind: 'forget', project, created_at: now.toISOString(), uid, request_created_ms: millis(request.created),
     ballots: [...ballots].sort((a, b) => a.id.localeCompare(b.id)).map((b) => ({ id: b.id, reaction: b.reaction, closed: !!b.closed })),
     account: user ? { exists: true, anonymous: isAnonymousUser(user) } : { exists: false, anonymous: false },
   };
@@ -138,27 +199,39 @@ async function listAllUsers(auth) {
   return users;
 }
 
+async function ballotCounts(db, id) {
+  const col = db.collection(COLLECTION).doc(id).collection(BALLOTS);
+  const out = {};
+  for (const k of KINDS) out[k] = (await col.where('reaction', '==', k).count().get()).data().count;
+  return out;
+}
+
 async function buildRetentionPlan({ db, auth, now, project }) {
   const news = await db.collection(NEWS.collection).doc(NEWS.doc).get();
   const newsItems = news.exists && Array.isArray(news.data().items) ? news.data().items.map((i) => ({ id: i.id, published_date: i.published_date })) : [];
+  const raw = (await readCounters(db)).map(({ id, data }) => ({ id, updated: millis(data.updated), closed: data.closed_at != null, closed_at: millis(data.closed_at), totals: totalsOf(data) }));
+  const due = new Set(dueToClose({ newsItems, counters: raw, now }).map((d) => d.id));
   const counters = [];
-  for (const { id, data } of await readCounters(db)) {
-    const closed = data.closed_at != null;
-    // Ballot counts only where needed: items that may close, and closed items (leftovers after an interrupted run).
-    const ballots = (await db.collection(COLLECTION).doc(id).collection(BALLOTS).count().get()).data().count;
-    counters.push({ id, updated: millis(data.updated), closed, ballots });
+  for (const c of raw) {
+    // Ballot counts only where needed: items due to close (per reaction) and closed items (leftovers).
+    if (due.has(c.id)) c.ballots = await ballotCounts(db, c.id);
+    if (c.closed) c.ballot_count = (await db.collection(COLLECTION).doc(c.id).collection(BALLOTS).count().get()).data().count;
+    counters.push(c);
   }
   return planRetention({ newsItems, counters, users: await listAllUsers(auth), now, project });
 }
 
 async function buildForgetPlan({ db, auth, uid, now, project }) {
+  const req = await db.collection(REQUESTS).doc(uid).get();
+  const problem = checkRequest(req.exists ? req.data() : null, now);
+  if (problem) throw new Error(`${problem}; nothing planned`);
   const open = (await readCounters(db)).filter(({ id }) => ITEM_ID.test(id));
   const refs = open.map(({ id }) => db.collection(COLLECTION).doc(id).collection(BALLOTS).doc(uid));
   const snaps = refs.length ? await db.getAll(...refs) : [];
   const ballots = snaps.map((s, i) => (s.exists ? { id: open[i].id, reaction: s.data().reaction, closed: open[i].data.closed_at != null } : null)).filter(Boolean);
   let user = null;
   try { user = await auth.getUser(uid); } catch (e) { if (!/user-not-found/.test(String(e && (e.code || e.message)))) throw e; }
-  return planForget({ uid, ballots, user, now, project });
+  return planForget({ uid, ballots, user, request: req.data(), now, project });
 }
 
 async function deleteBallots(db, itemId) {
@@ -174,27 +247,30 @@ async function deleteBallots(db, itemId) {
 }
 
 async function applyRetention({ db, auth, FieldValue, plan, now }) {
-  const r = { closed: [], skipped: [], ballots_deleted: 0, warnings: [], accounts_deleted: 0, accounts_skipped: 0 };
+  const r = { closed: [], skipped: [], inconsistent: [], ballots_deleted: 0, warnings: [], accounts_deleted: 0, accounts_skipped: 0 };
   for (const item of plan.close) {
     const ref = db.collection(COLLECTION).doc(item.id);
     const outcome = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      if (!snap.exists) return 'missing';
+      if (!snap.exists) return { why: 'missing' };
       const data = snap.data();
-      if (data.closed_at != null) return 'already-closed';
-      if (millis(data.updated) !== item.counter_updated_ms) return 'changed-since-plan';
+      if (data.closed_at != null) return { why: 'already-closed' };
+      if (millis(data.updated) !== item.counter_updated_ms) return { why: 'changed-since-plan' };
       const ballots = (await tx.get(ref.collection(BALLOTS))).docs.map((d) => d.data());
-      const days = byDay(ballots);
       const sums = Object.fromEntries(KINDS.map((k) => [k, ballots.filter((b) => b.reaction === k).length]));
-      if (KINDS.some((k) => (data[k] || 0) !== sums[k])) r.warnings.push(`${item.id}: totals ${KINDS.map((k) => data[k] || 0).join('/')} differ from its ballots ${KINDS.map((k) => sums[k]).join('/')}; totals kept as stored`);
-      tx.update(ref, { closed_at: FieldValue.serverTimestamp(), by_day: days });
-      return 'closed';
+      const totals = totalsOf(data);
+      // Never close or delete when the totals and the ballots disagree: report and leave everything as it is.
+      if (!sameCounts(totals, sums) || ballots.some((b) => !KINDS.includes(b.reaction))) return { why: 'inconsistent', totals, ballots: sums };
+      tx.update(ref, { closed_at: FieldValue.serverTimestamp(), by_day: byDay(ballots), by_day_basis: BY_DAY_BASIS });
+      return { why: 'closed' };
     });
-    if (outcome === 'closed' || outcome === 'already-closed') {
+    if (outcome.why === 'closed' || outcome.why === 'already-closed') {
       r.ballots_deleted += await deleteBallots(db, item.id);
       r.closed.push(item.id);
-    } else r.skipped.push({ id: item.id, why: outcome });
+    } else if (outcome.why === 'inconsistent') r.inconsistent.push({ id: item.id, totals: outcome.totals, ballots: outcome.ballots });
+    else r.skipped.push({ id: item.id, why: outcome.why });
   }
+  if (r.inconsistent.length) r.warnings.push(`${r.inconsistent.length} item(s) found inconsistent at apply time: not closed, ballots kept; investigate`);
   for (const item of plan.finish) {
     const snap = await db.collection(COLLECTION).doc(item.id).get();
     if (snap.exists && snap.data().closed_at != null) r.ballots_deleted += await deleteBallots(db, item.id);
@@ -216,29 +292,41 @@ async function applyRetention({ db, auth, FieldValue, plan, now }) {
   return r;
 }
 
-async function applyForget({ db, auth, FieldValue, plan }) {
-  const r = { ballots_deleted: 0, totals_adjusted: 0, skipped: [], account_deleted: false };
+async function applyForget({ db, auth, FieldValue, plan, now }) {
+  const r = { ballots_deleted: 0, totals_adjusted: 0, skipped: [], inconsistent: [], account_deleted: false, request_deleted: false };
+  const reqRef = db.collection(REQUESTS).doc(plan.uid);
+  const req = await reqRef.get();
+  const problem = checkRequest(req.exists ? req.data() : null, now);
+  if (problem || millis(req.data().created) !== plan.request_created_ms) throw new Error(`the deletion request is no longer valid (${problem || 'a different request than the plan'}); nothing written`);
   for (const b of plan.ballots) {
     const ref = db.collection(COLLECTION).doc(b.id);
     const ballotRef = ref.collection(BALLOTS).doc(plan.uid);
     const outcome = await db.runTransaction(async (tx) => {
       const [counter, ballot] = await Promise.all([tx.get(ref), tx.get(ballotRef)]);
-      if (!ballot.exists) return 'no-ballot';
+      if (!ballot.exists) return { why: 'no-ballot' };
       const reaction = ballot.data().reaction;
+      const closed = counter.exists && counter.data().closed_at != null;
+      if (closed) { tx.delete(ballotRef); return { why: 'deleted' }; } // closed totals are final aggregates
+      const totals = totalsOf(counter.exists ? counter.data() : {});
+      // An open item whose total cannot include this ballot is inconsistent: change nothing and report it.
+      if (!KINDS.includes(reaction) || totals[reaction] < 1) return { why: 'inconsistent', reaction, totals };
       tx.delete(ballotRef);
-      if (counter.exists && counter.data().closed_at == null && KINDS.includes(reaction) && (counter.data()[reaction] || 0) > 0) {
-        tx.update(ref, { [reaction]: FieldValue.increment(-1), updated: FieldValue.serverTimestamp() });
-        return 'adjusted';
-      }
-      return 'deleted';
+      tx.update(ref, { [reaction]: FieldValue.increment(-1), updated: FieldValue.serverTimestamp() });
+      return { why: 'adjusted' };
     });
-    if (outcome === 'no-ballot') r.skipped.push({ id: b.id, why: outcome });
-    else { r.ballots_deleted += 1; if (outcome === 'adjusted') r.totals_adjusted += 1; }
+    if (outcome.why === 'no-ballot') r.skipped.push({ id: b.id, why: outcome.why });
+    else if (outcome.why === 'inconsistent') r.inconsistent.push({ id: b.id, reaction: outcome.reaction, totals: outcome.totals });
+    else { r.ballots_deleted += 1; if (outcome.why === 'adjusted') r.totals_adjusted += 1; }
   }
-  if (plan.account.exists) {
-    let u = null;
-    try { u = await auth.getUser(plan.uid); } catch (_) { u = null; }
-    if (u && isAnonymousUser(u)) { await auth.deleteUser(plan.uid); r.account_deleted = true; }
+  // The request and the account are removed only when every ballot was handled; otherwise both stay for follow-up.
+  if (r.inconsistent.length === 0) {
+    if (plan.account.exists) {
+      let u = null;
+      try { u = await auth.getUser(plan.uid); } catch (_) { u = null; }
+      if (u && isAnonymousUser(u)) { await auth.deleteUser(plan.uid); r.account_deleted = true; }
+    }
+    await reqRef.delete();
+    r.request_deleted = true;
   }
   return r;
 }
@@ -249,7 +337,7 @@ function loadPlan(file, { now, approvedSha256, project }) {
   if (!plan || !['retention', 'forget'].includes(plan.kind)) throw new Error('not a reactions retention plan');
   if (plan.project !== project) throw new Error(`the plan is for project ${plan.project}, not ${project}`);
   const at = Date.parse(plan.created_at);
-  if (!Number.isFinite(at) || now.getTime() - at > PLAN_MAX_AGE_MS || at > now.getTime() + 60000) throw new Error('the plan is more than 72 hours old; make a new one');
+  if (!Number.isFinite(at) || now.getTime() - at > PLAN_MAX_AGE_MS || at > now.getTime() + 60000) throw new Error(`the plan is more than ${SCHEDULE.planMaxAgeDays * 24} hours old; make a new one`);
   return plan;
 }
 
@@ -258,7 +346,7 @@ async function run({ args, now = new Date(), io, log = console.log }) {
   const reportDir = args.reportDir || path.join(os.tmpdir(), 'cv-reactions-retention');
   if (args.apply) {
     const plan = loadPlan(args.plan, { now, approvedSha256: args.approvedSha256, project });
-    const res = plan.kind === 'retention' ? await applyRetention({ ...io, plan, now }) : await applyForget({ ...io, plan });
+    const res = plan.kind === 'retention' ? await applyRetention({ ...io, plan, now }) : await applyForget({ ...io, plan, now });
     log(JSON.stringify({ applied: plan.kind, plan_sha256: args.approvedSha256, ...res }, null, 2));
     return res;
   }
@@ -267,7 +355,7 @@ async function run({ args, now = new Date(), io, log = console.log }) {
   const file = path.join(reportDir, `reactions-${plan.kind}-plan.json`);
   fs.writeFileSync(file, JSON.stringify(plan));
   const summary = plan.kind === 'retention'
-    ? { close: plan.close.length, finish: plan.finish.length, ballots: plan.close.reduce((n, c) => n + c.ballots, 0), delete_accounts: plan.delete_accounts.length }
+    ? { close: plan.close.length, inconsistent: plan.inconsistent, finish: plan.finish.length, ballots: plan.close.reduce((n, c) => n + KINDS.reduce((m, k) => m + c.ballots[k], 0), 0), delete_accounts: plan.delete_accounts.length, warnings: plan.warnings }
     : { ballots: plan.ballots.length, account: plan.account };
   log(JSON.stringify({ plan: file, plan_sha256: planHash(plan), ...summary }, null, 2));
   return plan;
@@ -286,4 +374,8 @@ if (require.main === module) {
   })().catch((e) => { console.error(`FAILED: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { RETENTION, MIN_NEWS_ITEMS, PLAN_MAX_AGE_MS, parseArgs, isAnonymousUser, lastActive, byDay, planRetention, planForget, planHash, loadPlan, buildRetentionPlan, buildForgetPlan, applyRetention, applyForget, run };
+module.exports = {
+  DEADLINES, SCHEDULE, RETENTION, BY_DAY_BASIS, REQUESTS, REQUEST_MAX_AGE_DAYS, MIN_NEWS_ITEMS, PLAN_MAX_AGE_MS,
+  parseArgs, isAnonymousUser, lastActive, byDay, dueToClose, planRetention, checkRequest, planForget, planHash, loadPlan,
+  buildRetentionPlan, buildForgetPlan, applyRetention, applyForget, run,
+};

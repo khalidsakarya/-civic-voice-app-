@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-CHK-002 |
-| **Version** | 0.4 |
+| **Version** | 0.5 |
 | **Status** | Draft |
 | **Owner** | Founder / Compliance Lead |
 | **Effective Date** | TBD — pending review |
@@ -145,7 +145,7 @@ A separate checklist will be required for US, UK, or Australian launches.
 | PRV-10 | User data retention periods confirmed and documented in CV-POL-001 §12 and CV-REG-002 | CV-POL-001 · CV-REG-002 | High | | | Privacy Lead | | | TBD periods in CV-POL-001 must be resolved before publication |
 | PRV-11 | News reactions (if enabled): CV-POL-001 §4.7 and CV-REG-002 reaction rows approved, and the in-app Privacy page shows the reactions section, **before** `REACT_APP_CA_NEWS_REACTIONS` is set | CV-POL-001 · CV-REG-002 · docs/ca-news-reactions.md | Critical | | | Privacy Lead | | | Feature prepared, off. Mark NA if not enabled in the launch build |
 | PRV-12 | News reactions: ballot schema confirmed as `{ reaction, created, updated }` under the anonymous UID only; no location, demographics or other fields (checked against the deployed rules) | CV-REG-002 · CV-POL-001 §4.7 | Critical | | | Developer · Privacy Lead | | | Rules refuse any other field |
-| PRV-13 | News reactions: proposed retention approved (items close when they leave the page or at 180 days, ballots then deleted; anonymous accounts deleted after about 9 months inactive) and someone named to run `engine/ca-news-reactions-retention.cjs` monthly; identifier-based request handling and its verification approved; the privacy contact exists | CV-POL-001 §4.7, §12, §14, §19 · docs/ca-news-reactions.md | High | | | Privacy Lead | | | Proposals and TBDs in CV-POL-001 v0.4 |
+| PRV-13 | News reactions: proposed retention approved (items close when they leave the page or at 180 days, ballots then deleted; anonymous accounts deleted after about 9 months inactive) and someone named to run `engine/ca-news-reactions-retention.cjs` at least every 31 days (it acts at 146 / 236 days to meet the 180 / 270-day deadlines); any inconsistent items it reports investigated; a verified deletion request (not the identifier alone) built and approved; access-request handling decided; the privacy contact exists | CV-POL-001 §4.7, §12, §14, §19 · docs/ca-news-reactions.md | High | | | Privacy Lead | | | Proposals and TBDs in CV-POL-001 v0.4 |
 | PRV-14 | News reactions: no individual profiling, sensitive-interest inference, AI training or data combination is implemented without a separate privacy review and any necessary consent | CV-POL-001 §4.7 | Critical | | | Privacy Lead · Developer | | | Present purposes only: totals, one reaction per identifier, integrity |
 | PRV-15 | In-app Privacy page matches the app for usage statistics (fields incl. search text and home province/territory), notification tokens and location, and states no click-as-consent | src/components/LegalPages.jsx · CV-POL-001 §4.3, §9, §11 | High | | | Privacy Lead | | | Corrected 2026-12-13 (pending review); retention for usage events and tokens still TBD (CV-ISS-022) |
 
@@ -377,3 +377,4 @@ The following records are produced as part of completing this checklist.
 | 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | PRV-07 and CAS-02 notes corrected: push token registration is implemented. See CV-ISS-022. |
 | 0.3 | 2026-12-13 | Prepared for review (pending owner / legal review) | Canadian news reactions (prepared, not active): PRV-11 to PRV-14, FBS-03 note, FBS-07. |
 | 0.4 | 2026-12-13 | Prepared for review (pending owner / legal review) | PRV-13 reworded to the proposed retention, clean-up owner, request verification and privacy contact; new PRV-15 (in-app Privacy page accuracy for usage statistics, notification tokens and location). |
+| 0.5 | 2026-12-13 | Prepared for review (pending owner / legal review) | PRV-13: clean-up cadence (at least every 31 days), inconsistent items, verified deletion requests instead of the identifier alone. |

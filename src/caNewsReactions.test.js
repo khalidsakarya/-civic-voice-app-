@@ -212,7 +212,7 @@ describe('reaction bar on the news page', () => {
     expect(r.identifier).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: "Show this browser's reaction identifier" }));
     expect(await screen.findByTestId('ca-news-reaction-uid')).toHaveTextContent('AbC123xyzAbC123xyzAbC123xyz');
-    expect(screen.getByText(/send this identifier to Civic Voice using the privacy contact in the Privacy Policy/)).toBeInTheDocument();
+    expect(screen.getByText(/The identifier alone does not prove that the reactions are yours, so it is not enough to have them deleted or copied/)).toBeInTheDocument();
     expect(r.react).not.toHaveBeenCalled();
 
     const none = client({ identifier: jest.fn().mockResolvedValue(null) });
@@ -256,7 +256,8 @@ describe('in-app Privacy page', () => {
       /do not store your name, email, location, demographics or IP address/, /only to show totals, to keep one reaction per identifier per item/,
       /What Civic Voice stores:.*What Google processes as our service provider: technical data such as your IP address/,
       /deleted when the item leaves the news page and no later than about 180 days after it was published/, /Anonymous accounts unused for about 9 months are deleted/,
-      /view this browser's identifier; send it to our privacy contact/,
+      /must be confirmed from the browser that made them: the identifier alone is not enough/,
+      /count of the final reactions by the date each was last changed; these hold no identifier and are not a day-by-day history/,
       /personalised predictions or training AI models on reactions would require a separate privacy review and any necessary consent first/,
       /selecting the same button again, from the same browser/, /identifier is lost, earlier reactions stay in the totals and can no longer be changed or removed/,
     ].forEach((re) => expect(text).toMatch(re));
