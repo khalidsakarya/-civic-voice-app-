@@ -91,20 +91,21 @@ To: House of Commons Open Data technical support (infonet@parl.gc.ca). Copy to t
 > would state that Civic Voice does not host, collect signatures for or endorse petitions, and that ours is not an
 > official version.
 >
-> We have three questions:
+> We have four questions:
 >
 > 1. **Permission to display.** May we display the information above for e-petitions open for signature, with
 >    attribution to the House of Commons of Canada? Does the Speaker's Permission in your Important Notices cover this
 >    use, or is a separate permission needed? Do you require particular attribution wording?
-> 2. **Periodic refresh.** Signature counts and the list of open petitions change daily. We would like to refresh this
->    information periodically, at most once a day.
->    - The Petitions dataset on your Open Data page (`Search?Category=All&output=xml`) is now protected by reCAPTCHA,
->      so a scheduled refresh cannot download it, and we do not bypass CAPTCHAs.
->    - Is there a documented, automation-friendly way to obtain this information? For example, a feed URL without a
->      CAPTCHA, an access key, or a recommended alternative.
->    - If not, may we read the public list of petitions open for signature and each petition's public page, at most
->      once a day? That is about 125 requests, one every 1.5 seconds, identified by a clear user agent.
-> 3. **Future commercial operation.** If Civic Voice later carried advertising, paid features or sponsorship, or was
+> 2. **An approved method for daily updates.** Signature counts and the list of open petitions change daily, so we
+>    would like to update this information automatically, at most once a day. Does the House offer an approved
+>    machine-readable dataset, API or other method suitable for daily automated updates? For example, a feed URL
+>    without a CAPTCHA, or an access key. If so, where is it documented, and are there conditions of use? The Petitions
+>    dataset on your Open Data page (`Search?Category=All&output=xml`) is now protected by reCAPTCHA, so a scheduled
+>    update cannot download it, and we do not bypass CAPTCHAs.
+> 3. **Automated access to the public pages.** If no such method is available, may we read the public list of
+>    petitions open for signature and each petition's public page, at most once a day? That is about 125 requests, one
+>    every 1.5 seconds, identified by a clear user agent.
+> 4. **Future commercial operation.** If Civic Voice later carried advertising, paid features or sponsorship, or was
 >    operated by a for-profit organization, would the same display need the written authorization of the Office of
 >    the Speaker? If so, how should we apply?
 >
