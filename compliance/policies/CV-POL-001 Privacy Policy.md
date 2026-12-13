@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-POL-001 |
-| **Version** | 0.4 |
+| **Version** | 0.5 |
 | **Status** | Draft |
 | **Owner** | Founder / Privacy Lead |
 | **Effective Date** | TBD — pending legal review |
@@ -154,7 +154,8 @@ device details, or any inferred interest. Ballots are not combined with usage ev
 you.
 
 **What Civic Voice stores, and what Firebase processes.** Civic Voice stores only the ballots and totals described above
-(and, once an item is closed, its daily totals, which hold dates and counts but no identifier). Firebase Authentication
+(and, once an item is closed, a count of its final ballots by the date each was last changed, which holds no
+identifier). Firebase Authentication
 and Cloud Firestore (Google), as our service providers, also process technical information to provide the service and
 prevent abuse: for the anonymous account, its identifier and its creation and last-activity times; for each request,
 technical data such as the IP address, browser details and request logs, kept under Google's own retention. Civic Voice
@@ -188,14 +189,16 @@ requires**. The following are **not** permitted without a separate privacy revie
 remove it. Removing deletes your ballot and subtracts it from the totals. This works only from the browser that holds
 the same anonymous identifier. See Section 12 for retention and Section 14 for requests.
 
-**Retention (proposed; see Section 12).** Each item takes reactions while it is shown on the news page. At a monthly
-clean-up after the item has left the page, or once it is 180 days old if that is earlier, the item is **closed**: its
-totals become final, its daily totals are recorded without identifiers, and its ballots are deleted. Anonymous accounts
-with no activity for about 9 months are deleted. **[TBD — owner / legal decision on these periods.]**
+**Retention (proposed; see Section 12).** Each item takes reactions while it is shown on the news page. After it has
+left the page, and in any case no later than 180 days after its publication, the item is **closed**: its totals become
+final, a count of its final ballots by the date each was last changed is recorded without identifiers (this is not a
+day-by-day history of reactions), and its ballots are deleted. Anonymous accounts are deleted no later than about 9
+months after their last activity. **[TBD — owner / legal decision on these periods.]**
 
 **Seeing your identifier.** Under "How reactions are recorded" on the news page, "Show this browser's reaction
-identifier" displays the identifier this browser holds. Viewing it does not create an identifier or an account. You
-can send it to us to ask for a copy, or the deletion, of the reactions made with it (Section 14).
+identifier" displays the identifier this browser holds. Viewing it does not create an identifier or an account. The
+identifier alone does not prove that reactions are yours, so it is not enough to have them deleted or copied (Section
+14).
 
 **Consent.** Choosing to react is voluntary, and the purposes above are explained beside the buttons. Civic Voice does
 not treat a click on a reaction as consent to anything beyond those stated purposes, and it does not rely on a click as
@@ -330,9 +333,9 @@ If push notifications or email communications are introduced in the future:
 | Data | Retention Period |
 |---|---|
 | Anonymous citizen-opinion vote records (Firestore) | TBD — retained as aggregate; individual records deleted on verified request |
-| News reaction ballots (Firestore `ca_news_reactions/{item}/ballots/{identifier}`, Section 4.7) | **Proposed:** until you remove the reaction, the ballot is deleted on request, or the item is closed: at the first monthly clean-up after the item leaves the news page, and no later than 180 days after publication (plus up to one monthly cycle). Mechanism: `engine/ca-news-reactions-retention.cjs`, run by hand with an approved plan; no schedule yet. **[TBD — owner / legal approval of the period; who runs it monthly.]** |
-| News reaction totals and daily totals (Firestore `ca_news_reactions/{item}`; no identifier) | Kept as aggregate statistics while the feature operates and afterwards for aggregate analysis, subject to the review in Section 4.7. Daily totals (dates and counts only) are recorded when an item closes |
-| Anonymous Firebase Authentication accounts (Section 4.7) | **Proposed:** deleted after about 9 months (270 days) without activity, by the same clean-up (Firebase Admin SDK; the Identity Platform automatic clean-up is not used). By then every ballot made with the account has been deleted. **[TBD — owner / legal approval of the period.]** |
+| News reaction ballots (Firestore `ca_news_reactions/{item}/ballots/{identifier}`, Section 4.7) | **Proposed deadline:** until you remove the reaction, a verified deletion request, or the item is closed after it leaves the news page, and **no later than 180 days after publication**. Mechanism: `engine/ca-news-reactions-retention.cjs`, run by hand with an approved plan; no schedule. **Operational limitation:** nothing runs automatically, so the script acts at 146 days to leave room for a run at least every 31 days and 3 days to approve the plan; a missed or late run can exceed the deadline, and the plan then reports the overdue items. An item whose totals disagree with its ballots is not closed or deleted until investigated (it may then exceed the deadline). **[TBD — owner / legal approval of the period; who runs the clean-up at least every 31 days.]** |
+| News reaction totals (Firestore `ca_news_reactions/{item}`; no identifier) | Kept as aggregate statistics while the feature operates and afterwards for aggregate analysis, subject to the review in Section 4.7. When an item closes, a count of its final ballots by last-change date (dates and counts only; not a daily history) is recorded |
+| Anonymous Firebase Authentication accounts (Section 4.7) | **Proposed deadline:** deleted no later than about 9 months (270 days) after the last activity, by the same clean-up (Firebase Admin SDK; the Identity Platform automatic clean-up is not used), which acts at 236 days for the same operational reason. By then every ballot made with the account has been deleted. **[TBD — owner / legal approval of the period.]** |
 | Reaction identifier and reaction list in your browser | Until you clear your browser data; we do not hold a copy of the list |
 | First-party usage events (Firestore `user_events`) | TBD — no deletion or expiry mechanism identified; owner / legal decision |
 | Notification tokens (Firestore `fcm_tokens`, only with news alerts) | TBD — no deletion or expiry mechanism identified; owner / legal decision |
@@ -395,14 +398,15 @@ We will acknowledge your request within **10 business days** and aim to respond 
 **30 days**, or notify you if more time is required.
 
 **News reactions (Section 4.7).** You can remove your own reaction at any time from the browser that made it, by
-selecting the same button again. Because ballots are filed only under a pseudonymous identifier, we can act on an
-access or deletion request for a ballot only if you give us that identifier: the news page shows it under "How
-reactions are recorded" ("Show this browser's reaction identifier"). We then delete its ballots on items still open,
-subtract them from those totals, and delete the anonymous account (`engine/ca-news-reactions-retention.cjs --forget`).
-Without the identifier we cannot locate your ballots, and we will tell you so. Holding the identifier is the only proof
-we can ask for, because we hold nothing else about you **[TBD — legal review: whether that is sufficient
-verification]**. Closed items' totals and daily totals hold no identifier and are not changed. **[TBD: the privacy
-contact (Section 19) must exist before the feature is enabled.]** Totals that no longer
+selecting the same button again. Ballots are filed only under a pseudonymous identifier, and anyone who has seen an
+identifier could quote it, so **an identifier alone is not accepted as authorization** to delete or copy reactions.
+A request must be confirmed from the browser that made the reactions. **[PROPOSED, not built; pending owner / legal
+approval:** a "Delete my reactions" control on the news page lets that browser, signed in as its anonymous identity,
+record a deletion request that only it can create; at the next clean-up we delete its ballots (subtracting them from
+open items' totals), the anonymous account and the request. No email or other personal data is needed for this.**]**
+How access (copy) requests are verified and answered is **[TBD — requires the privacy contact]**. If the identifier is
+lost, no request can be verified. Closed items' totals and final-ballot counts hold no identifier and are not changed.
+**[TBD: the privacy contact (Section 19) must exist before the feature is enabled.]** Totals that no longer
 include an identifier are aggregate statistics, not your personal information.
 
 If you are unsatisfied with our response, you may contact the **Office of the Privacy
@@ -506,3 +510,4 @@ Website: [www.priv.gc.ca](https://www.priv.gc.ca)
 | 0.2 | 2026-11-25 | Technical correction (pending owner / legal review) | Sections 4.2, 4.6, 6, 9, 11 and 12 corrected to match the implementation: a push-notification token is registered after opt-in; first-party usage events are recorded automatically; the vote-record fields. Manual sending is UNCONFIRMED. Wording is a placeholder pending legal review. See CV-ISS-022. |
 | 0.3 | 2026-12-13 | Prepared for review (pending owner / legal review) | Prepared, not active: Section 4.7 Reactions to Official News (pseudonymous Firebase anonymous identifier, not proof of a unique individual; ballot fields; present purposes; aggregate analysis only after review; profiling, sensitive inference, AI training and data combination require a separate review and consent first; changing and removing). Sections 5, 6, 8, 12 (ballot, totals and anonymous-account retention; lost identifiers), 13, 14 and 17 updated accordingly. The feature stays off until this version is approved. |
 | 0.4 | 2026-12-13 | Prepared for review (pending owner / legal review) | News reactions, still prepared and off: what Civic Voice stores versus the technical information Firebase processes (§4.7); proposed retention (items close when they leave the page or at 180 days; ballots then deleted; daily totals without identifiers kept; inactive anonymous accounts deleted after about 9 months) with the clean-up mechanism (§4.7, §12); seeing the identifier in the App and how deletion requests are handled (§4.7, §14); a click on a reaction is not treated as consent (§4.7, §6). Corrections to current features: the home province/territory is sent with usage events (§4.3); usage-event fields (§9) and a purpose row (§6). |
+| 0.5 | 2026-12-13 | Prepared for review (pending owner / legal review) | News reactions corrections: the per-date count recorded at closing is described as final ballots by last-change date, not a daily history (§4.7, §12); retention stated as deadlines with the manual clean-up's operational limitation (acts at 146 / 236 days; late runs reported) and inconsistent items left untouched (§12); an identifier alone is not authorization, and a proposed in-browser verified deletion request replaces it (§4.7, §14). Privacy contact and legal basis remain TBD. |

@@ -13,7 +13,7 @@ unpromoted; their suites now read the frozen 1.2 copy and check that `firestore.
 
 | Path | Fields | Who can read | Who can write |
 |---|---|---|---|
-| `ca_news_reactions/{itemId}` | `like`, `concerned`, `dislike` (integers ≥ 0), `updated` (server time); after closing also `closed_at` and `by_day` (Admin SDK only) | Anyone (public totals) | An **anonymous** Firebase identity, only in the same atomic write as its own ballot change, only by the step that change implies, and only while the item is not closed |
+| `ca_news_reactions/{itemId}` | `like`, `concerned`, `dislike` (integers ≥ 0), `updated` (server time); after closing also `closed_at`, `by_day` and `by_day_basis` (Admin SDK only; `by_day` is the final ballots by last-change date, not a history) | Anyone (public totals) | An **anonymous** Firebase identity, only in the same atomic write as its own ballot change, only by the step that change implies, and only while the item is not closed |
 | `ca_news_reactions/{itemId}/ballots/{uid}` | `reaction` (`like`, `concerned` or `dislike`), `created`, `updated` (server times) | The ballot's owner only; never listable | The owner, only together with the matching counter step |
 
 `itemId` must be an official news or Gazette item id (`canada_ca-`, `pmo-` or `canada_gazette-` followed by 16 lowercase
@@ -77,8 +77,9 @@ All in the Firebase emulator (Java 21+; project `demo-civic-rules`; nothing touc
   unrestricted ballot fields; unrestricted counter fields; no id check; negative counts; `created` may change; listable
   ballots; any sign-in provider allowed; closed check removed. Use `CV_RULES_PROPOSED_PATH` to point the test at a
   mutant.
-- `npm run test:reactions:retention`: **17 passed** (retention clean-up and deletion requests with real visitor
-  reactions through `firestore.rules`; see `docs/ca-news-reactions.md`).
+- `npm run test:reactions:retention`: **20 passed** (retention clean-up, inconsistent totals left untouched at plan and
+  apply time, deadline warnings, and verified deletion requests, with real visitor reactions through `firestore.rules`;
+  see `docs/ca-news-reactions.md`). The proposed `ca_news_reaction_requests` rule is not in `firestore.rules`.
 - Unaffected suites re-run against the promoted file: `npm run test:rules:voting` 124 passed, `npm run
   test:rules:community` 56 passed; CI's `engine/test-rules-readiness.cjs` 10, `engine/test-ministry-roster.cjs` 16 and
   `engine/test-official-news-update.cjs` 21 passed.

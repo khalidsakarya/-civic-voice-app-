@@ -52,58 +52,116 @@ pages is unchanged.
 
 ## Retention and deletion (PROPOSED, pending owner / legal approval)
 
-| What | Proposed period | How |
+| What | Proposed deadline | How |
 |---|---|---|
-| Ballot (`…/ballots/{uid}`) | Until the visitor removes it, a deletion request, or the item **closes**: at the first monthly clean-up after the item has left the news page (30 days for news, 90 for the Gazette, while the official-news refresh runs), and no later than **180 days after publication** (the cap matters while the refresh is off) | `engine/ca-news-reactions-retention.cjs` |
-| Totals (`ca_news_reactions/{itemId}`) | Kept (aggregate, no identifier). Closing adds `closed_at` and `by_day` (daily totals by the ballots' server dates: dates and counts only) and freezes them | same |
-| Anonymous Firebase account | Deleted after **270 days (about 9 months) without activity**. An account last active at T reacted only to items published before T, which close by T + 180 days + one cycle, so its ballots are already gone | same (Admin SDK; Identity Platform automatic clean-up is not used) |
+| Ballot (`…/ballots/{uid}`) | Until the visitor removes it, a verified deletion request, or the item **closes**: after it has left the news page (30 days for news, 90 for the Gazette, while the official-news refresh runs), and in any case **no later than 180 days after publication** | `engine/ca-news-reactions-retention.cjs` |
+| Totals (`ca_news_reactions/{itemId}`) | Kept (aggregate, no identifier). Closing freezes them and adds `closed_at` and `by_day` (see below) | same |
+| Anonymous Firebase account | Deleted **no later than 270 days (about 9 months) after its last activity**. By then every ballot it made has been deleted | same (Admin SDK; Identity Platform automatic clean-up is not used) |
 | Browser copy (`cv_ca_news_reactions_v1`, counts cache) | Until the visitor clears site data | — |
 
-The periods live in one place for the app text (`REACTIONS_RETENTION` in `src/utils/caNewsReactions.js`) and are
-mirrored by the script; a test fails if they differ.
+The deadlines live in one place for the app text (`REACTIONS_RETENTION` in `src/utils/caNewsReactions.js`); the
+script uses the same deadlines, and a test fails if they differ.
 
-**The clean-up script** (Admin SDK, run by hand; the Spark plan has no Cloud Functions and no schedule is set up):
+### Meeting the deadlines with a manual monthly run
 
-```
-node engine/ca-news-reactions-retention.cjs                      # read-only plan + SHA-256 (nothing written)
-node engine/ca-news-reactions-retention.cjs --apply --plan=<file> --approved-sha256=<hash>
-```
+**Limitation.** The Spark plan has no Cloud Functions, so nothing runs by itself. The clean-up is a person running the
+script, reviewing the plan and applying it with the approved hash (a plan is valid for 72 hours). If the script only
+acted once something was 180 days old, a monthly run could delete it up to about 34 days late (31 days between runs
+plus up to 3 days to approve), and a missed or late run would push it further.
 
-- The plan reads the news document, every counter (and a ballot count per counter) and the Auth account list. It
-  refuses to plan anything if the news document is missing or has fewer than 50 items.
-- Applying closes each item in one transaction (reads its ballots, records `by_day`, sets `closed_at`; totals are never
-  changed and a mismatch with the ballots is reported, not "fixed"), then deletes the ballots in batches. An item whose
-  counter changed after the plan is skipped. Accounts are re-checked (still anonymous: no provider, email or phone;
-  still inactive) before deletion. Community accounts are never deleted.
-- Ballots are not backed up: deleting them is the purpose. Plans contain identifiers; they are written to the system
-  temp folder and must be deleted after use.
+**Smallest practical fix (built):** the script acts earlier than each deadline by that margin, so an on-time run
+always meets it:
 
-**Deletion and access requests.** On the news page, "How reactions are recorded" → "Show this browser's reaction
-identifier" displays the identifier (it never signs in, so viewing it creates nothing). The visitor sends it to the
-privacy contact. Then:
+| | Deadline (promised) | Script acts at | Margin |
+|---|---|---|---|
+| Ballots (by item age) | 180 days | **146 days** | 31-day run interval + 3-day plan validity |
+| Anonymous accounts (inactivity) | 270 days | **236 days** | same |
 
-```
-node engine/ca-news-reactions-retention.cjs --forget=<identifier>  # read-only plan: its ballots on open items, its account
-node engine/ca-news-reactions-retention.cjs --apply --plan=<file> --approved-sha256=<hash>
-```
+The plan also reports when a deadline has already been missed: items past 180 days, accounts past 270 days, and a last
+clean-up (the newest `closed_at`) more than 31 days ago. It still closes those items and accounts at once; the warnings
+are the record that the deadline was not met.
 
-Each ballot is deleted and subtracted from that item's totals in one transaction, then the anonymous account is
-deleted. Closed items' totals and daily totals hold no identifier and stay. For an access request, the `--forget` plan
-lists the identifier's ballots (item, reaction) without changing anything.
+**What this needs operationally (decision):** someone named to run it at least every 31 days, with a reminder. If a
+manual cadence is not reliable enough, the next smallest step is a scheduled GitHub Action (like the other updaters)
+that runs the **read-only** plan monthly and fails visibly when anything is overdue; applying would still need the
+approved hash. That schedule needs its own approval and is not set up.
 
-**Lost identities.** If the browser loses its identifier, its reactions stay in the totals and cannot be changed or
-found from the app; the ballots are still deleted on the schedule above.
+### Totals that disagree with ballots stop the clean-up for that item
+
+Before anything destructive, the plan counts each item's ballots per reaction (three count queries) and compares them
+with the stored totals. An item whose totals differ is listed under `inconsistent` with both sets of numbers and is
+**not closed and not deleted**. Apply re-checks inside the closing transaction: if the totals and ballots disagree at
+that moment (for example after an Admin edit between plan and apply), the item is again skipped and reported. Nothing
+"fixes" totals automatically.
+
+To investigate an inconsistent item: compare its totals, ballots and `updated` time; look for Admin SDK or console
+edits around that time (Firestore has no client path that can cause it, as the rules tests show); write down the cause.
+A correction (adjusting totals to the ballots, or the reverse) is a separate change that needs approval. The item stays
+open, with its ballots, until then, so a lasting inconsistency can make that item miss the ballot deadline; the plan's
+overdue warning will show it.
+
+Deletion requests apply the same rule: if an open item's total cannot include the requester's ballot, that ballot is
+not deleted, and the request and the account are kept for follow-up.
+
+### What `by_day` is (and is not)
+
+`by_day` (with `by_day_basis: "final_ballots_by_last_change_date"`) is a **breakdown of the final surviving ballots by
+the UTC date each ballot was last changed**, recorded when the item closes. It is **not a daily history and not a
+reliable trajectory**:
+- reactions that were switched or removed before closing are not in it;
+- a ballot cast in May and switched in June counts only in June, under its final reaction;
+- the sum over all dates equals the final totals, nothing more.
+
+Real trends need **periodic aggregate snapshots** taken while an item is open (for example, a daily copy of the totals
+into a separate collection keyed by date and item id). That is a later version and needs the privacy review below.
+
+### Deletion and access requests: the identifier is not authorization
+
+Anyone who has seen an identifier (a screenshot, a shared screen, a support message) could quote it, so **holding an
+identifier is not accepted as authorization**. `--forget` refuses to plan anything unless a **verified request record**
+exists.
+
+**Proposed verification (not built, not deployed; needs approval):** prove control of the anonymous session itself,
+with no new personal data.
+1. On the news page, "Delete my reactions" (in "How reactions are recorded") asks for confirmation, then the browser,
+   signed in as its existing anonymous identity, creates `ca_news_reaction_requests/{uid}` =
+   `{ type: 'delete', created: <server time> }`. Only that session can create it: Firebase signs its ID token, and the
+   rules check it.
+2. Proposed rules (not in `firestore.rules`):
+   ```
+   match /ca_news_reaction_requests/{uid} {
+     allow create: if request.auth != null && request.auth.uid == uid
+       && request.auth.token.firebase.sign_in_provider == 'anonymous'
+       && request.resource.data.keys().hasOnly(['type', 'created']) && request.resource.data.keys().hasAll(['type', 'created'])
+       && request.resource.data.type == 'delete' && request.resource.data.created == request.time;
+     allow get, delete: if request.auth != null && request.auth.uid == uid;   // see it is pending; cancel it
+     allow list, update: if false;
+   }
+   ```
+3. At the next clean-up, the operator runs `--forget=<uid>` for each pending record (records older than 30 days are
+   refused). Applying deletes the ballots (subtracting them from open items' totals), the anonymous account and the
+   request record. No email or other contact detail is needed for a deletion.
+4. Before that, the browser can already remove every reaction it remembers by selecting each button again; the request
+   covers ballots it no longer remembers.
+
+**Access (copy) requests** have no verified path yet: a copy has to be delivered somewhere, which needs the privacy
+contact (not yet decided). One option for review: the same record with `type: 'access'` plus a random one-time code
+shown in the browser, which the visitor quotes through the contact channel. Not built.
+
+**Lost identities.** If the browser loses its identifier, no request from it can be verified, its reactions stay in
+the totals, and the ballots are deleted on the normal schedule.
 
 ## Ready for later aggregate analysis (not built)
 
 - Item ids are the official items' stable ids (`${source}-` + 16 hex of the SHA-256 of the official URL), so totals
   join to the announcement, its publisher, type and date. Reaction types are fixed (`like`, `concerned`, `dislike`).
-- Times are server times: the counter's `updated`, the ballot's `created` and `updated`, and `closed_at`. When an item
-  closes, `by_day` keeps the time dimension in aggregate form (daily totals), so trends survive the ballots' deletion.
+- Times are server times: the counter's `updated`, the ballot's `created` and `updated`, and `closed_at`. Once ballots
+  are deleted, `by_day` keeps only the final ballots by their last-change date; it is **not a trend series** (see
+  "What `by_day` is"). Trend analysis needs periodic aggregate snapshots, a later version.
 - Individual ballots stay separate from aggregates: they are owner-read-only, never listable, never exported, and
   deleted at closing. Analysis works on totals and `by_day` only.
-- Aggregate trend snapshots can be added later without changing ids (for example an Admin SDK job copying totals into
-  a separate collection keyed by date and item id), after the privacy review below.
+- Periodic aggregate snapshots (for example an Admin SDK job copying the totals of open items into a separate
+  collection keyed by date and item id) can be added later without changing ids, after the privacy review below.
 - Long-term analysis needs an archive of item metadata, which the official-news updater does not keep in Firestore.
 - **Not built and not permitted without a separate privacy review and any necessary consent, completed first:**
   demographic collection, individual profiling, political-interest or other sensitive inference, personalised
@@ -115,22 +173,24 @@ All of these describe the feature as **prepared, not active**. They must be appr
 
 | Document | Change |
 |---|---|
-| CV-POL-001 Privacy Policy, v0.4 | §4.7 Reactions to Official News: what Civic Voice stores versus what Firebase processes; proposed retention; seeing the identifier; a click is not consent. §6 (basis TBD; usage-events purpose row), §12 (proposed periods, mechanism), §14 (identifier-based requests). Corrections to live features: §4.3 (home region is sent with usage events), §9 (usage-event fields) |
-| CV-REG-002 Privacy Data Map, v0.4 | Reaction rows: proposed retention, Firebase-processed data, `closed_at`/`by_day`, identifier display, legal basis TBD |
+| CV-POL-001 Privacy Policy, v0.5 | §4.7 Reactions to Official News: what Civic Voice stores versus what Firebase processes; proposed retention; seeing the identifier; a click is not consent. §6 (basis TBD; usage-events purpose row), §12 (proposed periods, mechanism), §14 (identifier-based requests). Corrections to live features: §4.3 (home region is sent with usage events), §9 (usage-event fields) |
+| CV-REG-002 Privacy Data Map, v0.5 | Reaction rows: proposed retention, Firebase-processed data, `closed_at`/`by_day`, identifier display, legal basis TBD |
 | In-app Privacy page (`src/components/LegalPages.jsx`) | **Live sections corrected** (not gated by the flag): "Location information", new "Usage statistics", "Notifications", "Accounts and email". The "Reactions to official news" section appears only when the flag is on |
 | On-page "How reactions are recorded" | Stores vs Firebase-processed, retention, lost identifiers; the identifier panel |
-| CV-CHK-002 Pre-Launch Checklist, v0.4 | PRV-13 reworded (retention, clean-up owner, request verification, privacy contact); new PRV-15 (Privacy page accuracy) |
+| CV-CHK-002 Pre-Launch Checklist, v0.5 | PRV-13 reworded (retention, clean-up owner, request verification, privacy contact); new PRV-15 (Privacy page accuracy) |
 | CV-CHK-003, CV-SOP-004 | Unchanged since v0.3 / v0.2 |
 
 ## Decisions for the owner / legal review (not approved; nothing here assumes approval)
 
 1. **Retention periods:** 180 days maximum for ballots (closing at the clean-up after an item leaves the page) and
    270 days of inactivity for anonymous accounts, or other values.
-2. **Who runs the monthly clean-up**, and whether to automate it later (a scheduled GitHub Action, like the other
-   updaters, would need its own approval).
+2. **Who runs the clean-up at least every 31 days** (the script acts at 146 / 236 days so that an on-time run meets
+   the 180 / 270-day deadlines), and whether to add the read-only scheduled check (needs its own approval).
 3. **Legal basis** for reactions (CV-POL-001 §6). The documents no longer propose "consent by clicking"; they state
    that a click is not treated as consent beyond the stated purposes.
-4. **Request verification:** holding the identifier is the only proof available. Is that acceptable?
+4. **Request verification:** an identifier alone is **not** accepted (the script refuses). Approve, change or reject the
+   proposed in-browser verified request (rules, button, `ca_news_reaction_requests`), and decide how access (copy)
+   requests are verified.
 5. **Privacy contact** (CV-POL-001 §14, §19): it must exist before activation; requests have nowhere to go today.
 6. **Google's role and retention** for the technical data Firebase processes (IP addresses, request logs).
 7. **Retention of usage events and notification tokens** (CV-ISS-022): still TBD; the Privacy page now says so.
@@ -138,7 +198,8 @@ All of these describe the feature as **prepared, not active**. They must be appr
 
 ## Activation checklist (each step needs approval)
 
-1. Decisions above made; CV-POL-001 v0.4 and CV-REG-002 v0.4 approved; the privacy contact published.
+1. Decisions above made; CV-POL-001 and CV-REG-002 approved; the privacy contact published; the verified deletion
+   request built, tested and approved (rules, button), or another approved verification method in place.
 2. Merge this branch. The feature stays off; `firestore.rules` in the repo becomes 1.2.1 but is **not deployed**.
 3. Before deploying, confirm the live ruleset is still 1.2 (SHA-256 `26ee56dc…c685`): otherwise stop and re-base.
 4. Re-run `npm run test:rules:reactions` and `npm run test:reactions:retention`, then deploy the rules
@@ -146,8 +207,8 @@ All of these describe the feature as **prepared, not active**. They must be appr
 5. Enable the **Anonymous** provider in Firebase Authentication (keep the default per-IP sign-up limit).
 6. Set `REACT_APP_CA_NEWS_REACTIONS=true` on a **Vercel Preview** only, and rebuild.
 7. On the preview: one test reaction (cast, switch, retract), totals update, "Show this browser's reaction identifier"
-   works, the Privacy page shows the reactions section. Remove the test reaction; delete the test anonymous account with
-   a `--forget` plan.
+   works, the Privacy page shows the reactions section. Remove the test reaction; delete the test anonymous account
+   through a verified request and a `--forget` plan.
 8. Then Production; record the date. Run the clean-up plan monthly (read-only first, apply with the approved hash).
 
 ## Rollback
