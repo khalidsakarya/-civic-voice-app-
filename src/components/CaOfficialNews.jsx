@@ -1,0 +1,146 @@
+import React, { useMemo, useState } from 'react';
+import {
+  officialNewsItems, royalAssentItems, NEWS_FILTERS, KIND_INFO, matchesFilter, siteName, formatDay, formatCheckedAt, filterCounts,
+  OFFICIAL_NEWS_SOURCES, CA_NEWS_STALE_MS,
+} from '../utils/caOfficialNews';
+
+const PAGE = 25;
+
+const Ext = ({ href, children, testId, className = 'text-blue-700 hover:text-blue-900 underline' }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" className={className} data-testid={testId}>{children} ↗</a>
+);
+
+function KindPill({ kind }) {
+  const info = KIND_INFO[kind];
+  return <span className={`inline-block font-semibold px-2 py-0.5 rounded border ${info.className}`} data-testid="ca-news-kind">{info.label}</span>;
+}
+
+function NewsCard({ item }) {
+  return (
+    <article className="bg-white rounded-lg border border-gray-200 p-4" data-testid="ca-news-card" data-kind={item.kind}>
+      <p className="text-xs text-gray-600 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <KindPill kind={item.kind} />
+        <span data-testid="ca-news-publisher">{item.publisher}</span>
+        <span>·</span>
+        <time dateTime={item.published_at} data-testid="ca-news-date">{formatDay(item.published_date)}</time>
+      </p>
+      <h3 className="text-base font-semibold text-gray-900 mt-2 leading-snug">
+        <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:text-blue-800 hover:underline" data-testid="ca-news-title">{item.title}</a>
+      </h3>
+      {item.excerpt && <p className="text-sm text-gray-700 mt-1" data-testid="ca-news-excerpt">{item.excerpt}</p>}
+      {KIND_INFO[item.kind].note && <p className="text-xs text-gray-500 mt-1">{KIND_INFO[item.kind].note}</p>}
+      <p className="mt-2 text-sm flex flex-wrap gap-x-4 gap-y-1">
+        <Ext href={item.url} testId="ca-news-source">Read on {siteName(item.url)}</Ext>
+        {item.url_fr && <span lang="fr"><Ext href={item.url_fr} testId="ca-news-fr">Version française</Ext></span>}
+      </p>
+    </article>
+  );
+}
+
+function RoyalAssentCard({ item, onOpenBill }) {
+  return (
+    <article className="bg-white rounded-lg border border-gray-200 p-4" data-testid="ca-news-card" data-kind="royal_assent">
+      <p className="text-xs text-gray-600 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <KindPill kind="royal_assent" />
+        <span>Parliament of Canada (LEGISinfo)</span>
+        <span>·</span>
+        <time dateTime={item.date} data-testid="ca-news-date">{formatDay(item.date)}</time>
+      </p>
+      <h3 className="text-base font-semibold text-gray-900 mt-2 leading-snug">
+        <button type="button" onClick={() => onOpenBill && onOpenBill(item.bill)} className="text-left hover:text-blue-800 hover:underline" data-testid="ca-news-bill">
+          Bill {item.billNumber}: {item.title}
+        </button>
+      </h3>
+      <p className="text-xs text-gray-500 mt-1">{KIND_INFO.royal_assent.note} Civic Voice does not track coming into force yet.</p>
+      <p className="mt-2 text-sm flex flex-wrap gap-x-4 gap-y-1">
+        {item.url && <Ext href={item.url}>Bill on LEGISinfo</Ext>}
+        {item.actUrl && <Ext href={item.actUrl}>Text as assented to (parl.ca)</Ext>}
+      </p>
+    </article>
+  );
+}
+
+/**
+ * Canadian News & Announcements. Shows only the managed official document (news_alerts/ca-official-news) and Royal
+ * Assent from the official bills; nothing generated (no costs, impact scores, summaries or votes). Without an approved
+ * document it says so and links to the official sources.
+ */
+export default function CaOfficialNews({ status = 'idle', doc = null, bills = [], onBack, onOpenBill, now = Date.now() }) {
+  const [filter, setFilter] = useState('all');
+  const [shown, setShown] = useState(PAGE);
+  const items = useMemo(() => officialNewsItems(doc), [doc]);
+  const royal = useMemo(() => royalAssentItems(bills), [bills]);
+  const counts = useMemo(() => filterCounts(items, royal), [items, royal]);
+  const hasDoc = status === 'ready' && items.length > 0;
+  const checkedAt = hasDoc ? doc.data_source_retrieved_at : null;
+  const stale = checkedAt && now - Date.parse(checkedAt) > CA_NEWS_STALE_MS;
+
+  const list = useMemo(() => {
+    const news = hasDoc ? items.filter((i) => matchesFilter(filter, i.kind)).map((i) => ({ t: i.published_date, item: i })) : [];
+    const ra = filter === 'all' || filter === 'royal_assent' ? royal.map((r) => ({ t: r.date, item: r })) : [];
+    return [...news, ...ra].sort((a, b) => (a.t === b.t ? 0 : a.t < b.t ? 1 : -1)).map((x) => x.item);
+  }, [hasDoc, items, royal, filter]);
+
+  const pick = (id) => { setFilter(id); setShown(PAGE); };
+
+  return (
+    <div className="min-h-screen bg-gray-50" data-testid="ca-news">
+      <div className="bg-white shadow-sm sticky top-0 z-10">
+        <div className="max-w-4xl mx-auto px-4 py-3 sm:py-4">
+          <button onClick={onBack} className="text-blue-600 hover:text-blue-800 flex items-center gap-2 mb-2 text-sm sm:text-base">← Back</button>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">🇨🇦 News &amp; Announcements</h1>
+          <p className="text-sm text-gray-600">Official Government of Canada news releases and statements, Canada Gazette issues and Royal Assent, with links to the original</p>
+          <div className="flex flex-wrap gap-1.5 mt-3" role="group" aria-label="Type of announcement">
+            {NEWS_FILTERS.map((f) => (
+              <button key={f.id} type="button" onClick={() => pick(f.id)} aria-pressed={filter === f.id} data-testid={`ca-news-filter-${f.id}`}
+                className={`px-3 py-1 rounded-full text-sm border ${filter === f.id ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-gray-700 border-gray-300 hover:border-blue-400'}`}>
+                {f.label}{(hasDoc || f.id === 'royal_assent') ? ` (${counts[f.id]})` : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-4 py-4 space-y-3">
+        {status === 'loading' && <p className="text-sm text-gray-600" data-testid="ca-news-loading">Loading official news…</p>}
+
+        {status !== 'loading' && !hasDoc && (
+          <div className="bg-white rounded-lg border border-gray-200 p-4 text-sm text-gray-700" data-testid="ca-news-empty">
+            <p className="font-semibold text-gray-900">Official news is not available in Civic Voice yet.</p>
+            <p className="mt-1">News releases, statements and Canada Gazette issues will appear here once they have been imported from the official feeds and verified. Until then, read them at the source:</p>
+            <ul className="mt-2 space-y-1">
+              {OFFICIAL_NEWS_SOURCES.slice(0, 3).map((s) => <li key={s.url}><Ext href={s.url}>{s.name}</Ext></li>)}
+            </ul>
+          </div>
+        )}
+
+        {hasDoc && (
+          <p className={`text-xs ${stale ? 'text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1' : 'text-gray-500'}`} data-testid="ca-news-checked">
+            Official sources last checked {formatCheckedAt(checkedAt)}.{stale ? ' Newer announcements may be available at the source.' : ''} Showing the last {doc.window_days && doc.window_days.news} days of news and {doc.window_days && doc.window_days.gazette} days of Canada Gazette issues.
+          </p>
+        )}
+
+        {filter === 'gazette' && hasDoc && (
+          <p className="text-xs text-gray-600" data-testid="ca-news-gazette-note">Each entry is a Gazette issue as announced in the official feed (an extra edition can hold a single regulation). Part I publishes notices and proposed regulations; Part II publishes official regulations. Only the issues published on gazette.gc.ca are official.</p>
+        )}
+
+        {list.slice(0, shown).map((item) => (item.kind === 'royal_assent'
+          ? <RoyalAssentCard key={item.id} item={item} onOpenBill={onOpenBill} />
+          : <NewsCard key={item.id} item={item} />))}
+
+        {list.length === 0 && (hasDoc || filter === 'royal_assent') && <p className="text-sm text-gray-600" data-testid="ca-news-none">Nothing of this type in the period shown.</p>}
+
+        {list.length > shown && (
+          <button type="button" onClick={() => setShown((n) => n + PAGE)} className="w-full bg-white border border-gray-300 rounded-lg py-2 text-sm text-gray-700 hover:bg-gray-50" data-testid="ca-news-more">
+            Show more ({list.length - shown} remaining)
+          </button>
+        )}
+
+        <footer className="text-xs text-gray-500 pt-4 border-t border-gray-200 space-y-1" data-testid="ca-news-attribution">
+          <p>Sources: Canada.ca News Centre (Government of Canada departments), Office of the Prime Minister (pm.gc.ca), Canada Gazette (gazette.gc.ca) and LEGISinfo (Library of Parliament). Titles and excerpts are copied from the source. Civic Voice adds no summaries, ratings or cost estimates.</p>
+          <p>Reproduced for non-commercial public information. This is not an official version; follow the links for the original.</p>
+        </footer>
+      </div>
+    </div>
+  );
+}

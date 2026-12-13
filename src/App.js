@@ -105,6 +105,8 @@ import CaSupremeCourt from './components/CaSupremeCourt';
 import CaQuestionPeriod, { CaMpHouseActivity } from './components/CaQuestionPeriod';
 import { CA_QP_COLLECTION, CA_QP_DOC_ID, CA_QP_CACHE_KEY, CA_QP_CACHE_TTL_MS, isManagedQpDoc, hubCardMeta as caQpHubMeta, qpSearchItems as caQpSearchItems, peekQpDoc } from './utils/canadianQuestionPeriod';
 import CaPetitions from './components/CaPetitions';
+import CaOfficialNews from './components/CaOfficialNews';
+import { CA_NEWS_COLLECTION, CA_NEWS_DOC_ID, CA_NEWS_CACHE_KEY, CA_NEWS_CACHE_TTL_MS, isManagedCaNewsDoc } from './utils/caOfficialNews';
 import { communityPreviewEnabled } from './utils/communityPetitions';
 import { communityAuthEnabled, communitySubmitEnabled, isEmailLinkCallback } from './utils/communityAuth';
 import { CA_PET_COLLECTION, CA_PET_DOC_ID, CA_PET_CACHE_KEY, CA_PET_CACHE_TTL_MS, isManagedPetitionsDoc, hubCardMeta as caPetHubMeta, petitionSearchItems as caPetSearchItems, peekPetitionsDoc } from './utils/canadianPetitions';
@@ -2218,6 +2220,7 @@ function App() {
   const [caQpNav, setCaQpNav] = useState(0); // bumped when search, the hub or an MP profile opens the page with new filters
   const openCaQuestionPeriod = (filters = {}) => { setCaQpFilters(filters); setCaQpNav(n => n + 1); setView('question-period'); };
   const [caPet, setCaPet] = useState({ status: 'idle', doc: null }); // House of Commons e-petitions open for signature: member_recent_activity/ca-hoc-petitions
+  const [caNews, setCaNews] = useState({ status: 'idle', doc: null }); // Canadian official news: news_alerts/ca-official-news (never the legacy news_alerts records)
   const [caPetFilters, setCaPetFilters] = useState({}); // Petitions filters kept while visiting a sponsoring MP's profile
   const [caPetNav, setCaPetNav] = useState(0); // bumped when search or the hub opens the page with new filters
   const openCaPetitions = (filters = {}) => { setCaPetFilters(filters); setCaPetNav(n => n + 1); setView('petitions'); };
@@ -6445,6 +6448,21 @@ function App() {
       setCaPet({ status: isManagedPetitionsDoc(value) ? 'ready' : 'unavailable', doc: isManagedPetitionsDoc(value) ? value : null });
     })();
   }, [view, caPet.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Canadian News & Announcements: one managed document (news_alerts/ca-official-news), one read cached 30 min, only when
+  // the page is opened. The legacy AI-enriched news_alerts records are never queried for Canada.
+  useEffect(() => {
+    if (view !== 'news-canada' || caNews.status !== 'idle') return;
+    setCaNews({ status: 'loading', doc: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(), key: CA_NEWS_CACHE_KEY, ttlMs: CA_NEWS_CACHE_TTL_MS,
+        fetcher: async () => { const snap = await getDoc(doc(db, CA_NEWS_COLLECTION, CA_NEWS_DOC_ID)); return snap.exists() ? { id: snap.id, ...snap.data() } : null; },
+        validate: (d) => isManagedCaNewsDoc(d),
+      });
+      setCaNews({ status: isManagedCaNewsDoc(value) ? 'ready' : 'unavailable', doc: isManagedCaNewsDoc(value) ? value : null });
+    })();
+  }, [view, caNews.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Government Contracts: one read of the managed summary (government_contracts/ca-fed-contracts-summary) through a 24 h
   // browser cache; a stale copy is used if Firestore is unreadable.
@@ -13393,9 +13411,9 @@ function App() {
               >
                 <div className="mb-4 text-4xl leading-none">📢</div>
                 <h2 className="text-2xl font-bold text-gray-800 mb-2">News &amp; Announcements</h2>
-                <p className="text-gray-600 mb-4 text-sm">Latest government announcements with cost, impact, and your vote</p>
+                <p className="text-gray-600 mb-4 text-sm">{isUSA ? 'Latest government announcements with cost, impact, and your vote' : 'Official news releases, statements, Canada Gazette issues and Royal Assent'}</p>
                 <div className="flex items-center gap-2 text-blue-600 font-semibold text-sm">
-                  <span>See Latest News</span>
+                  <span>{isUSA ? 'See Latest News' : 'See official news'}</span>
                   <ChevronRight className="w-4 h-4" />
                 </div>
               </div>
@@ -18893,7 +18911,8 @@ function App() {
 
   useEffect(() => {
     const cc = NEWS_VIEWS[view];
-    if (!cc) return;
+    // Canada has its own official page (CaOfficialNews): no legacy news_alerts query, no vote counts, no 5-minute polling.
+    if (!cc || cc === 'CA') return;
     fetchNewsForCountry(cc);
     fetchNewsVoteCounts(cc);
     const interval = setInterval(() => fetchNewsForCountry(cc), 5 * 60 * 1000);
@@ -37139,7 +37158,15 @@ function App() {
       {view === 'money-canada' && renderFinancialDashboard()}
       {view === 'promise-tracker-page' && renderPromiseTrackerPage()}
       {view === 'election-tracker' && renderElectionTracker()}
-      {view === 'news-canada' && renderNewsView('CA')}
+      {view === 'news-canada' && (
+        <CaOfficialNews
+          status={caNews.status}
+          doc={caNews.doc}
+          bills={bills}
+          onBack={() => setView('government-levels')}
+          onOpenBill={(b) => { setSelectedBill(mapFirestoreBillToCA(b)); setView('bill-detail'); }}
+        />
+      )}
 
         {/* ── US views — gated by LAUNCH_FLAGS.SHOW_US ── */}
         {LAUNCH_FLAGS.SHOW_US && view === 'us-parliament'      && renderCongressParliament()}

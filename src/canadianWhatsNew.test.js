@@ -113,8 +113,8 @@ test('a later stage is unread until opened; opening it goes to the bill; a follo
 test('the Canadian news page asks for no notification permission', async () => {
   render(<App />);
   fireEvent.click((await screen.findAllByText('Explore Government'))[0]);
-  fireEvent.click((await screen.findAllByText('See Latest News'))[0]);
-  await screen.findByText(/Latest Canada government announcements/);
+  fireEvent.click((await screen.findAllByText('See official news'))[0]);
+  await screen.findByTestId('ca-news');
   expect(screen.queryByText(/Get notified of major Canada government announcements/)).toBeNull();
   expect(screen.queryByTitle(/Enable notifications for Canada News/)).toBeNull();
   expect(requestPermission).not.toHaveBeenCalled();
