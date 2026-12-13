@@ -162,9 +162,17 @@ test('runtime refuses to start without the kill switch, key, service account, or
   const base = { CV_COMMUNITY_API_ENABLED: 'true', CV_COMMUNITY_INVITE_HMAC_KEY: 'hex:' + 'ab'.repeat(32) };
   assert.throws(() => createDeps({}), (e) => e.status === 503);
   assert.throws(() => createDeps({ ...base, VERCEL_ENV: 'production' }), (e) => e.status === 503);
+  // Production is refused even when everything else is configured, and no variable can override it.
+  const emulated = { ...base, FIRESTORE_EMULATOR_HOST: '127.0.0.1:1', FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:2' };
+  const prodReason = (e) => e.status === 503 && /production/.test(e.reason);
+  assert.throws(() => createDeps({ ...emulated, VERCEL_ENV: 'production' }), prodReason);
+  assert.throws(() => createDeps({ ...emulated, VERCEL_ENV: 'production', CV_COMMUNITY_ALLOW_PRODUCTION: 'true' }), prodReason, 'no override');
+  assert.throws(() => createDeps({ ...emulated, VERCEL_ENV: 'preview', VERCEL_TARGET_ENV: 'production' }), prodReason);
   assert.throws(() => createDeps({ ...base, CV_COMMUNITY_INVITE_HMAC_KEY: 'short' }), (e) => e.status === 503);
   assert.throws(() => createDeps(base), (e) => e.status === 503, 'no service account outside the emulator');
   assert.throws(() => createDeps({ ...base, CV_FIREBASE_ADMIN_CLIENT_EMAIL: 'x@other-project.iam.gserviceaccount.com', CV_FIREBASE_ADMIN_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----' }), (e) => e.status === 503);
+  // Last: this starts a (local, emulator) app, which later createDeps calls in this process would reuse.
+  assert.doesNotThrow(() => createDeps({ ...emulated, VERCEL_ENV: 'preview' }), 'preview still starts');
 });
 
 test('plan hashes are stable and key-order independent', () => {
