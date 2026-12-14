@@ -48,6 +48,13 @@ How the script meets the conditions:
 - **Source text for reviewers:** the exact cleaned official text sent for each item is saved in `sources/<item id>.txt` next to the plan (local, not committed).
 - **Not done:** no import, no UI deployment, no automation, no merge.
 
+### Credential for execution
+
+The operator sets the credential; it is never printed, logged or committed.
+- **Preferred:** a project-specific variable, `CA_NEWS_SUMMARIES_ANTHROPIC_KEY`. Using it keeps Claude Code's own `ANTHROPIC_API_KEY` sign-in and billing untouched.
+- **Otherwise:** the SDK's standard resolution applies (`ANTHROPIC_API_KEY`, or an `ant auth login` profile).
+- Automatic SDK retries are off (`maxRetries: 0`), and at most 18 calls are made. A failed call counts towards the 18 and is never repeated without a new approval.
+
 ## Anthropic facts checked before any use (official pages, read 2026-12-13)
 
 | Fact | Source |
@@ -99,7 +106,7 @@ How the script meets the conditions:
 node engine/ca-news-summaries-pilot.cjs prepare                 # read-only: fetch, clean, hash, plan, report (no AI, no key)
 node engine/ca-news-summaries-pilot.cjs execute --plan engine/reports/ca-news-summaries-pilot/<date>/plan.json --approve <plan sha256>
 node engine/ca-news-summaries-pilot.cjs tally --review engine/reports/ca-news-summaries-pilot/<date>/manual-review.json
-npm run test:news-summaries                                     # 30 hermetic tests
+npm run test:news-summaries                                     # 31 hermetic tests
 ```
 
 **`prepare`:**
@@ -153,7 +160,7 @@ npm run test:news-summaries                                     # 30 hermetic te
 
 **Manual review (all 20, required by decision 10).** For each item the reviewer compares the summary with the **original page**, not only the passages, and records `factual_accuracy`, `neutrality`, `omissions`, `legal_status` and `personal_details` as ok or issue, then `decision` (approve / revise / reject) with notes. The automated checks cannot judge omissions or emphasis; that is why manual review remains required.
 
-**Tests:** `npm run test:news-summaries` runs 30 hermetic tests (no network, no key, fake client). They cover:
+**Tests:** `npm run test:news-summaries` runs 31 hermetic tests (no network, no key, fake client). They cover:
 - extraction and minimisation;
 - digests;
 - request shape and schema;

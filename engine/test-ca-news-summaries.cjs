@@ -411,6 +411,18 @@ test('execute records model, prompt version, token usage and cost; review sheet 
   assert.ok(sheet.includes('UNVERIFIED')); assert.ok(sheet.includes('output 800 (of which thinking 250)'));
 });
 
+test('execute: hard call limit, failed calls count and are not retried', async () => {
+  const f = pilotFixture();
+  const plan = await P.prepare({ snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, outDir: f.dir, fetchImpl: f.fetchImpl, pauseMs: 0, log: () => {} });
+  const c = fakeClient([okMessage()]);
+  const r = await P.execute({ planFile: path.join(f.dir, 'plan.json'), approve: plan.plan_sha256, outDir: path.join(f.dir, 'limit'), client: c, maxCalls: 0, snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, log: () => {} });
+  assert.strictEqual(c.calls.length, 0); assert.strictEqual(r.results[0].outcome, 'skipped_call_limit');
+  const c2 = fakeClient([Object.assign(new Error('overloaded'), { status: 529 }), okMessage()]);
+  const r2 = await P.execute({ planFile: path.join(f.dir, 'plan.json'), approve: plan.plan_sha256, outDir: path.join(f.dir, 'noretry'), client: c2, snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, log: () => {} });
+  assert.strictEqual(c2.calls.length, 1, 'the failed call is not repeated'); assert.strictEqual(r2.results[0].outcome, 'api_error'); assert.strictEqual(r2.api_calls, 1);
+  assert.ok(/maxRetries: 0/.test(fs.readFileSync(path.join(__dirname, 'ca-news-summaries-pilot.cjs'), 'utf8')));
+});
+
 test('tally: every pilot output needs a complete manual review', () => {
   const dir = tmp();
   const rows = P.reviewTemplate([{ route: 'ai', item_id: 'a', outcome: 'summary_checks_passed' }, { route: 'ai', item_id: 'b', outcome: 'fallback_no_summary' }]);

@@ -145,7 +145,7 @@ function planReport(plan, byId) {
 
 // ---- execute (separately approved only) ----------------------------------------------------------------------------
 
-async function execute({ planFile, approve, outDir, client, snapshotFile, selectionFile = SELECTION, now = new Date(), log = console.log }) {
+async function execute({ planFile, approve, outDir, client, snapshotFile, selectionFile = SELECTION, maxCalls = 18, now = new Date(), log = console.log }) {
   const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
   if (!approve || approve !== plan.plan_sha256 || planSha(plan) !== plan.plan_sha256) throw new Error('refusing to execute: --approve must equal the plan SHA-256 and the plan must be unmodified');
   const ageH = (now - Date.parse(plan.created_at)) / 3600000;
@@ -156,7 +156,12 @@ async function execute({ planFile, approve, outDir, client, snapshotFile, select
   const byId = new Map(loadSnapshot(snapshotFile, selection).items.map((i) => [i.id, i]));
   if (!client) {
     const Anthropic = require('@anthropic-ai/sdk'); // eslint-disable-line global-require
-    client = new (Anthropic.default || Anthropic)({ maxRetries: 2, timeout: 120000 });
+    // No automatic retries: a failed paid call is never repeated without a new approval. A project-specific variable
+    // (CA_NEWS_SUMMARIES_ANTHROPIC_KEY) keeps this key separate from Claude Code's own ANTHROPIC_API_KEY sign-in;
+    // without it the SDK's standard credential resolution applies. The key is never logged or written.
+    const opts = { maxRetries: 0, timeout: 120000 };
+    if (process.env.CA_NEWS_SUMMARIES_ANTHROPIC_KEY) opts.apiKey = process.env.CA_NEWS_SUMMARIES_ANTHROPIC_KEY;
+    client = new (Anthropic.default || Anthropic)(opts);
   }
 
   fs.mkdirSync(outDir, { recursive: true });
@@ -180,6 +185,7 @@ async function execute({ planFile, approve, outDir, client, snapshotFile, select
     let cost = 0;
     let fromCache = !!response;
     if (!response) {
+      if (calls >= maxCalls) { results.push({ ...base, outcome: 'skipped_call_limit', reason: `${maxCalls} API calls already made` }); log(`  ${e.item_id}: skipped (call limit)`); continue; }
       if (!S.withinCap(spent, e.worst_case_usd)) { results.push({ ...base, outcome: 'skipped_cap', reason: `spent ${usd(spent)}; next worst case ${usd(e.worst_case_usd)}` }); log(`  ${e.item_id}: skipped (cap)`); continue; }
       try {
         const msg = await client.messages.create(e.request);
@@ -188,6 +194,7 @@ async function execute({ planFile, approve, outDir, client, snapshotFile, select
         cache[e.cache_key] = response;
         writeJson(cacheFile, cache);
       } catch (err) {
+        calls += 1;
         results.push({ ...base, outcome: 'api_error', reason: `${err.constructor && err.constructor.name}: ${err.status || ''} ${String(err.message).slice(0, 200)}` });
         log(`  ${e.item_id}: API error`);
         continue;
@@ -278,7 +285,7 @@ async function main() {
     console.log(`Plan: ${path.relative(ROOT, path.join(outDir, 'plan.json'))}\nPlan SHA-256: ${plan.plan_sha256}`);
   } else if (a.cmd === 'execute') {
     if (!a.plan || !a.approve) throw new Error('execute needs --plan <plan.json> --approve <plan sha256>');
-    const run = await execute({ planFile: path.resolve(ROOT, a.plan), approve: a.approve, outDir: path.dirname(path.resolve(ROOT, a.plan)), snapshotFile });
+    const run = await execute({ planFile: path.resolve(ROOT, a.plan), approve: a.approve, outDir: path.dirname(path.resolve(ROOT, a.plan)), snapshotFile, maxCalls: Number(a['max-calls'] || 18) });
     console.log(`\nSpent ${usd(run.spent_usd)} of ${usd(run.cap_usd)}. Results, review sheet and the PROPOSED (not imported) summaries document are in ${path.relative(ROOT, path.dirname(path.resolve(ROOT, a.plan)))}.`);
   } else if (a.cmd === 'tally') {
     console.log(JSON.stringify(tally(path.resolve(ROOT, a.review)), null, 2));
