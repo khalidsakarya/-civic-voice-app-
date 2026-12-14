@@ -39,6 +39,7 @@
     "test:rules:reactions": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-news-reactions.cjs\"",
     "test:reactions:retention": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-ca-news-reactions-retention.cjs\"",
     "test:rules:community": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-community.cjs\"",
+    "test:news-summaries": "node engine/test-ca-news-summaries.cjs",
     "test:community:unit": "node --test server/community/__tests__/unit.test.cjs",
     "test:community:api": "firebase emulators:exec --config server/community/__tests__/firebase.json --only firestore,auth --project demo-civic-community \"node --test --test-concurrency=1 server/community/__tests__/api.test.cjs\""
   },
@@ -61,6 +62,7 @@
     ]
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@firebase/rules-unit-testing": "5.0.2",
     "@tailwindcss/postcss": "^4.1.18",
     "autoprefixer": "^10.4.24",

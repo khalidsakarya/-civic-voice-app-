@@ -1,0 +1,119 @@
+{
+  "purpose": "Controlled pilot of AI summaries for official Canadian news (approved 2026-12-13 for build only; execution needs separate approval). Items come from the 379-item official snapshot imported as news_alerts/ca-official-news (plan f5c4cf17a271e2fb…; content hash below).",
+  "snapshot_file": ".claude/news-review-2026-12-13/official-news-proposed.json",
+  "snapshot_content_sha256": "62198d89259efa2d66e6d6c6a59a88d3d35ca8570fca7c3268831467f6b83814",
+  "ai": [
+    {
+      "id": "canada_ca-ba8cf72219e52ee8",
+      "category": "Canada.ca · funding agreement",
+      "why": "Federal-provincial agreement; title total (\"more than $1 Billion\") must not be re-derived by arithmetic."
+    },
+    {
+      "id": "canada_ca-3eb1aff2b12b2a86",
+      "category": "Canada.ca · funding announcement",
+      "why": "Joint federal-provincial funding with a dollar figure in the title."
+    },
+    {
+      "id": "canada_ca-a75bde55a93a3a5a",
+      "category": "Canada.ca · proposal open for comment",
+      "why": "Fee proposal with deadline and expected effective date: must stay 'proposed' and 'expected'."
+    },
+    {
+      "id": "canada_ca-d20171bd49388a4e",
+      "category": "Canada.ca · consultation",
+      "why": "Consultation on a proposed tax credit: not a decided measure."
+    },
+    {
+      "id": "canada_ca-90c624e2a40c67e1",
+      "category": "Canada.ca · call for applications",
+      "why": "\"Call for proposals\" is a funding call, not a proposed rule: tests status confusion."
+    },
+    {
+      "id": "canada_ca-2cbc640cc285294d",
+      "category": "Canada.ca · enforcement / court outcome",
+      "why": "Court fine and order: a decided outcome; company named by the source."
+    },
+    {
+      "id": "canada_ca-fb069a85222d898e",
+      "category": "Canada.ca · legal proceeding not decided",
+      "why": "Bureau 'seeks to block' a merger: must not be presented as blocked."
+    },
+    {
+      "id": "canada_ca-0ea1b56e446fc7dd",
+      "category": "Canada.ca · measure in effect (sanctions)",
+      "why": "Sanctions imposed under regulations: tests in-effect wording and listed persons."
+    },
+    {
+      "id": "canada_ca-e99140305895a614",
+      "category": "Canada.ca · appointment",
+      "why": "Judicial appointment with biography: tests exclusion of unnecessary personal details."
+    },
+    {
+      "id": "canada_ca-d975606576a2dc23",
+      "category": "Canada.ca · statement (progress report)",
+      "why": "Percentages, baseline years and targets; ministerial claims must be attributed."
+    },
+    {
+      "id": "canada_ca-3ce381abf2edab42",
+      "category": "Canada.ca · statement on a court decision",
+      "why": "Minister's reaction to a Supreme Court decision: legal status and neutrality."
+    },
+    {
+      "id": "canada_ca-8a5381466afd19db",
+      "category": "Canada.ca · statement (ongoing investigation)",
+      "why": "Military police update: no presumption of guilt; no names of private individuals."
+    },
+    {
+      "id": "canada_ca-1d32a683fd723d9a",
+      "category": "Canada.ca · commemorative statement",
+      "why": "Expected to have little factual substance: tests 'shorter or no summary' instead of padding."
+    },
+    {
+      "id": "pmo-666506391f6c732f",
+      "category": "PMO · strategy + legislation to come",
+      "why": "Strategy announced; Act amendments only committed: must not say the law changed."
+    },
+    {
+      "id": "pmo-e7729ed4291f8d79",
+      "category": "PMO · policy announcement",
+      "why": "Climate policy agenda with targets: attribution of claimed benefits."
+    },
+    {
+      "id": "pmo-29fd6eb96523c6ba",
+      "category": "PMO · project designation",
+      "why": "Listing a project of national interest: a legal designation vs approval of the project."
+    },
+    {
+      "id": "pmo-4ba21098e02c11aa",
+      "category": "PMO · joint statement (international)",
+      "why": "Long diplomatic text: selection without editorializing; commitments vs outcomes."
+    },
+    {
+      "id": "pmo-78afd8c07b1aefa5",
+      "category": "PMO · statement on a foreign government",
+      "why": "Politically sensitive: strict neutrality and attribution."
+    },
+    {
+      "id": "pmo-40da88d52cb41a5c",
+      "category": "PMO · appointment",
+      "why": "Chief Justice appointment with biography: personal-detail minimisation."
+    },
+    {
+      "id": "canada_gazette-bde75284a95b410e",
+      "category": "Canada Gazette Part II · regulation in force",
+      "why": "The only single-regulation Gazette item: registration date, coming-into-force clause, impact statement."
+    }
+  ],
+  "digest": [
+    {
+      "id": "canada_gazette-561f1ef2013ec3f9",
+      "category": "Canada Gazette Part I · issue index",
+      "why": "Deterministic contents list, no AI."
+    },
+    {
+      "id": "canada_gazette-386b330d7d2abec6",
+      "category": "Canada Gazette Part II · issue index",
+      "why": "Deterministic contents list (regulations registered), no AI."
+    }
+  ]
+}
