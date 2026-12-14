@@ -112,6 +112,9 @@ async function prepare({ snapshotFile, outDir, selectionFile = SELECTION, now = 
   plan.plan_sha256 = planSha(plan);
   fs.mkdirSync(outDir, { recursive: true });
   writeJson(path.join(outDir, 'plan.json'), plan);
+  // The exact cleaned official text each request contains, for reviewers to inspect locally (not committed).
+  fs.mkdirSync(path.join(outDir, 'sources'), { recursive: true });
+  for (const e of entries.filter((x) => x.source_text)) fs.writeFileSync(path.join(outDir, 'sources', `${e.item_id}.txt`), `${e.source_text}\n`);
   fs.writeFileSync(path.join(outDir, 'plan-report.md'), planReport(plan, byId));
   return plan;
 }
@@ -160,6 +163,8 @@ async function execute({ planFile, approve, outDir, client, snapshotFile, select
   const cacheFile = path.join(outDir, 'cache.json');
   const cache = fs.existsSync(cacheFile) ? JSON.parse(fs.readFileSync(cacheFile, 'utf8')) : {};
   let spent = 0;
+  let calls = 0;
+  const tokens = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0, thinking_tokens: 0 };
   const results = [];
   for (const e of plan.entries) {
     const item = byId.get(e.item_id);
@@ -167,6 +172,9 @@ async function execute({ planFile, approve, outDir, client, snapshotFile, select
     if (e.route === 'digest') { results.push({ ...base, outcome: e.status, digest: e.digest }); continue; }
     if (e.status !== 'ready') { results.push({ ...base, outcome: 'fallback_no_summary', reason: e.reason }); continue; }
     if (S.sourceHash(e.source_text) !== e.source_sha256) throw new Error(`${e.item_id}: source text does not match its hash`);
+    // Only official text and the fixed prompt may leave this machine: the request must equal one rebuilt from the
+    // official snapshot record and the hashed source text (no visitor, identity or app data can be added).
+    if (JSON.stringify(canonical(S.buildRequest(item, e.source_text))) !== JSON.stringify(canonical(e.request))) throw new Error(`${e.item_id}: planned request differs from one rebuilt from official text`);
 
     let response = cache[e.cache_key];
     let cost = 0;
@@ -185,6 +193,10 @@ async function execute({ planFile, approve, outDir, client, snapshotFile, select
         continue;
       }
       spent += cost;
+      const u = response.usage || {};
+      for (const k of ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens']) tokens[k] += u[k] || 0;
+      tokens.thinking_tokens += (u.output_tokens_details && u.output_tokens_details.thinking_tokens) || 0;
+      calls += 1;
       fromCache = false;
     }
     const read = S.readResponse(response);
@@ -197,7 +209,13 @@ async function execute({ planFile, approve, outDir, client, snapshotFile, select
 
   const proposed = S.buildSummariesDoc(results, { generatedAt: now.toISOString() });
   const docErrors = S.validateSummariesDoc(proposed);
-  const run = { kind: 'ca_news_summaries_pilot_results', plan_sha256: plan.plan_sha256, executed_at: now.toISOString(), model: S.MODEL.id, spent_usd: spent, cap_usd: S.PILOT.cap_usd, results, proposed_doc_errors: docErrors };
+  const run = {
+    kind: 'ca_news_summaries_pilot_results', plan_sha256: plan.plan_sha256, executed_at: now.toISOString(),
+    model: S.MODEL.id, prompt_version: S.PROMPT_VERSION, checks_version: S.CHECKS_VERSION, prices_usd_per_mtok: S.MODEL.price,
+    api_calls: calls, tokens, spent_usd: spent, cap_usd: S.PILOT.cap_usd,
+    publishable: false, publication_rule: 'Nothing here may be published: summaries need passing checks AND an approved manual review, and import needs separate approval.',
+    results, proposed_doc_errors: docErrors,
+  };
   writeJson(path.join(outDir, 'results.json'), run);
   writeJson(path.join(outDir, `${S.SUMMARIES_DOC.id}.PROPOSED-NOT-IMPORTED.json`), proposed);
   writeJson(path.join(outDir, 'manual-review.json'), reviewTemplate(results));
@@ -214,7 +232,10 @@ function reviewTemplate(results) {
 }
 
 function reviewSheet(run, byId, plan) {
-  const L = ['# AI summaries pilot: manual review sheet', '', `Plan \`${run.plan_sha256}\` · executed ${run.executed_at} · model \`${run.model}\` · spent ${usd(run.spent_usd)} of ${usd(run.cap_usd)} (from API usage figures).`, '',
+  const L = ['# AI summaries pilot: manual review sheet', '', '**Every AI summary below is UNVERIFIED until a person approves it here. Nothing may be published from this file.**', '',
+    `Plan \`${run.plan_sha256}\` · executed ${run.executed_at} · model \`${run.model}\` · prompt ${run.prompt_version} · checks ${run.checks_version}`,
+    `API calls ${run.api_calls} · tokens: input ${run.tokens.input_tokens}, cache write ${run.tokens.cache_creation_input_tokens}, cache read ${run.tokens.cache_read_input_tokens}, output ${run.tokens.output_tokens} (of which thinking ${run.tokens.thinking_tokens}) · cost ${usd(run.spent_usd)} of ${usd(run.cap_usd)} (computed from the API's usage figures at the listed prices).`,
+    'The exact official text sent for each item is in ./sources/<item id>.txt; the original page is linked under each title.', '',
     'For every item, record in manual-review.json: factual_accuracy, neutrality, omissions, legal_status, personal_details as "ok" or "issue", then decision "approve" | "revise" | "reject", with notes. Compare against the original page, not only the passages.', ''];
   for (const r of run.results) {
     const it = byId.get(r.item_id);
@@ -224,6 +245,8 @@ function reviewSheet(run, byId, plan) {
     L.push('', `Category: ${r.category} · Outcome: **${r.outcome}**${r.reason ? ` (${r.reason})` : ''}${e.removed ? ` · removed before sending: ${JSON.stringify(e.removed)}` : ''}`);
     if (r.digest) L.push('', `Contents (no AI): ${r.digest.sections.map((s) => `${s.name} ${s.count}`).join(' · ')}`);
     if (r.output && !r.output.insufficient_source) {
+      const mark = r.check && r.check.verdict === 'reject' ? '⛔ FAILED AUTOMATED CHECKS — NOT PUBLISHABLE' : '⚠️ UNVERIFIED — not reviewed by a person; not publishable until manual review approves it';
+      L.push('', `**${mark}**`);
       L.push('', `**AI summary** (${S.STATUSES[r.output.status] ? S.STATUSES[r.output.status].label : r.output.status}; ${r.check.words} words): ${r.check.summary}`, '');
       r.output.sentences.forEach((s, i) => L.push(`${i + 1}. ${s.text}`, ...s.support.map((q) => `   - source: "${q}"`)));
     }

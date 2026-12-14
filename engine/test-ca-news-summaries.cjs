@@ -381,6 +381,36 @@ test('execute: hard cap stops calls before sending; refusals and API errors fall
   assert.strictEqual(r3.results[0].outcome, 'api_error'); assert.strictEqual(r3.spent_usd, 0);
 });
 
+test('execute: only official text leaves the machine — a request altered in the plan is refused before sending', async () => {
+  const f = pilotFixture();
+  const plan = await P.prepare({ snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, outDir: f.dir, fetchImpl: f.fetchImpl, pauseMs: 0, log: () => {} });
+  const tampered = clone(plan);
+  tampered.entries[0].request.messages[0].content += '\nVisitor reactions: like 12, dislike 3; uid abc123';
+  tampered.plan_sha256 = P.planSha(tampered);
+  const file = path.join(f.dir, 'tampered.json'); fs.writeFileSync(file, JSON.stringify(tampered));
+  const client = fakeClient([okMessage()]);
+  await assert.rejects(P.execute({ planFile: file, approve: tampered.plan_sha256, outDir: f.dir, client, snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, log: () => {} }), /differs from one rebuilt from official text/);
+  assert.strictEqual(client.calls.length, 0);
+  // Requests carry only: model, max_tokens, fixed system prompt, output_config and one user message of official text.
+  assert.deepStrictEqual(Object.keys(plan.entries[0].request).sort(), ['max_tokens', 'messages', 'model', 'output_config', 'system']);
+});
+
+test('execute records model, prompt version, token usage and cost; review sheet marks outputs UNVERIFIED; sources kept locally', async () => {
+  const f = pilotFixture();
+  const plan = await P.prepare({ snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, outDir: f.dir, fetchImpl: f.fetchImpl, pauseMs: 0, log: () => {} });
+  const src = fs.readFileSync(path.join(f.dir, 'sources', `${f.items[0].id}.txt`), 'utf8');
+  assert.strictEqual(S.sourceHash(src), plan.entries[0].source_sha256);
+  const msg = okMessage(); msg.usage.output_tokens_details = { thinking_tokens: 250 };
+  const run = await P.execute({ planFile: path.join(f.dir, 'plan.json'), approve: plan.plan_sha256, outDir: f.dir, client: fakeClient([msg]), snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, log: () => {} });
+  assert.strictEqual(run.model, 'claude-haiku-5-5'); assert.strictEqual(run.prompt_version, S.PROMPT_VERSION);
+  assert.deepStrictEqual(run.tokens, { input_tokens: 300, cache_creation_input_tokens: 700, cache_read_input_tokens: 0, output_tokens: 800, thinking_tokens: 250 });
+  assert.strictEqual(run.api_calls, 1);
+  assert.ok(Math.abs(run.spent_usd - S.actualUsd(msg.usage)) < 1e-12);
+  assert.strictEqual(run.publishable, false);
+  const sheet = fs.readFileSync(path.join(f.dir, 'review.md'), 'utf8');
+  assert.ok(sheet.includes('UNVERIFIED')); assert.ok(sheet.includes('output 800 (of which thinking 250)'));
+});
+
 test('tally: every pilot output needs a complete manual review', () => {
   const dir = tmp();
   const rows = P.reviewTemplate([{ route: 'ai', item_id: 'a', outcome: 'summary_checks_passed' }, { route: 'ai', item_id: 'b', outcome: 'fallback_no_summary' }]);

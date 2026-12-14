@@ -26,6 +26,28 @@ Status, 2026-12-13:
 | 14 | Cache by source hash, model and prompt version | `cacheKey = sha256(sourceHash | model | prompt_version)`. A cached response is never paid for again (tested). |
 | 15 | Copyright / reuse review stays open | Listed under open items below |
 
+## Execution conditions (approved 2026-12-13, execution pending hash approval)
+
+Approved scope:
+- `claude-haiku-5-5`;
+- a US$2 maximum;
+- 18 AI-eligible documents;
+- the 2 short PMO documents kept as no-summary fallbacks;
+- 2 deterministic Gazette contents lists;
+- English only.
+
+How the script meets the conditions:
+- **Only official text leaves the machine.** `execute` rebuilds every request from the official snapshot record plus the hashed, cleaned source text, and refuses if the planned request differs (tested with injected "visitor reactions / uid" text). The script never reads Firestore, reactions, Firebase identities or app data.
+- **Recorded per run** in `results.json`:
+  - model, prompt version and checks version;
+  - API call count;
+  - input, cache-write, cache-read, output and thinking tokens;
+  - cost computed from the API's own usage figures at the listed prices.
+- **Budget:** before each call, the amount spent plus that call's worst case must stay within US$2, or the call is skipped.
+- **Review sheet:** every summary is marked "UNVERIFIED" until a person approves it, and any summary that failed checks is marked "FAILED AUTOMATED CHECKS — NOT PUBLISHABLE". `results.json` carries `publishable: false`.
+- **Source text for reviewers:** the exact cleaned official text sent for each item is saved in `sources/<item id>.txt` next to the plan (local, not committed).
+- **Not done:** no import, no UI deployment, no automation, no merge.
+
 ## Anthropic facts checked before any use (official pages, read 2026-12-13)
 
 | Fact | Source |
@@ -77,7 +99,7 @@ Status, 2026-12-13:
 node engine/ca-news-summaries-pilot.cjs prepare                 # read-only: fetch, clean, hash, plan, report (no AI, no key)
 node engine/ca-news-summaries-pilot.cjs execute --plan engine/reports/ca-news-summaries-pilot/<date>/plan.json --approve <plan sha256>
 node engine/ca-news-summaries-pilot.cjs tally --review engine/reports/ca-news-summaries-pilot/<date>/manual-review.json
-npm run test:news-summaries                                     # 28 hermetic tests
+npm run test:news-summaries                                     # 30 hermetic tests
 ```
 
 **`prepare`:**
@@ -131,7 +153,7 @@ npm run test:news-summaries                                     # 28 hermetic te
 
 **Manual review (all 20, required by decision 10).** For each item the reviewer compares the summary with the **original page**, not only the passages, and records `factual_accuracy`, `neutrality`, `omissions`, `legal_status` and `personal_details` as ok or issue, then `decision` (approve / revise / reject) with notes. The automated checks cannot judge omissions or emphasis; that is why manual review remains required.
 
-**Tests:** `npm run test:news-summaries` runs 28 hermetic tests (no network, no key, fake client). They cover:
+**Tests:** `npm run test:news-summaries` runs 30 hermetic tests (no network, no key, fake client). They cover:
 - extraction and minimisation;
 - digests;
 - request shape and schema;
