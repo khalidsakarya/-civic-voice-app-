@@ -265,6 +265,31 @@ function reviewSheet(run, byId, plan) {
 
 // ---- tally ---------------------------------------------------------------------------------------------------------
 
+/**
+ * Re-verifies saved model outputs with the current checks. Reads only local files: no API call, no cost.
+ * Used to test new checks against real outputs from an earlier run (the outputs themselves do not change).
+ */
+const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+function recheck({ planFile, resultsFile, snapshotFile, outFile }) {
+  const plan = readJson(planFile);
+  const run = readJson(resultsFile);
+  const items = new Map(readJson(snapshotFile).items.map((i) => [i.id, i]));
+  const entries = new Map(plan.entries.map((e) => [e.item_id, e]));
+  const rows = [];
+  for (const r of run.results) {
+    if (!r.output) continue;
+    const item = items.get(r.item_id);
+    const e = entries.get(r.item_id);
+    if (!item || !e || !e.source_text) throw new Error(`${r.item_id}: missing snapshot record or saved source text`);
+    const now = S.verify(r.output, { item, sourceText: e.source_text });
+    rows.push({ item_id: r.item_id, status: r.output.status, words: now.words, sentences: (r.output.sentences || []).length,
+      before: { verdict: r.check && r.check.verdict, hard: (r.check && r.check.hard) || [] }, after: { verdict: now.verdict, hard: now.hard, soft: now.soft } });
+  }
+  const out = { kind: 'ca_news_summaries_recheck', checks_version: S.CHECKS_VERSION, rechecked_from: path.basename(resultsFile), plan_sha256: plan.plan_sha256, api_calls: 0, rows };
+  if (outFile) writeJson(outFile, out);
+  return out;
+}
+
 function tally(reviewFile) {
   const rows = JSON.parse(fs.readFileSync(reviewFile, 'utf8'));
   const incomplete = rows.filter((r) => !r.reviewer || !r.decision || REVIEW_QUESTIONS.some((q) => !['ok', 'issue'].includes(r[q])));
@@ -287,6 +312,10 @@ async function main() {
     if (!a.plan || !a.approve) throw new Error('execute needs --plan <plan.json> --approve <plan sha256>');
     const run = await execute({ planFile: path.resolve(ROOT, a.plan), approve: a.approve, outDir: path.dirname(path.resolve(ROOT, a.plan)), snapshotFile, maxCalls: Number(a['max-calls'] || 18) });
     console.log(`\nSpent ${usd(run.spent_usd)} of ${usd(run.cap_usd)}. Results, review sheet and the PROPOSED (not imported) summaries document are in ${path.relative(ROOT, path.dirname(path.resolve(ROOT, a.plan)))}.`);
+  } else if (a.cmd === 'recheck') {
+    if (!a.plan || !a.results) throw new Error('recheck needs --plan <plan.json> --results <results.json>');
+    const out = recheck({ planFile: path.resolve(ROOT, a.plan), resultsFile: path.resolve(ROOT, a.results), snapshotFile, outFile: a.write ? path.resolve(ROOT, a.write) : null });
+    for (const r of out.rows) console.log(`${r.item_id.padEnd(34)} ${String(r.before.verdict).padEnd(7)} → ${r.after.verdict.padEnd(7)} ${r.after.hard.join(' | ').slice(0, 300)}`);
   } else if (a.cmd === 'tally') {
     console.log(JSON.stringify(tally(path.resolve(ROOT, a.review)), null, 2));
   } else {
@@ -296,4 +325,4 @@ async function main() {
 
 if (require.main === module) main().catch((err) => { console.error(`ERROR: ${err.message}`); process.exit(1); });
 
-module.exports = { prepare, execute, tally, planSha, reviewTemplate, REVIEW_QUESTIONS };
+module.exports = { prepare, execute, recheck, tally, planSha, reviewTemplate, REVIEW_QUESTIONS };

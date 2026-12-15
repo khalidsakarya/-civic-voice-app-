@@ -55,6 +55,72 @@ The operator sets the credential; it is never printed, logged or committed.
 - **Otherwise:** the SDK's standard resolution applies (`ANTHROPIC_API_KEY`, or an `ant auth login` profile).
 - Automatic SDK retries are off (`maxRetries: 0`), and at most 18 calls are made. A failed call counts towards the 18 and is never repeated without a new approval.
 
+## Pilot 1 results (executed 2026-12-15 01:07 UTC, plan `779d47c9…`, prompt v1)
+
+**Usage and cost:**
+- 18 calls.
+- Tokens reported by the API: input 43,590, cache write 1,267, cache read 21,539, output 15,269 (2,817 of them thinking).
+- **Actual cost US$0.0124.**
+
+**Results:**
+- 1 output passed the automated checks.
+- 17 were rejected. Every one of the 17 was over 100 words (102–186) and had 5–8 sentences.
+- Nothing was published or imported.
+
+**Manual review of the 17 rejected outputs**, against the saved source passages. A length-only failure was not treated as accurate.
+
+| Category | Items | Finding |
+|---|---|---|
+| Accurate on review, too long only | 11: merger fees proposal, court fine, Cintas proceeding, judicial appointment, emissions statement, Supreme Court statement, Wainwright update, Hanukkah statement, Ontario agri-food fund, Net-Zero agenda, Mackenzie Valley Highway | No material factual error found. Some include general background (how judicial appointments are made) or a weak status ("other" for a project designation). |
+| **Wrong status** | 3: sanctions (labelled funding announcement), call for proposals (labelled funding announcement), Gazette regulation (labelled "not yet in force" although the source says it comes into force on registration) | Real legal-status errors. Pilot 1's checks missed all three. |
+| **Meaning or support errors** | 3: Intelligence Strategy, Gazette regulation, Canada–India joint statement | **Intelligence Strategy:** says "the Strategy is described as fundamental … crucial", but the release said that of intelligence, not the Strategy. It also states that the Strategy "broadens the mandate" of CSIS as fact, while legislation is still to be introduced. **Gazette regulation:** drops the "aircraft-related activities" qualifier from an exemption, and adds unsupported detail about licences. **Canada–India:** merges a concluded agreement with concluded negotiations. |
+| **Neutrality** | 1: Nova Scotia agreement | An unattributed benefit claim ("helps unlock more housing"). |
+| Checker false positives | 4 items | "Princess Patricia's" (apostrophe); "will deliver the … Fund"; the leaders "welcomed" (×3); "critical foreign human intelligence" and "aims to strengthen". |
+
+The Gazette regulation falls in two categories, so the rows add up to more than 17.
+
+## Version 2 (prepared 2026-12-15; not executed)
+
+**Prompt `ca-news-summary-v2`:**
+- 60–85 words, at most four short sentences; never more than four.
+- Do not repeat or reword the title.
+- Leave out background, process descriptions, how-to-apply details and "more information" pointers.
+- No conclusions, significance or predictions.
+- Plain descriptive verbs, and no opinionated or promotional words in the summary's own voice.
+- Attribute a description to what the source actually describes.
+- An explicit definition for each status value. Two statuses are new, `sanctions_imposed` and `consultation`, and funding is never to be used for sanctions, fines or penalties.
+
+**Checks `ca-news-summary-checks-v2`.** The 100-word ceiling, claim-level passages, context binding, coverage and legal-status checks are all unchanged. Added:
+- **Sentence count:** more than four sentences is rejected; over 85 words is flagged for review.
+- **Title repetition:** flagged for review.
+- **Classification guard:** deterministic signals from the official title and text.
+  - A sanctions title requires `sanctions_imposed`, and a funding status on any sanctions item is rejected.
+  - A call for proposals requires `call_for_applications`; a consultation or feedback request requires `consultation` or a proposal status.
+  - Appointment, "fined" and strategy-launch titles require their matching statuses.
+  - Funding statuses need money in the source; an enforcement outcome needs a decided outcome; a proceeding needs a proceeding.
+  - A Gazette regulation that comes into force on registration cannot be labelled "not yet in force".
+- **Names:** possessives, quote styles, dashes and initials are compared consistently ("Patricia's" = "Patricia’s", "A.E." = "A. E."). Every part of a name must still exist in the source; "Princess Margaret's" and "A.E. Smyth" are rejected in the tests.
+- **Words judged in context:**
+  - "significant / major / critical / key" are allowed only as part of a term the passages use ("critical minerals"), never with promotional nouns ("critical step").
+  - "strengthen / boost / improve" are allowed only as a stated aim, commitment or purpose ("aims to strengthen", "equipment to improve productivity"), never as an effect asserted as fact.
+  - "deliver" is allowed only for delivering a program or service.
+  - "welcomed" is allowed only as an actor's reported stance, never as "a welcome step".
+  - An unattributed "helps …" benefit claim is flagged for review.
+  - Clear opinion words (historic, crucial, better, safer, stronger…) are still rejected in the summary's own voice.
+
+**Re-check of pilot 1's saved outputs with the v2 checks** (`recheck` command; no API call):
+- All 18 still fail, as expected: the v1 outputs are too long and exceed four sentences.
+- Ignoring length and sentence count, the v2 checks reject exactly the 3 outputs with wrong statuses or unsupported sentences (sanctions, call for proposals, Gazette).
+- They flag the Nova Scotia benefit claim and the Intelligence Strategy's attributed "crucial" for review.
+- The 4 false-positive items now pass those checks.
+- **Not caught automatically:** the misattribution in the Strategy's sentence 7, the unattributed "broadens the mandate" claim, and the Canada–India merge. These are meaning errors that only manual review catches.
+
+**Plan v2:** SHA-256 `0cc9dbb762e8e89212d2cf0dc21dd90c1df3fbe76d481426febc400a7f2df0eb`.
+- Created 2026-12-15 01:16 UTC; expires 2026-12-18 01:16 UTC.
+- Same 18 cleaned official texts as pilot 1, 2 PMO fallbacks and 2 Gazette digests.
+- Worst case US$0.0479 against the US$2 cap. Pilot 1's actual cost for the same 18 documents was US$0.0124.
+- Execution requires separate approval of this hash.
+
 ## Anthropic facts checked before any use (official pages, read 2026-12-13)
 
 | Fact | Source |
@@ -105,8 +171,9 @@ The operator sets the credential; it is never printed, logged or committed.
 ```
 node engine/ca-news-summaries-pilot.cjs prepare                 # read-only: fetch, clean, hash, plan, report (no AI, no key)
 node engine/ca-news-summaries-pilot.cjs execute --plan engine/reports/ca-news-summaries-pilot/<date>/plan.json --approve <plan sha256>
+node engine/ca-news-summaries-pilot.cjs recheck --plan <plan.json> --results <results.json> [--write <file>]   # re-verify saved outputs, no API
 node engine/ca-news-summaries-pilot.cjs tally --review engine/reports/ca-news-summaries-pilot/<date>/manual-review.json
-npm run test:news-summaries                                     # 31 hermetic tests
+npm run test:news-summaries                                     # 36 hermetic tests
 ```
 
 **`prepare`:**
@@ -160,7 +227,7 @@ npm run test:news-summaries                                     # 31 hermetic te
 
 **Manual review (all 20, required by decision 10).** For each item the reviewer compares the summary with the **original page**, not only the passages, and records `factual_accuracy`, `neutrality`, `omissions`, `legal_status` and `personal_details` as ok or issue, then `decision` (approve / revise / reject) with notes. The automated checks cannot judge omissions or emphasis; that is why manual review remains required.
 
-**Tests:** `npm run test:news-summaries` runs 31 hermetic tests (no network, no key, fake client). They cover:
+**Tests:** `npm run test:news-summaries` runs 36 hermetic tests (no network, no key, fake client). They cover:
 - extraction and minimisation;
 - digests;
 - request shape and schema;

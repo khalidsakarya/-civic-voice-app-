@@ -161,7 +161,7 @@ test('cache key depends on source text, model and prompt version only; source ha
   assert.strictEqual(k, S.cacheKey(h));
   assert.notStrictEqual(k, S.cacheKey(S.sourceHash('Other text.')));
   assert.notStrictEqual(k, S.cacheKey(h, 'claude-sonnet-5-5'));
-  assert.notStrictEqual(k, S.cacheKey(h, S.MODEL.id, 'ca-news-summary-v2'));
+  assert.notStrictEqual(k, S.cacheKey(h, S.MODEL.id, 'ca-news-summary-v1'));
 });
 
 test('cost: worst case bounds a realistic call; hard cap; >100k-token prompts refused', () => {
@@ -218,7 +218,7 @@ test('rejects invented names; accepts names composed of source words', () => {
 });
 
 test('rejects opinion, first person and unattributed ministerial quotation', () => {
-  expectReject(withSentence(3, { text: 'In a welcome move, the new filing fees are expected to take effect on April 1, 2027.' }), /evaluative/);
+  expectReject(withSentence(3, { text: 'In a welcome move, the new filing fees are expected to take effect on April 1, 2027.' }), /welcome/);
   expectReject(withSentence(3, { text: 'We expect the new filing fees to take effect on April 1, 2027.' }), /first-person/);
   expectReject(withSentence(3, { text: 'The change will make reviews fairer for everyone.', support: ['will make reviews fairer for everyone'] }), /quotation without attributing/);
   const attributed = withSentence(3, { text: 'The minister said the change will make reviews fairer for everyone.', support: ['will make reviews fairer for everyone'] });
@@ -271,6 +271,91 @@ test('summaries document: separate, no official fields, no country, rejected out
 });
 
 // ---- pilot CLI: prepare with fake fetch, execute with fake client ------------------------------------------------
+
+// ---- v2: classification, names with punctuation, words judged in context, four-sentence prompt -------------------
+
+const hardFor = (text, support, src, { status = 'other', item = { ...ITEM, title: 'Example', kind: 'news_release' } } = {}) => S.verify({ status, insufficient_source: false, sentences: [{ text, support }] }, { item, sourceText: src });
+
+test('v2 prompt: 60–85 words, at most four sentences, no title repetition, background or conclusions; sanctions and consultation statuses', () => {
+  assert.strictEqual(S.PROMPT_VERSION, 'ca-news-summary-v2');
+  for (const t of ['60 to 85 words', 'at most four short sentences', 'Do not repeat or reword the title', 'Leave out background', 'Do not add conclusions', 'sanctions_imposed:', 'Never use it for sanctions']) assert.ok(S.SYSTEM_PROMPT.includes(t), t);
+  for (const st of ['sanctions_imposed', 'consultation', 'call_for_applications', 'enforcement_outcome', 'appointment', 'policy_announcement', 'regulation_in_force']) assert.ok(S.OUTPUT_SCHEMA.properties.status.enum.includes(st), st);
+  assert.deepStrictEqual([S.WORDS.target_max, S.WORDS.max, S.WORDS.max_sentences], [85, 100, 4]);
+  const five = clone(GOOD); five.sentences.push(clone(GOOD.sentences[3]));
+  expectReject(five, /5 sentences \(maximum 4\)/);
+});
+
+test('classification: a sanctions announcement cannot be labelled funding; calls, consultations, appointments, fines, strategies and in-force regulations are checked', () => {
+  const c = (st, title, src, kind = 'news_release') => S.classificationIssues(st, { title, kind }, src);
+  const sanc = ['Minister Anand announces additional sanctions against Iranian individuals and entities', 'The Minister today announced sanctions against five individuals under the Special Economic Measures (Iran) Regulations.'];
+  assert.ok(c('funding_announcement', ...sanc).some((m) => /labels a sanctions announcement as funding/.test(m)));
+  assert.ok(c('measure_in_effect', ...sanc).some((m) => /expected sanctions_imposed/.test(m)));
+  assert.deepStrictEqual(c('sanctions_imposed', ...sanc), []);
+  const call = ['Minister Valdez announces call for proposals to prevent and address gender-based violence', 'announced a new call for proposals of up to $70 million'];
+  assert.ok(c('funding_announcement', ...call).some((m) => /expected call_for_applications/.test(m)));
+  assert.deepStrictEqual(c('call_for_applications', ...call), []);
+  const cons = ['Government of Canada launches consultations on the Canada Creative Credit', 'Canadian Heritage will consult artists. An online questionnaire is open.'];
+  assert.ok(c('policy_announcement', ...cons).length);
+  assert.deepStrictEqual(c('consultation', ...cons), []);
+  assert.deepStrictEqual(c('proposed_change', ...cons), []);
+  assert.ok(c('statement', 'Minister announces a judicial appointment in Nova Scotia', 'is appointed as a Judge').length);
+  assert.ok(c('legal_proceeding', 'Company Ltd. fined $800,000 for offences', 'The company was fined $800,000 and pleaded guilty.').length);
+  assert.deepStrictEqual(c('enforcement_outcome', 'Company Ltd. fined $800,000 for offences', 'The company was fined $800,000 and pleaded guilty.'), []);
+  assert.ok(c('enforcement_outcome', 'Bureau seeks to block an acquisition', 'The Bureau has asked the Tribunal to block the acquisition.').length, 'an undecided proceeding is not an outcome');
+  assert.ok(c('statement', 'Prime Minister launches Canada’s Intelligence Strategy', 'launched the Strategy').length);
+  assert.ok(c('funding_announcement', 'Minister announces new program', 'The program opens in January.').some((m) => /no funding or amount/.test(m)));
+  const reg = 'These Regulations come into force on the day on which they are registered.';
+  assert.ok(c('regulation_registered_not_yet_in_force', 'Canada Gazette - Part II', reg, 'gazette_part2').some((m) => /comes into force on the day it is registered/.test(m)));
+  assert.deepStrictEqual(c('regulation_in_force', 'Canada Gazette - Part II', reg, 'gazette_part2'), []);
+  // The guard runs inside verify, so a mislabelled output is rejected end to end.
+  const out = { status: 'funding_announcement', insufficient_source: false, sentences: [{ text: 'The Minister announced sanctions against five individuals under the Special Economic Measures (Iran) Regulations.', support: [sanc[1]] }] };
+  assert.ok(S.verify(out, { item: { ...ITEM, title: sanc[0] }, sourceText: sanc[1] }).hard.some((m) => /sanctions/.test(m)));
+});
+
+test('names: apostrophes, quote styles, dashes and initials match; invented names are still rejected', () => {
+  const src = 'At 3:37 p.m., 3rd Battalion, Princess Patricia’s Canadian Light Infantry reported casualties on Range 15. Justice Heerema replaces Justice A. E. Smith (Halifax).';
+  const nameFail = (r) => r.hard.filter((m) => /has words not in the source/.test(m));
+  assert.deepStrictEqual(nameFail(hardFor("At 3:37 p.m., 3rd Battalion, Princess Patricia's Canadian Light Infantry reported casualties on Range 15.", ['At 3:37 p.m., 3rd Battalion, Princess Patricia’s Canadian Light Infantry reported casualties on Range 15.'], src)), []);
+  assert.deepStrictEqual(nameFail(hardFor('Justice Heerema replaces Justice A.E. Smith of Halifax.', ['Justice Heerema replaces Justice A. E. Smith (Halifax).'], src)), []);
+  assert.ok(/margaret/.test(nameFail(hardFor("At 3:37 p.m., 3rd Battalion, Princess Margaret's Canadian Light Infantry reported casualties on Range 15.", ['At 3:37 p.m., 3rd Battalion, Princess Patricia’s Canadian Light Infantry reported casualties on Range 15.'], src)).join(' ')));
+  assert.ok(/smyth/.test(nameFail(hardFor('Justice Heerema replaces Justice A.E. Smyth of Halifax.', ['Justice Heerema replaces Justice A. E. Smith (Halifax).'], src)).join(' ')));
+});
+
+test('words judged in context: descriptive "deliver", "welcomed", "aims to strengthen", "critical minerals" pass; opinion and claimed effects are rejected', () => {
+  const src = ['The Ontario Ministry of Agriculture will deliver the Agri-food Trade Resilience Fund.', 'The plan delivers results for families.',
+    'Leaders welcomed the conclusion of negotiations toward a trade agreement.', 'The Strategy aims to strengthen intelligence cooperation with partners.',
+    'The funding will strengthen communities across the province.', 'Canada and India will expand cooperation on critical minerals.',
+    'This is a critical step for the economy.', 'Funding can be used to purchase equipment to improve productivity.'].join('\n');
+  const opinion = (r) => r.hard.filter((m) => /^sentence 1: "|evaluative/.test(m));
+  const ok = (t) => assert.deepStrictEqual(opinion(hardFor(t, [t], src)), [], t);
+  const bad = (t, re, sup = [t]) => { const h = opinion(hardFor(t, sup, src)); assert.ok(h.some((m) => re.test(m)), `${t} → ${h.join(' | ')}`); };
+  ok('The Ontario Ministry of Agriculture will deliver the Agri-food Trade Resilience Fund.');
+  ok('Leaders welcomed the conclusion of negotiations toward a trade agreement.');
+  ok('The Strategy aims to strengthen intelligence cooperation with partners.');
+  ok('Canada and India will expand cooperation on critical minerals.');
+  ok('Funding can be used to purchase equipment to improve productivity.');
+  bad('The plan delivers results for families.', /deliver/);
+  bad('The conclusion of negotiations is a welcome step toward a trade agreement.', /welcome/, ['Leaders welcomed the conclusion of negotiations toward a trade agreement.']);
+  bad('The funding will strengthen communities across the province.', /strengthen/);
+  bad('This is a critical step for the economy.', /critical/);
+  bad('The funding will boost communities across the province.', /boost/, ['The funding will strengthen communities across the province.']);
+  bad('The historic funding will support communities across the province.', /evaluative/, ['The funding will strengthen communities across the province.']);
+  // Attributed, the same claim is not rejected but goes to review.
+  const att = hardFor('The release says the funding will strengthen communities across the province.', ['The funding will strengthen communities across the province.'], src);
+  assert.deepStrictEqual(opinion(att), []); assert.ok(att.soft.some((m) => /attributed: "strengthen"/.test(m)));
+});
+
+test('recheck re-verifies saved outputs with current checks and makes no API call', async () => {
+  const f = pilotFixture();
+  const plan = await P.prepare({ snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, outDir: f.dir, fetchImpl: f.fetchImpl, pauseMs: 0, log: () => {} });
+  const five = clone(GOOD); five.sentences.push(clone(GOOD.sentences[3]));
+  await P.execute({ planFile: path.join(f.dir, 'plan.json'), approve: plan.plan_sha256, outDir: f.dir, client: fakeClient([okMessage(five)]), snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, log: () => {} });
+  const out = P.recheck({ planFile: path.join(f.dir, 'plan.json'), resultsFile: path.join(f.dir, 'results.json'), snapshotFile: f.snapshotFile, outFile: path.join(f.dir, 'recheck.json') });
+  assert.strictEqual(out.api_calls, 0); assert.strictEqual(out.rows.length, 1);
+  assert.ok(out.rows[0].after.hard.some((m) => /5 sentences/.test(m)));
+  assert.ok(fs.existsSync(path.join(f.dir, 'recheck.json')));
+  assert.ok(!/client|messages\.create/.test(P.recheck.toString()));
+});
 
 function pilotFixture() {
   const dir = tmp();
@@ -445,7 +530,9 @@ test('design examples (real sources, if present locally) pass the stricter per-s
     // The design examples have one passage list per summary; give every sentence the full list (looser than the pilot).
     const sentences = e.summary.split(/(?<=\.)\s+(?=[A-Z])/).map((t) => ({ text: t, support: e.support }));
     const r = S.verify({ status: e.status, insufficient_source: false, sentences }, { item, sourceText: src });
-    assert.deepStrictEqual(r.hard, [], `${e.item_id}: ${r.hard.join(' | ')}`);
+    // The design examples predate the v2 four-sentence cap (and are split heuristically here), so that one rule is excluded.
+    const hard = r.hard.filter((h) => !/sentences \(maximum/.test(h));
+    assert.deepStrictEqual(hard, [], `${e.item_id}: ${hard.join(' | ')}`);
   }
   return undefined;
 });
