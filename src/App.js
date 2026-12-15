@@ -66,6 +66,7 @@ import {
 import SubnationalLeaderTransparencySections from './components/SubnationalLeaderTransparencySections';
 import LegalPageOverlay from './components/LegalPages';
 import CaOnLeaderTransparencySections from './components/CaOnLeaderTransparencySections';
+import CaProvinceContactInfo from './components/CaProvinceContactInfo';
 import UsCaLeaderTransparencySections from './components/UsCaLeaderTransparencySections';
 import UsStateLeaderTransparencySections from './components/UsStateLeaderTransparencySections';
 import AuNswLeaderTransparencySections from './components/AuNswLeaderTransparencySections';
@@ -1789,6 +1790,8 @@ function App() {
   const [provinceTransparencyFields, setProvinceTransparencyFields] = useState(null);
   /** Canadian province supplemental data: cabinet, contact_offices, last_updated (not in merge pipeline). */
   const [provinceSupplementalData, setProvinceSupplementalData] = useState(null);
+  /** Canadian province contact details: subnational_leader_transparency/{CA-XX}.contact_info, keyed by id (one read per province per session). */
+  const [caProvinceContactInfo, setCaProvinceContactInfo] = useState({});
   /** Legislative activity panel for Canadian province pages. */
   const [caProvinceLegislativeTab, setCaProvinceLegislativeTab] = useState(null);
   const [caProvinceLegislativeData, setCaProvinceLegislativeData] = useState({});
@@ -13844,6 +13847,17 @@ function App() {
     };
   }, [selectedProvince, selectedCountry]);
 
+  // Contact Information for Canadian provinces and territories is stored with the leader transparency record.
+  useEffect(() => {
+    const id = selectedProvince?.subnationalId;
+    if (selectedCountry?.type === 'usa' || !id || !/^CA-[A-Z]{2}$/.test(id) || id in caProvinceContactInfo) return undefined;
+    let cancelled = false;
+    getDoc(doc(db, 'subnational_leader_transparency', id))
+      .then((snap) => { if (!cancelled) setCaProvinceContactInfo((prev) => ({ ...prev, [id]: snap.exists() ? (snap.data().contact_info || null) : null })); })
+      .catch(() => { /* section stays hidden */ });
+    return () => { cancelled = true; };
+  }, [selectedProvince?.subnationalId, selectedCountry?.type]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     setCaProvinceLegislativeTab(null);
     setCaProvinceLegislativeData({});
@@ -14733,48 +14747,13 @@ function App() {
             );
           })()}
 
-          {/* Contact Information (all Canadian provinces) */}
-          {!isUSA && (() => {
-            const offices = provinceSupplementalData?.contact_offices;
-            if (!offices || offices.length === 0) return null;
-            const lastUpdated = provinceSupplementalData?.last_updated;
-            return (
-              <div className="mt-6 bg-white rounded-2xl shadow-elegant overflow-hidden">
-                <div className="px-5 pt-5 pb-3">
-                  <div className="flex items-center gap-2 mb-1">
-                    <h2 className="text-sm font-bold text-gray-600 uppercase tracking-wide">Contact Information</h2>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-100 text-green-700 uppercase tracking-wide">LIVE</span>
-                  </div>
-                  {lastUpdated && <p className="text-xs text-gray-400">Updated: {lastUpdated}</p>}
-                </div>
-                <div className="px-5 pb-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {offices.map((office, i) => (
-                    <div key={i} className="bg-gray-50 rounded-xl p-4">
-                      <p className="text-xs font-bold text-gray-600 uppercase tracking-wide mb-2">{office.type || office.name || `Office ${i + 1}`}</p>
-                      {office.address && (
-                        <div className="flex items-start gap-1.5 mb-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
-                          <p className="text-xs text-gray-700 leading-snug">{office.address}</p>
-                        </div>
-                      )}
-                      {office.phone && (
-                        <div className="flex items-center gap-1.5 mb-1.5">
-                          <span className="text-gray-400 text-[11px]">📞</span>
-                          <a href={`tel:${office.phone}`} className="text-xs text-blue-600 hover:underline">{office.phone}</a>
-                        </div>
-                      )}
-                      {office.email && (
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-gray-400 text-[11px]">✉️</span>
-                          <a href={`mailto:${office.email}`} className="text-xs text-blue-600 hover:underline truncate">{office.email}</a>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
+          {/* Contact Information (all Canadian provinces and territories) */}
+          {!isUSA && (
+            <CaProvinceContactInfo
+              contactInfo={caProvinceContactInfo[item.subnationalId] || null}
+              contactOffices={provinceSupplementalData?.contact_offices}
+            />
+          )}
 
           {/* ── Recent Bills (US states) ───────────────────────────────── */}
           {isUSA && (() => {
