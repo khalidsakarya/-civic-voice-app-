@@ -107,6 +107,7 @@ import { CA_QP_COLLECTION, CA_QP_DOC_ID, CA_QP_CACHE_KEY, CA_QP_CACHE_TTL_MS, is
 import CaPetitions from './components/CaPetitions';
 import CaOfficialNews from './components/CaOfficialNews';
 import { caNewsReactionsEnabled } from './utils/caNewsReactions';
+import { caNewsSummariesEnabled, isManagedSummariesDoc, CA_NEWS_SUMMARIES_DOC_ID, CA_NEWS_SUMMARIES_CACHE_KEY, CA_NEWS_SUMMARIES_CACHE_TTL_MS } from './utils/caNewsSummaries';
 import { caNewsReactionsClient } from './reactions/caNewsReactionsClient';
 import { CA_NEWS_COLLECTION, CA_NEWS_DOC_ID, CA_NEWS_CACHE_KEY, CA_NEWS_CACHE_TTL_MS, isManagedCaNewsDoc } from './utils/caOfficialNews';
 import { communityPreviewEnabled } from './utils/communityPetitions';
@@ -2223,6 +2224,7 @@ function App() {
   const openCaQuestionPeriod = (filters = {}) => { setCaQpFilters(filters); setCaQpNav(n => n + 1); setView('question-period'); };
   const [caPet, setCaPet] = useState({ status: 'idle', doc: null }); // House of Commons e-petitions open for signature: member_recent_activity/ca-hoc-petitions
   const [caNews, setCaNews] = useState({ status: 'idle', doc: null }); // Canadian official news: news_alerts/ca-official-news (never the legacy news_alerts records)
+  const [caNewsSummaries, setCaNewsSummaries] = useState({ status: 'idle', doc: null }); // separate AI-summaries document (off unless REACT_APP_CA_NEWS_SUMMARIES=true)
   const [caPetFilters, setCaPetFilters] = useState({}); // Petitions filters kept while visiting a sponsoring MP's profile
   const [caPetNav, setCaPetNav] = useState(0); // bumped when search or the hub opens the page with new filters
   const openCaPetitions = (filters = {}) => { setCaPetFilters(filters); setCaPetNav(n => n + 1); setView('petitions'); };
@@ -6465,6 +6467,21 @@ function App() {
       setCaNews({ status: isManagedCaNewsDoc(value) ? 'ready' : 'unavailable', doc: isManagedCaNewsDoc(value) ? value : null });
     })();
   }, [view, caNews.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // AI summaries (news_alerts/ca-official-news-summaries): only when the feature flag is on, one read cached 30 min.
+  // Without the document every card simply shows the official excerpt.
+  useEffect(() => {
+    if (view !== 'news-canada' || !caNewsSummariesEnabled() || caNewsSummaries.status !== 'idle') return;
+    setCaNewsSummaries({ status: 'loading', doc: null });
+    (async () => {
+      const { value } = await cachedFetch({
+        storage: browserStorage(), key: CA_NEWS_SUMMARIES_CACHE_KEY, ttlMs: CA_NEWS_SUMMARIES_CACHE_TTL_MS,
+        fetcher: async () => { const snap = await getDoc(doc(db, CA_NEWS_COLLECTION, CA_NEWS_SUMMARIES_DOC_ID)); return snap.exists() ? { id: snap.id, ...snap.data() } : null; },
+        validate: (d) => isManagedSummariesDoc(d),
+      });
+      setCaNewsSummaries({ status: 'done', doc: isManagedSummariesDoc(value) ? value : null });
+    })();
+  }, [view, caNewsSummaries.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Government Contracts: one read of the managed summary (government_contracts/ca-fed-contracts-summary) through a 24 h
   // browser cache; a stale copy is used if Firestore is unreadable.
@@ -37165,6 +37182,7 @@ function App() {
           reactions={caNewsReactionsEnabled() ? caNewsReactionsClient() : null}
           status={caNews.status}
           doc={caNews.doc}
+          summaries={caNewsSummaries.doc}
           bills={bills}
           onBack={() => setView('government-levels')}
           onOpenBill={(b) => { setSelectedBill(mapFirestoreBillToCA(b)); setView('bill-detail'); }}
