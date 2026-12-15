@@ -121,6 +121,54 @@ The Gazette regulation falls in two categories, so the rows add up to more than 
 - Worst case US$0.0479 against the US$2 cap. Pilot 1's actual cost for the same 18 documents was US$0.0124.
 - Execution requires separate approval of this hash.
 
+## Pilot 2 results (executed 2026-12-15 01:19 UTC, plan `0cc9dbb7…`, prompt v2, checks v2)
+
+**Usage and cost:**
+- 18 calls, no retries.
+- Tokens reported by the API: input 43,590, cache write 1,974, cache read 33,558, output 8,357 (0 thinking).
+- **Actual cost US$0.0091.**
+
+**Results** (nothing published or imported; every output is UNVERIFIED until manual review):
+- **12 passed** automated validation: 4 clean, 8 flagged for review.
+- **6 failed.**
+- 2 PMO no-summary fallbacks and 2 deterministic Gazette digests, as planned.
+
+| | v1 (same 18 texts) | v2 |
+|---|---|---|
+| Passed automated checks | 1 | **12** |
+| Rejected | 17 | 6 |
+| Words: median (range) | 126 (95–186) | 82 (62–108) |
+| Over 100 words | 17 | 3 |
+| More than 4 sentences | 17 | 0 |
+| Wrong status | 3 | 0 |
+| Output tokens | 15,269 | 8,357 |
+| Cost | US$0.0124 | US$0.0091 |
+
+**Classification.** All 18 statuses are plausible:
+- sanctions → `sanctions_imposed`;
+- call for proposals → `call_for_applications`;
+- Gazette regulation → `regulation_in_force`;
+- the two consultations → `consultation`.
+
+Two remain arguable but acceptable: the Mackenzie Valley Highway designation as `policy_announcement`, and the Canada–India joint statement as `statement` rather than `international_agreement`.
+
+**The 6 rejections:**
+
+| Item | Reason | Assessment |
+|---|---|---|
+| Court fine (108 words), Wainwright update (103), Net-Zero agenda (105) | Over 100 words | All three are slightly long. The Wainwright summary also has a meaning error the checks did not catch: it describes the collected material as "extensive and complex", but the source says that of the investigation. |
+| Gazette regulation | Sentence 3 only 46% supported | **Genuine:** it again describes "transportation" licences, which the passages do not support. |
+| Ontario agri-food fund | Date "january 20" not in passages | **Checker bug:** the date pattern read "January 2027" as "January 20". The summary also repeats an unattributed benefit claim ("helping them … create good-paying jobs"), which was flagged. |
+| Call for proposals | "improve" treated as a claimed effect | **Checker false positive:** "improve responses to intimate partner violence" lists the kinds of projects that could be funded. A soft "family" flag also came from "intimate partner". |
+
+**AI-drafted pre-review notes on the 12 that passed.** These are not a substitute for decision 10's human review.
+- **Look accurate and neutral:** merger fees, Creative Credit, Cintas proceeding, judicial appointment, emissions statement, Supreme Court statement, Canada–India. In the Canada–India summary, the v1 merging of a concluded agreement with concluded negotiations is now fixed.
+- **Need attention:**
+  - **Intelligence Strategy:** "The Strategy broadens the mandate of CSIS" is stated as fact. This is a legal-effect claim while the legislative framework is still under review, so it should be attributed to the release. The checks did not flag it.
+  - **Iran sanctions:** the targets' "role in gross and widespread human rights violations" is stated in the summary's own voice. This is Canada's finding and should be attributed.
+  - **Nova Scotia agreement:** an unattributed "helps unlock more housing". It was flagged.
+  - **Minor:** the Hanukkah statement turns the minister's "we must act" into "the government must act". The Mackenzie Valley Highway summary omits that part of the funding is proposed in Budget 2026.
+
 ## Anthropic facts checked before any use (official pages, read 2026-12-13)
 
 | Fact | Source |
