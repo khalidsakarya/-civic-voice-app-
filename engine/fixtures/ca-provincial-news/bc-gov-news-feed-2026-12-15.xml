@@ -1,0 +1,122 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:a10="http://www.w3.org/2005/Atom" version="2.0">
+  <channel>
+    <title>BC Gov News</title>
+    <link>https://news.gov.bc.ca/</link>
+    <description />
+    <a10:id>http://news.gov.bc.ca/feed</a10:id>
+    <a10:link rel="self" type="application/rss+xml" href="http://news.gov.bc.ca/feed" />
+    <item>
+      <guid isPermaLink="false">uuid:903f1fe8-df1f-4ace-a045-d6792599e50e</guid>
+      <link>https://news.gov.bc.ca/releases/2026PREM0074-001172</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Office of the Premier</category>
+      <title>Premier’s statement on meeting with the Prime Minister</title>
+      <description>Premier Lorne Doerkson has issued the following statement after his bilateral meeting with Prime Minister Mark Carney:</description>
+      <pubDate>Mon, 07 Dec 2026 17:16:00 -0700</pubDate>
+      <enclosure url="https://live.staticflickr.com/65535/55696205056_ed9f77250b_b.jpg" type="image/jpeg" length="112594" />
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:2859d7b1-236f-41e1-b860-b2151432e522</guid>
+      <link>https://news.gov.bc.ca/releases/2026EMPR0059-001179</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Energy, Mines and Petroleum Resources</category>
+      <title>Building a stronger, more competitive resource sector in B.C.</title>
+      <description>New royalty framework will support investment, drive growth, deliver value to people in B.C.</description>
+      <pubDate>Fri, 11 Dec 2026 11:00:00 -0700</pubDate>
+      <enclosure url="https://live.staticflickr.com/65535/55703291839_6a586db088_b.jpg" type="image/jpeg" length="72682" />
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:3e31dfef-3750-4c31-971c-51e08fc5fb24</guid>
+      <link>https://news.gov.bc.ca/releases/2026HLTH0041-001187</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Health</category>
+      <title>Ministers’ statements on B.C. surpassing 20,000 drug overdose deaths</title>
+      <description>Ryan Peterson, Minister of Health, Jessy Sahota, Minister of Public Safety and Solicitor General, and Claire Rattée, Minister of Social Development and Deputy Premier, have released the following statements regarding the BC Coroners Service report on drug overdose deaths:</description>
+      <pubDate>Tue, 15 Dec 2026 13:00:00 -0700</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:7130acf2-2ea1-4ba8-b06f-99e9108153b3</guid>
+      <link>https://news.gov.bc.ca/releases/2026AG0073-001186</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Attorney General</category>
+      <title>Province moves to better protect public interest, defend private property in courts</title>
+      <description>The Province is strengthening its approach to civil litigation by empowering government lawyers to pursue the strongest legal arguments to best protect the interests of British Columbians, including private property rights.</description>
+      <pubDate>Tue, 15 Dec 2026 11:00:00 -0700</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:b24be8e3-abfb-4dcf-8536-11597bb542e3</guid>
+      <link>https://news.gov.bc.ca/releases/2026PSSG0079-001176</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Public Safety and Solicitor General</category>
+      <title>BC Coroners Service releases drug-toxicity data for October 2026</title>
+      <description>According to preliminary data, 129 people lost their lives throughout B.C. in October 2026 due to unregulated drug toxicity, as reported by the BC Coroners Service.</description>
+      <pubDate>Tue, 15 Dec 2026 09:00:00 -0700</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:a6ee0f82-4aa8-4ca7-a74f-259c32b55a21</guid>
+      <link>https://news.gov.bc.ca/releases/2026MOTI0113-001185</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Transportation and Infrastructure</category>
+      <title>West Broadway reopens early as road restoration advances</title>
+      <description>Work completed ahead of schedule, reducing impacts for businesses, commuters</description>
+      <pubDate>Mon, 14 Dec 2026 15:00:00 -0700</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:f36045d8-b8af-4e73-914c-4c71ea26f5cf</guid>
+      <link>https://news.gov.bc.ca/releases/2026PSSG0080-001184</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Public Safety and Solicitor General</category>
+      <title>Keeping people safe as mental-health screening tool expands in Lower Mainland</title>
+      <description>More RCMP detachments have access to HealthIM</description>
+      <pubDate>Mon, 14 Dec 2026 13:00:00 -0700</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:d7b6d2f7-67ef-43a7-a958-1fa9faad0957</guid>
+      <link>https://news.gov.bc.ca/releases/2026PSSG0078-001175</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Public Safety and Solicitor General</category>
+      <title>Coroner’s inquest into death of Nicholas Paulokangas starts Jan. 11</title>
+      <description>The BC Coroners Service has announced it will hold an inquest into the circumstances of Nicholas Paulokangas’s death.</description>
+      <pubDate>Mon, 14 Dec 2026 08:45:00 -0700</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:98862711-925b-4c8c-b961-de635ae0d37e</guid>
+      <link>https://news.gov.bc.ca/releases/2026PREM0075-001182</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Office of the Premier</category>
+      <title>Premier’s statement on the passing of Paul Martin</title>
+      <description>Premier Lorne Doerkson has issued the following statement on the death of former prime minister Paul Martin:</description>
+      <pubDate>Sun, 13 Dec 2026 16:15:00 -0700</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">uuid:2f3833c3-65fd-4ef4-919b-6ace3972cdb3</guid>
+      <link>https://news.gov.bc.ca/releases/2026AG0072-001178</link>
+      <a10:author>
+        <a10:name>Province of BC</a10:name>
+      </a10:author>
+      <category>Attorney General</category>
+      <title>New short-term appointment for BC Human Rights Tribunal</title>
+      <description>Government has appointed an interim chair of the BC Human Rights Tribunal while it undertakes a comprehensive, merit-based recruitment process for new longer-term leadership.</description>
+      <pubDate>Fri, 11 Dec 2026 15:45:00 -0700</pubDate>
+    </item>
+  </channel>
+</rss>
