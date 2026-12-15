@@ -74,7 +74,8 @@ function RoyalAssentCard({ item, onOpenBill }) {
 
 /**
  * Canadian News & Announcements. Shows only the managed official document (news_alerts/ca-official-news) and Royal
- * Assent from the official bills; nothing generated (no costs or impact scores; AI summaries only from the separate approved document below). Without an approved
+ * Assent from the official bills; no costs or impact scores, and AI summaries only from the separate approved document
+ * (see `summaries` below). Without an approved
  * document it says so and links to the official sources.
  *
  * `summaries` (news_alerts/ca-official-news-summaries, or null when the feature is off or the document is missing) adds a

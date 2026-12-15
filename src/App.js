@@ -2223,8 +2223,8 @@ function App() {
   const [caQpNav, setCaQpNav] = useState(0); // bumped when search, the hub or an MP profile opens the page with new filters
   const openCaQuestionPeriod = (filters = {}) => { setCaQpFilters(filters); setCaQpNav(n => n + 1); setView('question-period'); };
   const [caPet, setCaPet] = useState({ status: 'idle', doc: null }); // House of Commons e-petitions open for signature: member_recent_activity/ca-hoc-petitions
-  const [caNews, setCaNews] = useState({ status: 'idle', doc: null });
-  const [caNewsSummaries, setCaNewsSummaries] = useState({ status: 'idle', doc: null }); // separate AI-summaries document (off unless REACT_APP_CA_NEWS_SUMMARIES=true) // Canadian official news: news_alerts/ca-official-news (never the legacy news_alerts records)
+  const [caNews, setCaNews] = useState({ status: 'idle', doc: null }); // Canadian official news: news_alerts/ca-official-news (never the legacy news_alerts records)
+  const [caNewsSummaries, setCaNewsSummaries] = useState({ status: 'idle', doc: null }); // separate AI-summaries document (off unless REACT_APP_CA_NEWS_SUMMARIES=true)
   const [caPetFilters, setCaPetFilters] = useState({}); // Petitions filters kept while visiting a sponsoring MP's profile
   const [caPetNav, setCaPetNav] = useState(0); // bumped when search or the hub opens the page with new filters
   const openCaPetitions = (filters = {}) => { setCaPetFilters(filters); setCaPetNav(n => n + 1); setView('petitions'); };
