@@ -60,7 +60,8 @@
     "leader_since": "2025-11-20",
     "officialWebsite": "https://www.premier.gov.nu.ca/",
     "legislatureWebsite": "https://assembly.nu.ca/",
-    "_sources": "Premier John Main — sworn 2025-11-20; Leadership Forum 2025-11-18 (premier.gov.nu.ca About the Premier). Consensus government; no partisan affiliation."
+    "_sources": "Premier John Main — sworn in 2025-11-20 (Government of Nunavut, Executive and Intergovernmental Affairs, Our Minister: https://www.gov.nu.ca/en/department-executive-and-intergovernmental-affairs/our-minister); name and date verified by the founder 2026-12-15. Leadership Forum 2025-11-18. Consensus government; no partisan affiliation.",
+    "_verified_fields": ["leader_name", "leader_since"]
   },
   "CA-PE": {
     "leader_name": "Rob Lantz",
@@ -79,12 +80,13 @@
     "_sources": "Premier Scott Moe — saskatchewan.ca/government/premier (May 2026)."
   },
   "CA-YT": {
-    "leader_name": "Ranj Pillai",
-    "leader_party": "Yukon Liberal Party",
-    "leader_since": "2023-01-14",
+    "leader_name": "Currie Dixon",
+    "leader_party": "Yukon Party",
+    "leader_since": "2025-11-22",
     "officialWebsite": "https://yukon.ca/en/your-government/yukon-premier",
     "legislatureWebsite": "https://yukonassembly.ca/",
-    "_sources": "Premier Ranj Pillai — yukon.ca (May 2026)."
+    "_sources": "Premier Currie Dixon (Yukon Party) — sworn in as Yukon's 12th premier 2025-11-22 (yukon.ca news release: https://yukon.ca/en/news/currie-dixon-sworn-yukons-12th-premier); name and date verified by the founder 2026-12-15. Supersedes Ranj Pillai (Yukon Liberal Party, premier from 2023-01-14), listed here until December 2026.",
+    "_verified_fields": ["leader_name", "leader_since"]
   },
   "AU-QLD": {
     "leader_name": "David Crisafulli",

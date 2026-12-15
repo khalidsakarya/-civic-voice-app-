@@ -63,6 +63,9 @@ jobs:
         run: node engine/test-leader-profile-content-safety.cjs
       - name: Subnational write safeguards
         run: node engine/test-subnational-write-safeguards.cjs
+      # Yukon / Nunavut premier correction: plan, hash-gated write, backup, and the guards that keep it from being undone (in-memory; no network).
+      - name: Yukon and Nunavut premier correction
+        run: node engine/test-ca-yt-nu-premier-correction.cjs
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs

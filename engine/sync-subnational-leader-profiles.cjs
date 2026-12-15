@@ -45,6 +45,21 @@ function parseArgs(argv) {
   return { write, only, concurrency };
 }
 
+/**
+ * Remove hand-verified fields (overlay `_verified_fields`) from a scraped patch, so a page heuristic can't replace them.
+ * @returns {string[]} the fields removed
+ */
+function omitVerifiedFields(patch, verifiedFields) {
+  const removed = [];
+  for (const f of Array.isArray(verifiedFields) ? verifiedFields : []) {
+    if (Object.prototype.hasOwnProperty.call(patch, f)) {
+      delete patch[f];
+      removed.push(f);
+    }
+  }
+  return removed;
+}
+
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -120,6 +135,8 @@ async function main() {
       result.verified.leader_profile_fetched_at =
         result.profile.leader_profile_source_url || entry.officialWebsite || entry.id;
       const patch = buildNonEmptyMergePatch(profile);
+      const kept = omitVerifiedFields(patch, entry.verifiedFields);
+      if (kept.length) console.log(`[leader-profile] ${entry.id}: keeping hand-verified ${kept.join(', ')} (overlay _verified_fields)`);
       console.log(
         `[leader-profile] ${entry.id}: OK — ${Object.keys(patch).length} field(s) (${result.profile.leader_name || '?'})`,
       );
@@ -212,7 +229,11 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error('[leader-profile] Fatal:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('[leader-profile] Fatal:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { omitVerifiedFields };
