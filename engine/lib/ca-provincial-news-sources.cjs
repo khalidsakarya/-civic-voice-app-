@@ -12,6 +12,10 @@
  *   requests(now)              the URLs to download
  *   parse(bodies)              raw items: { type, title, excerpt, publisher, department, published_at, url, url_fr }
  *   checks                     minimum items per download, stale warning / error limits (days)
+ *   writes_approved            false → the source can be checked (dry run) but never written; default runs skip it
+ *   excerpts                   false → the source's excerpts are not stored (titles, dates and links only)
+ *   withhold_title             optional pattern: items whose titles concern identifiable private individuals are withheld
+ *   attribution(year)          the credit line the publisher asks for (null when none is specified)
  *
  * Every adapter only copies official text: titles, dates, publishers, departments, links and the source's own excerpt.
  */
@@ -166,6 +170,10 @@ const SOURCES = Object.freeze({
     requests: () => ['https://api.news.ontario.ca/api/v1/releases?language=en&limit=100&page=1'],
     parse: parseOntario,
     checks: { minimum: 10, staleWarnDays: 7, staleErrorDays: 21 },
+    writes_approved: true,
+    excerpts: true,
+    withhold_title: null,
+    attribution: (year) => `© King’s Printer for Ontario, ${year}`,
   },
   'CA-BC': {
     id: 'CA-BC',
@@ -184,6 +192,11 @@ const SOURCES = Object.freeze({
     requests: () => ['https://news.gov.bc.ca/feed'],
     parse: parseBritishColumbia,
     checks: { minimum: 5, staleWarnDays: 7, staleErrorDays: 21 },
+    // Not approved for import (2026-12-15): reproduction permission from the Province has not been confirmed.
+    writes_approved: false,
+    excerpts: true,
+    withhold_title: null,
+    attribution: () => null,
   },
   'CA-SK': {
     id: 'CA-SK',
@@ -202,6 +215,13 @@ const SOURCES = Object.freeze({
     requests: () => ['https://www.saskatchewan.ca/Feeds/NewsFeed.ashx'],
     parse: parseSaskatchewan,
     checks: { minimum: 5, staleWarnDays: 7, staleErrorDays: 21 },
+    // Approved 2026-12-15 on conditions: Crown copyright attribution; no republication of identifiable private-citizen
+    // information; respect the feed's "All rights reserved" notice. So: titles, dates and links only (no excerpts), and
+    // items whose titles concern identifiable individuals (inquests, victims, enforcement, court matters) are withheld.
+    writes_approved: true,
+    excerpts: false,
+    withhold_title: /\b(inquest|coroner|death of|died|victims?|compensation order|charged|charges? laid|convict\w*|sentenc\w*|guilty|missing|wanted|arrest\w*|court|fined|fines?|penalt\w*|cease trade|tribunal|obituar\w*)\b/i,
+    attribution: (year) => `© ${year}, Government of Saskatchewan`,
   },
 });
 

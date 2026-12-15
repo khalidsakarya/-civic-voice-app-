@@ -15,6 +15,9 @@
  *       Later refreshes of existing managed documents: download, merge, validate; write only if the content changed.
  *       When nothing changed, only data_refresh.checked_at is updated, at most every 12 hours.
  *
+ * Jurisdictions run by default are those whose adapter has writes_approved (Ontario, Saskatchewan). Others (BC) can be
+ * checked with --only, but are never written and never appear in a plan.
+ *
  * Each jurisdiction is independent: one failing source writes nothing for that jurisdiction and does not stop the others;
  * the run then exits non-zero so the workflow reports the failure. Writes only its own document ids, after a local
  * backup, in a transaction that re-checks the stored document. Never deletes; the legacy member_recent_activity records
@@ -72,6 +75,7 @@ function loadPlan(file, { now }) {
   if (!plan || plan.kind !== 'ca_provincial_news_plan' || !plan.docs || typeof plan.docs !== 'object') throw new Error('--plan is not a provincial news plan');
   for (const [j, doc] of Object.entries(plan.docs)) {
     if (!P.SOURCES[j]) throw new Error(`--plan has no adapter for ${j}`);
+    if (!P.SOURCES[j].writes_approved) throw new Error(`--plan includes ${j}, whose writes are not approved`);
     const at = Date.parse(doc.data_source_retrieved_at || '');
     if (!Number.isFinite(at) || now.getTime() - at > PLAN_MAX_AGE_MS || at > now.getTime() + 60000) throw new Error(`--plan ${j} was retrieved at ${doc.data_source_retrieved_at}; the first import needs a snapshot at most 72 hours old`);
     if (doc.data_refresh) throw new Error(`--plan ${j} already has data_refresh`);
@@ -99,7 +103,7 @@ async function runUpdate({
     if (!db && write) throw new Error('no Firebase credentials; nothing written');
     if (db) r.firebase_project = await verifyProject();
     const planDocs = plan ? loadPlan(plan, { now }) : null;
-    const ids = planDocs ? Object.keys(planDocs).sort() : (only || Object.keys(P.SOURCES));
+    const ids = planDocs ? Object.keys(planDocs).sort() : (only || [...P.APPROVED]);
     if (planDocs) {
       r.plan_sha256 = combinedPlanHash(planDocs);
       if (approvedSha256 !== r.plan_sha256) throw new Error(`--approved-sha256 does not equal the plan hash ${r.plan_sha256}; nothing written`);
@@ -107,9 +111,10 @@ async function runUpdate({
 
     for (const j of ids) {
       const src = P.sourceFor(j);
-      const jr = { doc: `${P.COLLECTION}/${src.docId}`, status: null, action: null, items: null, newest: null, new_items: null, merged: null, rejected: null, warnings: [], error: null };
+      const jr = { doc: `${P.COLLECTION}/${src.docId}`, status: null, action: null, items: null, newest: null, new_items: null, merged: null, rejected: null, withheld: null, warnings: [], error: null };
       r.jurisdictions[j] = jr;
       try {
+        if (write && !src.writes_approved) throw Object.assign(new Error(`writes for ${j} are not approved (reproduction permission not confirmed); check mode only`), { blocked: true });
         const ref = db ? db.collection(P.COLLECTION).doc(src.docId) : null;
         const snap = ref ? await ref.get() : null;
         const stored = snap && snap.exists ? snap.data() : null;
@@ -123,6 +128,7 @@ async function runUpdate({
           const got = await fetchSource(j, { now, log });
           const norm = P.normalize(j, got.raw, { retrievedAt: startedAt });
           jr.rejected = norm.rejected.length;
+          jr.withheld = norm.withheld;
           if (norm.rejected.length) throw new Error(`${norm.rejected.length} downloaded item(s) failed checks (${norm.rejected.slice(0, 3).join('; ')}); the source format may have changed`);
           if (norm.future) jr.warnings.push(`${norm.future} item(s) dated after retrieval were left out`);
           const built = P.buildDocument(j, { fresh: norm.items, stored, retrievedAt: startedAt });
@@ -136,7 +142,7 @@ async function runUpdate({
         const { errors, warnings } = P.validateDocument(j, doc);
         jr.warnings.push(...warnings);
         if (errors.length) throw new Error(`validation failed: ${errors.slice(0, 8).join('; ')}`);
-        proposed[j] = doc;
+        if (src.writes_approved) proposed[j] = doc;
         jr.items = doc.coverage.total;
         jr.newest = doc.coverage.newest;
         if (stored && Array.isArray(stored.items)) {

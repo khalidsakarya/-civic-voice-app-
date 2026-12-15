@@ -115,6 +115,23 @@ test('Saskatchewan: UTC clock times labelled -0600 are corrected (including acro
   assert.ok(raw.every((r) => Date.parse(r.published_at) <= Date.parse('2026-12-15T23:10:00Z')), 'none in the future at retrieval time');
 });
 
+test('Saskatchewan conditions: no excerpts, Crown copyright credit, items about identifiable individuals withheld', () => {
+  const norm = P.normalize('CA-SK', S.parseSaskatchewan([SK]), { retrievedAt: RETRIEVED });
+  assert.strictEqual(norm.withheld, 2);
+  assert.ok(!norm.items.some((i) => /Inquest|Compensation Order/.test(i.title)), 'inquest and enforcement items withheld');
+  assert.ok(norm.items.every((i) => i.excerpt === null), 'no excerpts stored');
+  const doc = build('CA-SK');
+  assert.strictEqual(doc.source.attribution, '© 2026, Government of Saskatchewan');
+  const withExcerpt = JSON.parse(JSON.stringify(doc));
+  withExcerpt.items[0].excerpt = 'Copied text';
+  assert.ok(P.validateDocument('CA-SK', withExcerpt).errors.some((e) => /excerpt/.test(e)));
+  const named = JSON.parse(JSON.stringify(doc));
+  named.items[0].title = 'Inquest Into the Death of A Person';
+  assert.ok(P.validateDocument('CA-SK', named).errors.some((e) => /identifiable individual/.test(e)));
+  assert.ok(P.validateDocument('CA-SK', { ...doc, source: { ...doc.source, attribution: null } }).errors.includes('source attribution'));
+  assert.strictEqual(build('CA-ON').source.attribution, '© King’s Printer for Ontario, 2026');
+});
+
 test('structure changes throw instead of producing partial data', () => {
   assert.throws(() => S.parseOntario(['{"items":[]}']), /unexpected structure/);
   assert.throws(() => S.parseOntario([JSON.stringify({ data: [{ id: 1 }], meta: {} })]), /without clean_title/);
@@ -139,7 +156,7 @@ test('same title, date and publisher under a second link is kept once', () => {
   const copy = { ...raw[0], url: raw[0].url.replace(/[a-z]+$/, 'copy') };
   const norm = P.normalize('CA-SK', [...raw, copy], { retrievedAt: RETRIEVED });
   const built = P.buildDocument('CA-SK', { fresh: norm.items, retrievedAt: RETRIEVED });
-  assert.strictEqual(built.doc.items.length, 20);
+  assert.strictEqual(built.doc.items.length, 18);
   assert.strictEqual(built.merged.duplicates, 1);
 });
 
@@ -188,11 +205,12 @@ test('check mode reads only, writes nothing, and saves a plan with its hash', as
   const dir = tmp();
   const r = await run(db, { reportDir: dir });
   assert.strictEqual(r.mode, 'check');
-  assert.deepStrictEqual(Object.values(r.jurisdictions).map((x) => [x.status, x.action]), [['DRY_RUN', 'create'], ['DRY_RUN', 'create'], ['DRY_RUN', 'create']]);
+  assert.deepStrictEqual(Object.keys(r.jurisdictions), ['CA-ON', 'CA-SK'], 'BC is not in default runs');
+  assert.deepStrictEqual(Object.values(r.jurisdictions).map((x) => [x.status, x.action]), [['DRY_RUN', 'create'], ['DRY_RUN', 'create']]);
   assert.strictEqual(db.log.length, 0);
   const plan = JSON.parse(fs.readFileSync(path.join(dir, 'provincial-news-proposed.json'), 'utf8'));
   assert.strictEqual(plan.plan_sha256, U.combinedPlanHash(plan.docs));
-  assert.deepStrictEqual(Object.keys(plan.docs).sort(), ['CA-BC', 'CA-ON', 'CA-SK']);
+  assert.deepStrictEqual(Object.keys(plan.docs).sort(), ['CA-ON', 'CA-SK']);
   assert.ok(fs.readFileSync(path.join(dir, 'provincial-news-summary.md'), 'utf8').includes('| CA-ON | DRY_RUN | create |'));
 });
 
@@ -217,56 +235,72 @@ test('first import: exactly the reviewed plan, only with its hash; refused if a 
   const db = fakeDb();
   const ok = await run(db, { write: true, plan: planFile, approvedSha256: hash }, { fetchSource: async () => { throw new Error('must not download'); } });
   assert.strictEqual(ok.status, 'OK');
-  assert.deepStrictEqual(db.log.map((l) => l.slice(0, 2)), [['create', 'ca-provincial-news-bc'], ['create', 'ca-provincial-news-on'], ['create', 'ca-provincial-news-sk']]);
+  assert.deepStrictEqual(db.log.map((l) => l.slice(0, 2)), [['create', 'ca-provincial-news-on'], ['create', 'ca-provincial-news-sk']]);
   assert.strictEqual(db.store['ca-provincial-news-on'].data_refresh.managed_by, U.MANAGED_BY);
 
   const again = await run(db, { write: true, plan: planFile, approvedSha256: hash });
   assert.strictEqual(again.status, 'BLOCKED');
-  assert.strictEqual(db.log.length, 3);
+  assert.strictEqual(db.log.length, 2);
 });
 
 test('refresh: unchanged content → no write; after 12 hours only checked_at is updated', async () => {
-  const doc = build('CA-BC');
-  const db = fakeDb({ 'ca-provincial-news-bc': managed('CA-BC', doc, '2026-12-15T23:00:00.000Z') });
-  const r1 = await run(db, { write: true, only: ['CA-BC'] });
-  assert.strictEqual(r1.jurisdictions['CA-BC'].status, 'UNCHANGED');
+  const doc = build('CA-ON');
+  const db = fakeDb({ 'ca-provincial-news-on': managed('CA-ON', doc, '2026-12-15T23:00:00.000Z') });
+  const r1 = await run(db, { write: true, only: ['CA-ON'] });
+  assert.strictEqual(r1.jurisdictions['CA-ON'].status, 'UNCHANGED');
   assert.strictEqual(db.log.length, 0);
-  const r2 = await run(db, { write: true, only: ['CA-BC'] }, { now: new Date('2026-12-16T12:00:00Z') });
-  assert.strictEqual(r2.jurisdictions['CA-BC'].status, 'CHECKED');
-  assert.deepStrictEqual(db.log, [['update', 'ca-provincial-news-bc', ['data_refresh.checked_at']]]);
-  assert.strictEqual(db.store['ca-provincial-news-bc'].data_refresh.refreshed_at, '2026-12-15T23:00:00.000Z');
+  const r2 = await run(db, { write: true, only: ['CA-ON'] }, { now: new Date('2026-12-16T12:00:00Z') });
+  assert.strictEqual(r2.jurisdictions['CA-ON'].status, 'CHECKED');
+  assert.deepStrictEqual(db.log, [['update', 'ca-provincial-news-on', ['data_refresh.checked_at']]]);
+  assert.strictEqual(db.store['ca-provincial-news-on'].data_refresh.refreshed_at, '2026-12-15T23:00:00.000Z');
 });
 
 test('refresh: new items → backup then one full write; stored items are not lost', async () => {
   const older = build('CA-SK', null, SK.replace(/<item>[\s\S]*?<\/item>/, ''));
-  assert.strictEqual(older.items.length, 19);
+  assert.strictEqual(older.items.length, 17);
   const db = fakeDb({ 'ca-provincial-news-sk': managed('CA-SK', older) });
   const backups = [];
   const r = await run(db, { write: true, only: ['CA-SK'] }, { backupWriter: async (b) => backups.push(b.docId) });
   assert.strictEqual(r.jurisdictions['CA-SK'].status, 'UPDATED');
   assert.strictEqual(r.jurisdictions['CA-SK'].new_items, 1);
   assert.deepStrictEqual(backups, ['ca-provincial-news-sk']);
-  assert.strictEqual(db.store['ca-provincial-news-sk'].items.length, 20);
+  assert.strictEqual(db.store['ca-provincial-news-sk'].items.length, 18);
   for (const it of older.items) assert.ok(db.store['ca-provincial-news-sk'].items.some((x) => x.id === it.id));
 });
 
 test('one failing source writes nothing for it, the others still refresh, and the run reports FAILED', async () => {
   const docs = {};
-  for (const j of ['CA-ON', 'CA-BC', 'CA-SK']) docs[S.SOURCES[j].docId] = managed(j, build(j, null, j === 'CA-SK' ? SK.replace(/<item>[\s\S]*?<\/item>/, '') : BODY[j]));
+  for (const j of ['CA-ON', 'CA-SK']) docs[S.SOURCES[j].docId] = managed(j, build(j, null, j === 'CA-SK' ? SK.replace(/<item>[\s\S]*?<\/item>/, '') : BODY[j]));
   const db = fakeDb(docs);
-  const r = await run(db, { write: true }, { fetchSource: fixtureFetch({ 'CA-BC': new Error('HTTP 503'), 'CA-ON': '{"unexpected":true}' }) });
+  const r = await run(db, { write: true }, { fetchSource: fixtureFetch({ 'CA-ON': new Error('HTTP 503') }) });
   assert.strictEqual(r.status, 'FAILED');
-  assert.strictEqual(r.jurisdictions['CA-BC'].status, 'FAILED');
-  assert.match(r.jurisdictions['CA-BC'].error, /503/);
+  assert.deepStrictEqual(Object.keys(r.jurisdictions), ['CA-ON', 'CA-SK']);
   assert.strictEqual(r.jurisdictions['CA-ON'].status, 'FAILED');
+  assert.match(r.jurisdictions['CA-ON'].error, /503/);
   assert.strictEqual(r.jurisdictions['CA-SK'].status, 'UPDATED');
   assert.deepStrictEqual(db.log.map((l) => l[1]), ['ca-provincial-news-sk']);
 });
 
+test('BC: check mode only — never in default runs or plans, and --write is refused before any read', async () => {
+  assert.deepStrictEqual(P.APPROVED, ['CA-ON', 'CA-SK']);
+  const dry = await run(fakeDb(), { only: ['CA-BC'] });
+  assert.strictEqual(dry.jurisdictions['CA-BC'].status, 'DRY_RUN');
+  assert.strictEqual(dry.plan_sha256, null, 'no plan for an unapproved source');
+  const db = fakeDb({ 'ca-provincial-news-bc': managed('CA-BC', build('CA-BC')) });
+  const w = await run(db, { write: true, only: ['CA-BC'] });
+  assert.strictEqual(w.jurisdictions['CA-BC'].status, 'BLOCKED');
+  assert.match(w.jurisdictions['CA-BC'].error, /not approved/);
+  assert.strictEqual(db.log.length, 0);
+  const dir = tmp();
+  const planFile = path.join(dir, 'plan.json');
+  fs.writeFileSync(planFile, JSON.stringify({ kind: 'ca_provincial_news_plan', docs: { 'CA-BC': build('CA-BC') } }));
+  assert.throws(() => U.loadPlan(planFile, { now: NOW }), /not approved/);
+});
+
 test('a document not written by this script is never touched', async () => {
-  const db = fakeDb({ 'ca-provincial-news-bc': { title: 'something else', items: [] } });
-  const r = await run(db, { write: true, only: ['CA-BC'] });
-  assert.strictEqual(r.jurisdictions['CA-BC'].status, 'BLOCKED');
+  const db = fakeDb({ 'ca-provincial-news-on': { title: 'something else', items: [] } });
+  const r = await run(db, { write: true, only: ['CA-ON'] });
+  assert.strictEqual(r.jurisdictions['CA-ON'].status, 'BLOCKED');
   assert.strictEqual(db.log.length, 0);
 });
 

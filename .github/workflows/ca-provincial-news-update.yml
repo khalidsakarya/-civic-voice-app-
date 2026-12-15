@@ -1,6 +1,11 @@
 # Refresh of Canadian provincial / territorial government news in Firestore: one managed document per jurisdiction,
-# news_alerts/ca-provincial-news-{on,bc,sk}, from each government's official newsroom feed. Script:
+# news_alerts/ca-provincial-news-{on,sk}, from each government's official newsroom feed. Script:
 # engine/ca-provincial-news-update.cjs; sources and their reuse terms: engine/lib/ca-provincial-news-sources.cjs.
+#
+# - Ontario and Saskatchewan only: runs cover the adapters with writes_approved. British Columbia has an adapter and
+#   tests but is not approved for import (reproduction permission not confirmed), so it is neither checked nor written
+#   here. Saskatchewan: titles, dates and links only, with Crown copyright attribution; items about identifiable
+#   private individuals are withheld.
 #
 # - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_PROVINCIAL_NEWS_AUTO_UPDATE_ENABLED
 #   is 'true'.
@@ -21,7 +26,7 @@ name: Update Canadian provincial news
 
 on:
   schedule:
-    # Three times a day (11:45, 17:45 and 23:45 UTC, 30 minutes after the federal news run): three feed requests, three
+    # Three times a day (11:45, 17:45 and 23:45 UTC, 30 minutes after the federal news run): two feed requests, two
     # Firestore reads, and a write only when a jurisdiction's content changed.
     - cron: '45 11,17,23 * * *'
   workflow_dispatch:

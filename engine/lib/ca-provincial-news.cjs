@@ -57,6 +57,7 @@ function normalize(jId, raw, { retrievedAt }) {
   const items = [];
   const rejected = [];
   let future = 0;
+  let withheld = 0;
   for (const r of raw) {
     const url = N.canonicalUrl(r.url);
     const when = N.isoWithOffset(r.published_at);
@@ -65,8 +66,9 @@ function normalize(jId, raw, { retrievedAt }) {
     if (!title) { rejected.push(`no title (${url})`); continue; }
     if (!when) { rejected.push(`no valid time (${url})`); continue; }
     if (Date.parse(when.published_at) > retrieved + FUTURE_SLACK_MS) { future += 1; continue; }
+    if (src.withhold_title && src.withhold_title.test(title)) { withheld += 1; continue; }
     const urlFr = r.url_fr && src.item_url_fr && src.item_url_fr.test(N.canonicalUrl(r.url_fr) || '') ? N.canonicalUrl(r.url_fr) : null;
-    const excerpt = r.excerpt && r.excerpt.toLowerCase().replace(/[\s.]+$/, '') !== title.toLowerCase().replace(/[\s.]+$/, '') ? N.cutAtWord(r.excerpt, EXCERPT_MAX) : null;
+    const excerpt = src.excerpts && r.excerpt && r.excerpt.toLowerCase().replace(/[\s.]+$/, '') !== title.toLowerCase().replace(/[\s.]+$/, '') ? N.cutAtWord(r.excerpt, EXCERPT_MAX) : null;
     items.push({
       id: itemId(jId, url),
       type: r.type,
@@ -80,7 +82,7 @@ function normalize(jId, raw, { retrievedAt }) {
       url_fr: urlFr,
     });
   }
-  return { items, rejected, future };
+  return { items, rejected, future, withheld };
 }
 
 /**
@@ -120,7 +122,7 @@ function buildDocument(jId, { fresh, stored = null, retrievedAt }) {
     window_days: WINDOW_DAYS,
     items: items.slice(0, MAX_ITEMS),
     coverage: coverage(items.slice(0, MAX_ITEMS)),
-    source: { name: src.name, publisher: src.publisher, home_url: src.home_url, feed_url: src.feed_url, terms_url: src.terms_url },
+    source: { name: src.name, publisher: src.publisher, home_url: src.home_url, feed_url: src.feed_url, terms_url: src.terms_url, attribution: src.attribution(String(retrievedAt).slice(0, 4)) },
     type_labels: { ...TYPE_LABELS },
     licence: { stored: LICENCE_STORED, not_stored: LICENCE_NOT_STORED, terms_url: src.terms_url, terms: src.terms_note, note: 'Not an official version. Reassess before any commercial use.' },
     data_source_retrieved_at: new Date(retrievedAt).toISOString(),
@@ -156,7 +158,8 @@ function validItem(jId, it) {
   if (it.url_fr !== null && !(src && src.item_url_fr && typeof it.url_fr === 'string' && src.item_url_fr.test(it.url_fr))) p.push('French link');
   if (typeof it.url === 'string' && it.id !== itemId(jId, it.url)) p.push('id is not derived from the link');
   if (!plainOk(it.title, TITLE_MAX, false)) p.push('title');
-  if (!plainOk(it.excerpt, EXCERPT_MAX, true)) p.push('excerpt');
+  if (!plainOk(it.excerpt, EXCERPT_MAX, true) || (src && !src.excerpts && it.excerpt !== null)) p.push('excerpt');
+  if (src && src.withhold_title && typeof it.title === 'string' && src.withhold_title.test(it.title)) p.push('title concerns an identifiable individual (withheld)');
   if (!plainOk(it.publisher, 160, false)) p.push('publisher');
   if (!plainOk(it.department, 200, true)) p.push('department');
   const w = N.isoWithOffset(it.published_at);
@@ -170,6 +173,7 @@ function validateDocument(jId, doc) {
   const warnings = [];
   const src = SOURCES[jId];
   if (!src) return { errors: [`no adapter for ${jId}`], warnings };
+  if (!doc || !doc.source || doc.source.attribution !== src.attribution(String(doc.data_source_retrieved_at || '').slice(0, 4))) errors.push('source attribution');
   if (!doc || doc.kind !== KIND || doc.jurisdiction !== jId || doc.officialSource !== OFFICIAL_SOURCE) errors.push('kind, jurisdiction or officialSource is wrong');
   if (!doc || doc.schema_version !== SCHEMA_VERSION || doc.parser_version !== PARSER_VERSION) errors.push('schema or parser version');
   for (const k of ['country', 'date', 'impact_score', 'summary', 'category', 'votes']) if (doc && Object.prototype.hasOwnProperty.call(doc, k)) errors.push(`field "${k}" is not allowed`);
@@ -229,5 +233,5 @@ async function fetchSource(jId, { now = new Date(), fetchImpl = globalThis.fetch
 
 module.exports = {
   COLLECTION, KIND, OFFICIAL_SOURCE, SCHEMA_VERSION, PARSER_VERSION, WINDOW_DAYS, MAX_ITEMS, MAX_BYTES, ITEM_FIELDS, TYPE_LABELS,
-  SOURCES, sourceFor, itemId, normalize, buildDocument, coverage, validItem, validateDocument, contentHash, planHash, isManaged, fetchSource,
+  SOURCES, APPROVED: Object.freeze(Object.keys(SOURCES).filter((j) => SOURCES[j].writes_approved)), sourceFor, itemId, normalize, buildDocument, coverage, validItem, validateDocument, contentHash, planHash, isManaged, fetchSource,
 };
