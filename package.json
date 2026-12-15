@@ -40,6 +40,7 @@
     "test:reactions:retention": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-ca-news-reactions-retention.cjs\"",
     "test:rules:community": "firebase emulators:exec --config engine/rules-tests/firebase.json --only firestore --project demo-civic-rules \"node engine/test-firestore-rules-community.cjs\"",
     "test:news-summaries": "node engine/test-ca-news-summaries.cjs",
+    "test:news-summaries-import": "node engine/test-ca-news-summaries-import.cjs",
     "test:community:unit": "node --test server/community/__tests__/unit.test.cjs",
     "test:community:api": "firebase emulators:exec --config server/community/__tests__/firebase.json --only firestore,auth --project demo-civic-community \"node --test --test-concurrency=1 server/community/__tests__/api.test.cjs\""
   },

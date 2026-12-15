@@ -8,6 +8,8 @@ import {
 } from '../utils/caNewsReactions';
 import { browserStorage } from '../utils/browserCache';
 import { ReactionBar, ReactionsNotice } from './CaNewsReactions';
+import { summaryFor, contentsListFor } from '../utils/caNewsSummaries';
+import { AiSummary, GazetteContents } from './CaNewsSummary';
 
 const PAGE = 25;
 
@@ -20,7 +22,9 @@ function KindPill({ kind }) {
   return <span className={`inline-block font-semibold px-2 py-0.5 rounded border ${info.className}`} data-testid="ca-news-kind">{info.label}</span>;
 }
 
-function NewsCard({ item, reaction }) {
+function NewsCard({ item, reaction, summaries }) {
+  const summary = summaryFor(summaries, item);
+  const contents = summary ? null : contentsListFor(summaries, item);
   return (
     <article className="bg-white rounded-lg border border-gray-200 p-4" data-testid="ca-news-card" data-kind={item.kind}>
       <p className="text-xs text-gray-600 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -34,6 +38,8 @@ function NewsCard({ item, reaction }) {
       </h3>
       {item.excerpt && <p className="text-sm text-gray-700 mt-1" data-testid="ca-news-excerpt">{item.excerpt}</p>}
       {KIND_INFO[item.kind].note && <p className="text-xs text-gray-500 mt-1">{KIND_INFO[item.kind].note}</p>}
+      {summary && <AiSummary summary={summary} />}
+      {contents && <GazetteContents contents={contents} sourceUrl={item.url} />}
       <p className="mt-2 text-sm flex flex-wrap gap-x-4 gap-y-1">
         <Ext href={item.url} testId="ca-news-source">Read on {siteName(item.url)}</Ext>
         {item.url_fr && <span lang="fr"><Ext href={item.url_fr} testId="ca-news-fr">Version française</Ext></span>}
@@ -68,14 +74,19 @@ function RoyalAssentCard({ item, onOpenBill }) {
 
 /**
  * Canadian News & Announcements. Shows only the managed official document (news_alerts/ca-official-news) and Royal
- * Assent from the official bills; nothing generated (no costs, impact scores or summaries). Without an approved
+ * Assent from the official bills; nothing generated (no costs or impact scores; AI summaries only from the separate approved document below). Without an approved
  * document it says so and links to the official sources.
+ *
+ * `summaries` (news_alerts/ca-official-news-summaries, or null when the feature is off or the document is missing) adds a
+ * collapsed, clearly labelled AI summary under the official excerpt where a founder-approved one exists, and the official
+ * contents list of Canada Gazette issues. Official titles, excerpts, dates and links are never changed; with no summary
+ * the card is exactly the official one.
  *
  * `reactions` (a client from src/reactions/caNewsReactionsClient.js, or null when the feature is off) adds visitor
  * reactions to official news and Gazette items, never to Royal Assent cards. Visitor reactions are stored apart from the
  * official content (ca_news_reactions); counts are read only for the cards on screen and cached for 10 minutes.
  */
-export default function CaOfficialNews({ status = 'idle', doc = null, bills = [], onBack, onOpenBill, now = Date.now(), reactions = null, storage = browserStorage() }) {
+export default function CaOfficialNews({ status = 'idle', doc = null, bills = [], onBack, onOpenBill, now = Date.now(), reactions = null, summaries = null, storage = browserStorage() }) {
   const [filter, setFilter] = useState('all');
   const [shown, setShown] = useState(PAGE);
   const items = useMemo(() => officialNewsItems(doc), [doc]);
@@ -178,7 +189,7 @@ export default function CaOfficialNews({ status = 'idle', doc = null, bills = []
 
         {list.slice(0, shown).map((item) => (item.kind === 'royal_assent'
           ? <RoyalAssentCard key={item.id} item={item} onOpenBill={onOpenBill} />
-          : <NewsCard key={item.id} item={item} reaction={reactionFor(item)} />))}
+          : <NewsCard key={item.id} item={item} reaction={reactionFor(item)} summaries={summaries} />))}
 
         {list.length === 0 && (hasDoc || filter === 'royal_assent') && <p className="text-sm text-gray-600" data-testid="ca-news-none">Nothing of this type in the period shown.</p>}
 
@@ -189,7 +200,7 @@ export default function CaOfficialNews({ status = 'idle', doc = null, bills = []
         )}
 
         <footer className="text-xs text-gray-500 pt-4 border-t border-gray-200 space-y-1" data-testid="ca-news-attribution">
-          <p>Sources: Canada.ca News Centre (Government of Canada departments), Office of the Prime Minister (pm.gc.ca), Canada Gazette (gazette.gc.ca) and LEGISinfo (Library of Parliament). Titles and excerpts are copied from the source. Civic Voice adds no summaries, ratings or cost estimates.{reactions ? ' Reactions come from visitors, not from Civic Voice or the Government of Canada.' : ''}</p>
+          <p>Sources: Canada.ca News Centre (Government of Canada departments), Office of the Prime Minister (pm.gc.ca), Canada Gazette (gazette.gc.ca) and LEGISinfo (Library of Parliament). Titles and excerpts are copied from the source.{summaries ? ' Where shown, AI summaries are marked, are not official versions and link to the original; Canada Gazette contents lists are taken from the official table of contents.' : ''} Civic Voice adds no {summaries ? '' : 'summaries, '}ratings or cost estimates.{reactions ? ' Reactions come from visitors, not from Civic Voice or the Government of Canada.' : ''}</p>
           <p>Reproduced for non-commercial public information. This is not an official version; follow the links for the original.</p>
         </footer>
       </div>
