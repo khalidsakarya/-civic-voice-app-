@@ -203,6 +203,7 @@ export default function CaOfficialNews({ status = 'idle', doc = null, bills = []
         <footer className="text-xs text-gray-500 pt-4 border-t border-gray-200 space-y-1" data-testid="ca-news-attribution">
           <p>Sources: Canada.ca News Centre (Government of Canada departments), Office of the Prime Minister (pm.gc.ca), Canada Gazette (gazette.gc.ca) and LEGISinfo (Library of Parliament). Titles and excerpts are copied from the source.{summaries ? ' Where shown, AI summaries are marked, are not official versions and link to the original; Canada Gazette contents lists are taken from the official table of contents.' : ''} Civic Voice adds no {summaries ? '' : 'summaries, '}ratings or cost estimates.{reactions ? ' Reactions come from visitors, not from Civic Voice or the Government of Canada.' : ''}</p>
           <p>Reproduced for non-commercial public information. This is not an official version; follow the links for the original.</p>
+          <p data-testid="ca-news-non-affiliation">Civic Voice Canada is an independent platform and is not affiliated with or endorsed by the Government of Canada or the Office of the Prime Minister.</p>
         </footer>
       </div>
     </div>

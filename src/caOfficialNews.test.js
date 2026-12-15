@@ -86,6 +86,7 @@ describe('page', () => {
     for (const banned of [/\bLIVE\b/, /Impact/i, /Affected/i, /Timeline/i, /Support/, /Oppose/, /Concerned/, /\bCost\b/i]) expect(text).not.toMatch(banned);
     expect(screen.getByTestId('ca-news-checked')).toHaveTextContent('Official sources last checked December 13, 2026');
     expect(screen.getByTestId('ca-news-attribution')).toHaveTextContent('not an official version');
+    expect(screen.getByTestId('ca-news-non-affiliation')).toHaveTextContent('Civic Voice Canada is an independent platform and is not affiliated with or endorsed by the Government of Canada or the Office of the Prime Minister.');
   });
 
   test('filters separate news releases, statements, Gazette (proposed vs official regulations) and Royal Assent', () => {
