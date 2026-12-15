@@ -102,6 +102,9 @@ jobs:
       # Canadian official news: Canada.ca, PMO and Canada Gazette feeds, official-host redirects only, dates, de-duplication, plausibility and staleness checks, guarded refresh (fixtures and fakes).
       - name: Canadian official news pipeline
         run: node engine/test-official-news-update.cjs
+      # Provincial government news (ON, BC, SK): parsers on recorded feeds, duplicates, merging, guarded writes (no network).
+      - name: Canadian provincial news pipeline
+        run: node engine/test-ca-provincial-news.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs

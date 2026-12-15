@@ -1,0 +1,126 @@
+# Refresh of Canadian provincial / territorial government news in Firestore: one managed document per jurisdiction,
+# news_alerts/ca-provincial-news-{on,sk}, from each government's official newsroom feed. Script:
+# engine/ca-provincial-news-update.cjs; sources and their reuse terms: engine/lib/ca-provincial-news-sources.cjs.
+#
+# - Ontario and Saskatchewan only: runs cover the adapters with writes_approved. British Columbia has an adapter and
+#   tests but is not approved for import (reproduction permission not confirmed), so it is neither checked nor written
+#   here. Saskatchewan: titles, dates and links only, with Crown copyright attribution; items about identifiable
+#   private individuals are withheld.
+#
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_PROVINCIAL_NEWS_AUTO_UPDATE_ENABLED
+#   is 'true'.
+# - Manual runs default to "check": nothing is written.
+# - "write" updates existing managed documents only when their content changed. The first import is refused here: it
+#   creates the reviewed snapshot with its approved plan hash (--plan, --approved-sha256), run once by hand after approval.
+# - Each jurisdiction is independent: a feed that cannot be read, redirects off its official host, changes structure,
+#   is stale or fails validation writes nothing for that jurisdiction (its last verified document stays) and the run
+#   fails so the problem is visible; the other jurisdictions still refresh.
+# - Official text only, in the language it was published in: titles, publishers, departments, dates, links and the
+#   source's own excerpts. No translations, AI, summaries, scores or votes.
+# - Never deletes and writes no other document (federal news, legacy member_recent_activity records and every other
+#   news_alerts document are never read or written).
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment, written to a private temp file for the run and deleted at the end; never printed.
+
+name: Update Canadian provincial news
+
+on:
+  schedule:
+    # Three times a day (11:45, 17:45 and 23:45 UTC, 30 minutes after the federal news run): two feed requests, two
+    # Firestore reads, and a write only when a jurisdiction's content changed.
+    - cron: '45 11,17,23 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = download, validate and compare only (nothing is written); write = update documents that changed'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ca-provincial-news-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh Canadian provincial news
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_PROVINCIAL_NEWS_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/provincial-news-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/provincial-news-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the provincial news refresh (validation and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see above), so it is intentionally unquoted.
+        run: node engine/ca-provincial-news-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/provincial-news-summary.md" ]; then
+            cat "$REPORT_DIR/provincial-news-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: provincial-news-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/provincial-news-run/*.json
+            ${{ runner.temp }}/provincial-news-run/*.md
+            ${{ runner.temp }}/provincial-news-run/backup
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
