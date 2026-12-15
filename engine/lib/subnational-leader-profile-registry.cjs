@@ -143,6 +143,8 @@ function buildLeaderProfileRegistry(nowIso = new Date().toISOString()) {
         officialWebsite: officialWebsite || null,
         legislatureWebsite: trim(ov.legislatureWebsite) || null,
         fetchUrls: candidates,
+        // Fields checked by hand against an official source (overlay `_verified_fields`); the profile sync never overwrites them.
+        verifiedFields: Array.isArray(ov._verified_fields) ? ov._verified_fields.map(trim).filter(Boolean) : [],
       };
     });
 }
