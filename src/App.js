@@ -68,6 +68,7 @@ import LegalPageOverlay from './components/LegalPages';
 import CaOnLeaderTransparencySections from './components/CaOnLeaderTransparencySections';
 import CaProvinceContactInfo from './components/CaProvinceContactInfo';
 import CaProvinceLegislativePanel from './components/CaProvinceLegislativePanel';
+import { provincialNewsDocId, CA_PROVINCIAL_NEWS_COLLECTION } from './utils/caProvincialNews';
 import UsCaLeaderTransparencySections from './components/UsCaLeaderTransparencySections';
 import UsStateLeaderTransparencySections from './components/UsStateLeaderTransparencySections';
 import AuNswLeaderTransparencySections from './components/AuNswLeaderTransparencySections';
@@ -14382,6 +14383,13 @@ function App() {
                   : query(bills, orderBy('last_action_date', 'desc'), limit(50));
                 const snap = await getDocs(q);
                 return snap.docs.map((d) => d.data());
+              }}
+              loadNews={async () => {
+                // One read of the province's managed news document (Ontario, Saskatchewan); other provinces never call this.
+                const docId = provincialNewsDocId(item.subnationalId);
+                if (!docId) return null;
+                const snap = await getDoc(doc(db, CA_PROVINCIAL_NEWS_COLLECTION, docId));
+                return snap.exists() ? { id: snap.id, ...snap.data() } : null;
               }}
             />
           )}
