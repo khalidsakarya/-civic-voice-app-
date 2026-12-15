@@ -169,6 +169,23 @@ Two remain arguable but acceptable: the Mackenzie Valley Highway designation as 
   - **Nova Scotia agreement:** an unattributed "helps unlock more housing". It was flagged.
   - **Minor:** the Hanukkah statement turns the minister's "we must act" into "the government must act". The Mackenzie Valley Highway summary omits that part of the funding is proposed in Budget 2026.
 
+## Checks v2.1 (2026-12-15): two false positives fixed, v2 outputs re-checked offline
+
+**Dates:**
+- A day number must not be followed by another digit, so "January 2027" is read as a month and year, not "January 20".
+- Month-and-year dates are now checked too: "February 2027" is rejected when the passage says January 2027.
+- Invented days, invented years and dates taken from unrelated passages still fail.
+
+**Eligible activities:**
+- "improve" is accepted inside a list of eligible or possible activities ("could include projects that … improve responses"), but only when the passages use the same could/may/eligible framing.
+- Claimed outcomes ("the funding will improve …", "the program improved …") still fail, as does an eligibility frame the passages do not use.
+
+**Re-check of the 18 saved v2 outputs** (no API call): **14 pass** (4 clean, 10 flagged for review) and **4 fail**.
+- Newly accepted: Ontario agri-food fund and the gender-based violence call for proposals.
+- Still failing: 3 summaries just over 100 words, and the unsupported Gazette sentence.
+- The AI-drafted pre-review of the 14 finds **5 needing correction**: Intelligence Strategy (legal effect stated as fact), Nova Scotia and Ontario (unattributed benefit claims), Iran sanctions (allegation not attributed), Mackenzie Valley Highway (omits that part of the funding is only proposed). It also finds 1 minor wording shift (Hanukkah) and 8 with no issue found.
+- **All remain UNVERIFIED pending human review.**
+
 ## Anthropic facts checked before any use (official pages, read 2026-12-13)
 
 | Fact | Source |
@@ -221,7 +238,7 @@ node engine/ca-news-summaries-pilot.cjs prepare                 # read-only: fet
 node engine/ca-news-summaries-pilot.cjs execute --plan engine/reports/ca-news-summaries-pilot/<date>/plan.json --approve <plan sha256>
 node engine/ca-news-summaries-pilot.cjs recheck --plan <plan.json> --results <results.json> [--write <file>]   # re-verify saved outputs, no API
 node engine/ca-news-summaries-pilot.cjs tally --review engine/reports/ca-news-summaries-pilot/<date>/manual-review.json
-npm run test:news-summaries                                     # 36 hermetic tests
+npm run test:news-summaries                                     # 38 hermetic tests
 ```
 
 **`prepare`:**
@@ -275,7 +292,7 @@ npm run test:news-summaries                                     # 36 hermetic te
 
 **Manual review (all 20, required by decision 10).** For each item the reviewer compares the summary with the **original page**, not only the passages, and records `factual_accuracy`, `neutrality`, `omissions`, `legal_status` and `personal_details` as ok or issue, then `decision` (approve / revise / reject) with notes. The automated checks cannot judge omissions or emphasis; that is why manual review remains required.
 
-**Tests:** `npm run test:news-summaries` runs 36 hermetic tests (no network, no key, fake client). They cover:
+**Tests:** `npm run test:news-summaries` runs 38 hermetic tests (no network, no key, fake client). They cover:
 - extraction and minimisation;
 - digests;
 - request shape and schema;

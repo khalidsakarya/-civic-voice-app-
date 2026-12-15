@@ -25,7 +25,7 @@ const MODEL = Object.freeze({
 });
 const PILOT = Object.freeze({ cap_usd: 2.0, max_items: 20, plan_max_age_hours: 72 });
 const PROMPT_VERSION = 'ca-news-summary-v2';
-const CHECKS_VERSION = 'ca-news-summary-checks-v2';
+const CHECKS_VERSION = 'ca-news-summary-checks-v2.1';
 // v2: the prompt targets 60–85 words in at most 4 sentences; the validation ceiling stays at 100 words.
 const WORDS = Object.freeze({ target_min: 60, target_max: 85, max: 100, floor: 30, max_sentences: 4 });
 const MIN_SOURCE_WORDS = 120;
@@ -372,7 +372,13 @@ function nameTokenSet(text) {
 const hasNameToken = (set, tok) => set.has(tok) || tok.split(/[^a-z0-9]+/).filter(Boolean).every((part) => set.has(part));
 const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december';
 const figures = (s) => (norm(s).match(/\$?\d[\d.]*(?:-\d+)?%?/g) || []).map((x) => x.replace(/\.$/, '').replace(/^\$/, ''));
-const dates = (s) => norm(s).match(new RegExp(`(?:${MONTHS}) \\d{1,2}(?:, \\d{4})?|\\d{1,2} (?:${MONTHS})(?: \\d{4})?`, 'g')) || [];
+// Dates in three forms: "January 15, 2027", "15 January 2027" and "January 2027" / "January, 2027". The day must not be
+// followed by another digit, so "January 2027" is a month and year, never "January 20". Commas between month and year are
+// dropped so the same date compares equal in the sentence and in its passages.
+const DATE_RE = new RegExp(`(?:${MONTHS}) \\d{1,2}(?!\\d)(?:, \\d{4})?|\\d{1,2} (?:${MONTHS})(?: \\d{4})?|(?:${MONTHS}),? \\d{4}(?!\\d)`, 'g');
+const dateKey = (d) => d.replace(new RegExp(`^(${MONTHS}),? (\\d{4})$`), '$1 $2');
+const dates = (s) => (norm(s).match(DATE_RE) || []).map(dateKey);
+const datesIn = (s) => new Set(dates(s));
 const properNames = (s) => (String(s).match(/(?:[A-Z][\w'’&.-]*\s+(?:(?:of|and|for|the|de|du|des|la|le)\s+)*)+[A-Z][\w'’&.-]*/g) || [])
   .filter((m) => !/^(The|This|These|In|On|At|It|A|An)\s/.test(m) || m.split(/\s+/).length > 2);
 
@@ -396,6 +402,8 @@ const CONTEXTUAL = {
 };
 const PROMO_NOUNS = /^(step|steps|milestone|milestones|investment|investments|progress|achievement|achievements|boost|win|wins|moment|change|changes|improvement|improvements|impact|role|contribution|priority|priorities|success|results?|support|commitment|part|piece|component)$/;
 const AIM_FRAME = /\b(aims?|aimed|aiming|intended|intends?|designed|seeks?|seeking|sought|goal (is|was)|purpose (is|was)|objective (is|was)|plans?|planned|committed|commits?|commitment|agreed|agrees?|pledged|pledges?|undertook|resolved|will work|working)\s+(\w+\s+){0,2}to\s+(further\s+|also\s+|jointly\s+)?$/i;
+const ELIGIBLE_FRAME = /\b((could|can|may|might) (include|support|fund|cover|be used (to|for))|eligible (projects?|activities|initiatives|costs?|expenses?|applicants?)( include)?)\b[^.;]*$/i;
+const ELIGIBLE_FRAME_SOURCE = /\b((could|can|may|might) (include|support|fund|cover|be used)|eligible (projects?|activities|initiatives|costs?|expenses?))\b/i;
 const DELIVERABLE = /^(the |a |an |its |their |this |that )?([\w'’-]+ ){0,6}(fund|funds|program|programs|programme|service|services|funding|initiative|initiatives|stream|benefit|benefits|payments?|grants?|projects?|training|courses?|assessments?|inspections?)\b/i;
 const NOT_STANCE_BEFORE = /\b(a|an|is|was|are|were|be|been|very|most|more|warmly|particularly)\s+$/i;
 
@@ -411,6 +419,9 @@ function contextualIssue(word, before, after, sup) {
   if (!stemIn(word)) return `"${word}" does not appear in its passages`;
   // A stated aim ("aims to strengthen") or a stated purpose copied from the passages ("equipment … to improve productivity")
   // is description; an effect asserted as fact ("will strengthen", "strengthens", "has improved") is a claim.
+  // Also descriptive: a list of eligible or possible activities ("projects could include those that … improve responses"),
+  // but only when the passages use the same could/may/eligible framing, so a claimed outcome cannot be relabelled as one.
+  if (kind === 'aim' && ELIGIBLE_FRAME.test(before) && ELIGIBLE_FRAME_SOURCE.test(sup)) return null;
   if (kind === 'aim') return AIM_FRAME.test(before) || (/\bto\s+$/.test(before) && sup.includes(`to ${word}`)) ? null : `"${word}" states an effect as fact; only a stated aim, commitment or purpose may be reported`;
   if (kind === 'deliver') return DELIVERABLE.test(after.trim()) ? null : `"${word}" is not used for delivering a program or service`;
   if (kind === 'welcome') {
@@ -528,7 +539,8 @@ function verify(output, { item, sourceText }) {
 
     // Context binding: the facts of a sentence must come from that sentence's own passages, not from anywhere in the page.
     for (const f of figures(text)) if (!sup.includes(f) && !meta.includes(f)) hard.push(`${where}: figure "${f}" is not in its supporting passages`);
-    for (const d of dates(text)) if (!sup.includes(d)) hard.push(`${where}: date "${d}" is not in its supporting passages`);
+    const supDates = datesIn(sup);
+    for (const d of dates(text)) if (!supDates.has(d) && !sup.includes(d)) hard.push(`${where}: date "${d}" is not in its supporting passages`);
     // Names: every capitalised word of a name must exist in the source (an invented name is rejected); words found
     // elsewhere in the source but not in this sentence's passages are flagged for review.
     const srcWords = nameTokenSet(src);

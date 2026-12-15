@@ -345,6 +345,35 @@ test('words judged in context: descriptive "deliver", "welcomed", "aims to stren
   assert.deepStrictEqual(opinion(att), []); assert.ok(att.soft.some((m) => /attributed: "strengthen"/.test(m)));
 });
 
+test('v2.1 dates: "January 2027" is a month and year, not "January 20"; invented or altered dates still fail', () => {
+  const src = 'Guidelines and information on how to apply will be available in January, 2027 . The questionnaire will be open until January 15, 2027. The order took effect on 17 October 2026.';
+  const dateFail = (t, sup) => hardFor(t, sup, src).hard.filter((m) => /date "/.test(m));
+  const sup1 = ['Guidelines and information on how to apply will be available in January, 2027 .'];
+  assert.deepStrictEqual(dateFail('Guidelines and application information will be available in January 2027.', sup1), []);
+  assert.deepStrictEqual(dateFail('Guidelines and application information will be available in January, 2027.', sup1), []);
+  // Must still fail: wrong month, wrong year, an invented day, a date taken from another passage.
+  assert.ok(dateFail('Guidelines and application information will be available in February 2027.', sup1).some((m) => /february 2027/.test(m)));
+  assert.ok(hardFor('Guidelines and application information will be available in January 2028.', sup1, src).hard.some((m) => /2028/.test(m)));
+  assert.ok(dateFail('Guidelines and application information will be available on January 20, 2027.', sup1).some((m) => /january 20/.test(m)));
+  assert.ok(dateFail('Guidelines and application information will be available on January 15, 2027.', sup1).some((m) => /january 15/.test(m)), 'a true date from an unrelated passage is still rejected');
+  assert.deepStrictEqual(dateFail('The questionnaire will be open until January 15, 2027.', ['The questionnaire will be open until January 15, 2027.']), []);
+  assert.deepStrictEqual(dateFail('The order took effect on 17 October 2026.', ['The order took effect on 17 October 2026.']), []);
+});
+
+test('v2.1 context: "improve" in a list of eligible project activities passes; claimed outcomes still fail', () => {
+  const src = ['These could include initiatives that promote healthy relationships and improve responses to intimate partner violence, coercive control and femicide.',
+    'The funding will improve responses to intimate partner violence.'].join('\n');
+  const eligible = 'These could include initiatives that promote healthy relationships and improve responses to intimate partner violence, coercive control and femicide.';
+  const ctx = (t, sup) => hardFor(t, sup, src).hard.filter((m) => /"improve/.test(m));
+  assert.deepStrictEqual(ctx('These could include projects that promote healthy relationships and improve responses to intimate partner violence, coercive control and femicide.', [eligible]), []);
+  assert.deepStrictEqual(ctx('Eligible projects include initiatives that improve responses to intimate partner violence, coercive control and femicide.', ['Eligible projects include initiatives that improve responses to intimate partner violence, coercive control and femicide.']), []);
+  // Must still fail: the same words as a claimed outcome, an eligibility frame the passages do not use, a past result.
+  assert.ok(ctx('The funding will improve responses to intimate partner violence.', ['The funding will improve responses to intimate partner violence.']).length);
+  assert.ok(ctx('These could include projects that improve responses to intimate partner violence.', ['The funding will improve responses to intimate partner violence.']).length, 'frame must be in the passages too');
+  assert.ok(ctx('The program improved responses to intimate partner violence, coercive control and femicide.', [eligible]).length);
+  assert.ok(ctx('Projects improve responses to intimate partner violence, coercive control and femicide.', [eligible]).length);
+});
+
 test('recheck re-verifies saved outputs with current checks and makes no API call', async () => {
   const f = pilotFixture();
   const plan = await P.prepare({ snapshotFile: f.snapshotFile, selectionFile: f.selectionFile, outDir: f.dir, fetchImpl: f.fetchImpl, pauseMs: 0, log: () => {} });
