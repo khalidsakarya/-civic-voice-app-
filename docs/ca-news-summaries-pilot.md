@@ -186,6 +186,31 @@ Two remain arguable but acceptable: the Mackenzie Valley Highway designation as 
 - The AI-drafted pre-review of the 14 finds **5 needing correction**: Intelligence Strategy (legal effect stated as fact), Nova Scotia and Ontario (unattributed benefit claims), Iran sanctions (allegation not attributed), Mackenzie Valley Highway (omits that part of the funding is only proposed). It also finds 1 minor wording shift (Hanukkah) and 8 with no issue found.
 - **All remain UNVERIFIED pending human review.**
 
+## Human review outcome (2026-12-15)
+
+The founder reviewed all 14 candidates in three batches.
+
+**Approved, publication-ready: 14.** Each final text was re-validated against its official source passages under checks v2.1; all passages are verbatim and there are no hard failures.
+- **8 kept the v2 model text:** merger fees, Creative Credit, the judicial appointment (also re-verified against the live page), Cintas–UniFirst, the gender-based violence call for proposals, federal emissions, and Canada–India (kept as an official joint statement).
+- **6 are editor-revised:**
+  - Intelligence Strategy: the CSIS mandate is attributed, with "not said when this takes legal effect" and the pending CSIS Act amendments.
+  - Iran sanctions: the findings are attributed.
+  - Nova Scotia: the benefit claim is attributed.
+  - Ontario: the promotional clause is removed.
+  - Mackenzie Valley Highway: says part of the funding is only proposed, and adds the ongoing impact assessment.
+  - Hanukkah: restores the antisemitism context and the minister's own words.
+  - Supreme Court statement: "today" is replaced by "November 27, 2026". This is a date-only edit, counted with the v2 text.
+
+**Other outcomes:**
+- Rejected and retained, not regenerated: 4.
+- No-summary fallbacks: 2.
+- Deterministic Gazette lists: 2.
+- Pending: 0.
+
+**Approved content hash:** `5199c0f1a6de252d64ebb8914d1bfe3a969199a1c8753f2a3f5519ffc880798b`. It is the SHA-256 of the key-sorted JSON of item_id → {summary, status, status_label, source_url, source_sha256, text_origin}.
+
+**Total API spend for both pilots: US$0.0215.** Nothing is imported or published. Import, UI, footer wording and scheduling each need separate approval.
+
 ## Anthropic facts checked before any use (official pages, read 2026-12-13)
 
 | Fact | Source |
