@@ -31,8 +31,9 @@ The Court's terms (https://www.scc-csc.ca/resources-ressources/terms-avis/):
 What Civic Voice stores: names, dates, citations, docket numbers, the court appealed from, panels, the short outcome
 line recorded by the Registry ("Allowed", "Dismissed, without costs") and links. Not stored or shown: Case in Brief text,
 the "Breakdown of the decision" text, judgment text, biographies, portraits, webcasts. decisions.scc-csc.ca is only
-linked (it refuses automated requests). Whether Civic Voice is a non-commercial use has **not** been assumed: see the
-open item in SRC-FED-017.
+linked (it refuses automated requests). **Licence decision (2026-12-16):** the Founder approved proceeding under the
+Court's non-commercial reproduction terms, with conditions recorded in SRC-FED-017. Any commercial redistribution or
+monetization needs a licence reassessment first and, where applicable, the Court's written permission.
 
 ## Data
 

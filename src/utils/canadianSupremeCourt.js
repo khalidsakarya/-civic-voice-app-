@@ -54,6 +54,12 @@ export function ottawaToday(now = new Date()) {
   }
 }
 
+/** The Ottawa calendar day of a timestamp (YYYY-MM-DD); '' when it is not a valid time. */
+export function ottawaDateOf(iso) {
+  const t = Date.parse(String(iso || ''));
+  return Number.isFinite(t) ? ottawaToday(new Date(t)) : '';
+}
+
 /** Judges by page slug: current judges first, then former judges (panels of earlier judgments). */
 export function judgeIndex(doc) {
   const m = new Map();
