@@ -3,8 +3,10 @@ import { FileText, CheckCircle, MessageSquare, X, Calendar, ExternalLink } from 
 import {
   officialFor, sortBills, billActivity, officialBillUrl, billStatusLabel, snapshotFreshness, formatDay,
 } from '../utils/caProvinceLegislative';
+import { provincialNewsDocId, provincialNewsItems, provincialNewsSource, newsTypeLabel } from '../utils/caProvincialNews';
 
 const SHOWN = 20;
+const NEWS_PAGE = 20;
 const TITLES = { bills: 'Recent Bills', laws: 'New Laws', news: 'News & Announcements' };
 const btnBase = 'flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-white shadow-elegant transition-all hover:opacity-90 active:scale-95';
 const activeRing = 'ring-2 ring-white/40 ring-offset-1';
@@ -24,27 +26,36 @@ const Notice = ({ tone = 'gray', children, testId }) => (
 /**
  * Bills, New Laws and News tabs for a Canadian province or territory.
  * `loadRecords(kind)` returns the stored bill records for 'bills' or 'laws' (the caller owns the Firestore query).
+ * `loadNews()` returns the province's managed news document ({ id, ...data }) or null; it is only called for provinces
+ * with imported news (see utils/caProvincialNews), once, when the News tab first opens.
  * Shows only what the records contain, each record's official link, and when the records were collected.
  * There are no Support / Concerned / Oppose controls here: provincial voting waits for the authenticated reactions system.
  */
-export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictionName, loadRecords, now }) {
+export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictionName, loadRecords, loadNews, now }) {
   const [tab, setTab] = useState(null);
   const [data, setData] = useState({});
   const [loading, setLoading] = useState(false);
+  const [newsShown, setNewsShown] = useState(NEWS_PAGE);
+  const hasNews = !!provincialNewsDocId(jurisdictionId) && typeof loadNews === 'function';
   const official = officialFor(jurisdictionId);
   const place = jurisdictionName || 'this jurisdiction';
 
   const openTab = async (next) => {
     if (tab === next) { setTab(null); return; }
     setTab(next);
-    if (next === 'news' || data[next]) return;
+    if (data[next] !== undefined || (next === 'news' && !hasNews)) return;
     setLoading(true);
     try {
+      if (next === 'news') {
+        const doc = await loadNews();
+        setData((prev) => ({ ...prev, news: doc || null }));
+        return;
+      }
       const records = await loadRecords(next);
       setData((prev) => ({ ...prev, [next]: Array.isArray(records) ? records : [] }));
     } catch (err) {
       console.warn('[province-legislative]', err && (err.message || err));
-      setData((prev) => ({ ...prev, [next]: [] }));
+      setData((prev) => ({ ...prev, [next]: next === 'news' ? null : [] }));
     } finally {
       setLoading(false);
     }
@@ -102,11 +113,61 @@ export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictio
     );
   };
 
+  const newsCard = (n) => {
+    const type = newsTypeLabel(n.type);
+    return (
+      <div key={n.id} data-testid="ca-province-news-item" className="bg-white rounded-xl shadow-md border-2 border-transparent p-4">
+        <div className="flex items-center gap-2 mb-2 flex-wrap">
+          {type && <span className="bg-purple-100 text-purple-800 px-3 py-1 rounded-full text-xs font-bold">{type}</span>}
+          <span className="ml-auto text-xs text-gray-500 flex items-center gap-1" data-testid="ca-province-news-date">
+            <Calendar className="w-3 h-3" />{formatDay(n.published_date)}
+          </span>
+        </div>
+        <h3 className="font-bold text-gray-800 text-sm leading-snug mb-1">
+          <a href={n.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{n.title}</a>
+        </h3>
+        {n.department && <p className="text-xs text-gray-500 mb-1" data-testid="ca-province-news-department">{n.department}</p>}
+        {n.excerpt && <p className="text-sm text-gray-700 leading-relaxed mt-1" data-testid="ca-province-news-excerpt">{n.excerpt}</p>}
+        <p className="text-xs mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          <OfficialLink href={n.url}>Read the release on {jurisdictionId === 'CA-ON' ? 'news.ontario.ca' : 'saskatchewan.ca'}</OfficialLink>
+          {n.url_fr && <span lang="fr"><OfficialLink href={n.url_fr}>Version française</OfficialLink></span>}
+        </p>
+      </div>
+    );
+  };
+
+  const newsBody = () => {
+    const doc = data.news;
+    const items = provincialNewsItems(jurisdictionId, doc);
+    const src = provincialNewsSource(jurisdictionId, doc, now);
+    if (!items.length || !src) return unavailable('news');
+    const name = src.homeUrl ? <OfficialLink href={src.homeUrl}>{src.name || official?.newsName}</OfficialLink> : (src.name || 'the official newsroom');
+    const checked = src.checkedAt && formatDay(src.checkedAt);
+    return (
+      <div className="space-y-3">
+        {src.stale
+          ? <Notice tone="amber" testId="ca-province-news-freshness">This list was last checked {checked ? `on ${checked}` : 'at an unknown date'} and may be missing recent releases. See {name} for the latest.</Notice>
+          : <Notice testId="ca-province-news-freshness">Official releases from {name}{checked ? `, checked ${checked}` : ''}. {items.some((n) => n.excerpt) ? 'Titles and excerpts appear as published.' : 'Titles appear as published.'}</Notice>}
+        {items.slice(0, newsShown).map(newsCard)}
+        {items.length > newsShown && (
+          <button type="button" onClick={() => setNewsShown((v) => v + NEWS_PAGE)} className="w-full text-sm font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 rounded-xl py-2">
+            Show more ({items.length - newsShown} remaining)
+          </button>
+        )}
+        <Notice testId="ca-province-news-attribution">
+          {src.attribution && <span className="font-semibold">{src.attribution}. </span>}
+          Reproduced from official government sources for information; not an official version. Civic Voice is not affiliated with or endorsed by the government.
+          {src.termsUrl && <> <OfficialLink href={src.termsUrl}>Copyright terms</OfficialLink></>}
+        </Notice>
+      </div>
+    );
+  };
+
   const body = () => {
     if (loading) {
       return <p className="text-xs text-gray-500 flex items-center gap-2 px-2"><span className="w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin inline-block" />Loading…</p>;
     }
-    if (tab === 'news') return unavailable('news');
+    if (tab === 'news') return hasNews ? newsBody() : unavailable('news');
     const records = data[tab] || [];
     if (!records.length) return unavailable(tab);
     const shown = sortBills(records).slice(0, SHOWN);
