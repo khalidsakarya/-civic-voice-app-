@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   isManagedCourtDoc, formatDate, formatDateRange, judgeIndex, panelNames, outcomeOf, safeCourtLink, judgmentYears, filterJudgments,
-  upcomingHearings, SCC_TERMS_URL, SCC_JUDGMENTS_URL, SCC_HEARINGS_URL, SCC_JUDGES_URL, SCC_DECISIONS_URL,
+  upcomingHearings, SCC_TERMS_URL, SCC_JUDGMENTS_URL, SCC_HEARINGS_URL, SCC_JUDGES_URL, SCC_DECISIONS_URL, ottawaDateOf,
 } from '../utils/canadianSupremeCourt';
 
 const Ext = ({ href, children }) => {
@@ -134,7 +134,8 @@ export default function CaSupremeCourt({ doc = null, status = 'idle', onBack = (
   const [tab, setTab] = useState('judgments');
   const ready = isManagedCourtDoc(doc);
   const loading = status === 'idle' || status === 'loading';
-  const retrieved = ready ? formatDate(doc.data_source_retrieved_at || (doc.data_refresh && doc.data_refresh.refreshed_at)) : '';
+  // The Ottawa date of the check (an evening check in Ottawa is already the next day in UTC).
+  const retrieved = ready ? formatDate(ottawaDateOf(doc.data_source_retrieved_at || (doc.data_refresh && doc.data_refresh.refreshed_at))) : '';
   return (
     <div className="min-h-screen bg-gray-50" data-testid="ca-supreme-court">
       <div className="bg-white shadow-sm sticky top-0 z-10">

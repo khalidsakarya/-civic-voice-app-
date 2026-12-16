@@ -96,6 +96,13 @@ describe('Supreme Court of Canada helpers', () => {
 });
 
 describe('CaSupremeCourt page', () => {
+  test('"Last verified" shows the Ottawa date, not the UTC date, for an evening check', () => {
+    // 7:21 pm in Ottawa on December 11 is already December 12 in UTC.
+    const at = '2026-12-12T00:21:00.000Z';
+    render(<CaSupremeCourt doc={{ ...courtDoc(), data_source_retrieved_at: at, data_refresh: { ...courtDoc().data_refresh, refreshed_at: at } }} status="ready" now={NOW} />);
+    expect(screen.getByTestId('ca-scc-asof').textContent).toContain('Last verified against the Court\'s website December 11, 2026');
+  });
+
   test('judgments: citation, date, dockets, panel, recorded outcome and official links; the latest year first', () => {
     render(<CaSupremeCourt doc={courtDoc()} status="ready" now={NOW} />);
     const cards = screen.getAllByTestId('ca-scc-judgment');
