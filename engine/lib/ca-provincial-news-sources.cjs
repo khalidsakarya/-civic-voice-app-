@@ -172,7 +172,10 @@ const SOURCES = Object.freeze({
     checks: { minimum: 10, staleWarnDays: 7, staleErrorDays: 21 },
     writes_approved: true,
     excerpts: true,
-    withhold_title: null,
+    // Coroner's inquests and similar investigations into an individual's death name the person who died; withheld
+    // (decision 2026-12-16). Narrow on purpose: other releases that mention people are kept. Stored items matching this
+    // fail item validation, so a refresh also drops them from the managed document.
+    withhold_title: /\b(?:inquests?|investigations?)\s+into\s+the\s+deaths?\s+of\b|\bcoroner[’']?s\s+inquests?\b/i,
     attribution: (year) => `© King’s Printer for Ontario, ${year}`,
   },
   'CA-BC': {

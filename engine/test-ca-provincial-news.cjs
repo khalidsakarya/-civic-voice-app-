@@ -132,6 +132,52 @@ test('Saskatchewan conditions: no excerpts, Crown copyright credit, items about 
   assert.strictEqual(build('CA-ON').source.attribution, '© King’s Printer for Ontario, 2026');
 });
 
+test('Ontario: inquest and death-investigation notices withheld; other releases naming people kept', () => {
+  const re = S.SOURCES['CA-ON'].withhold_title;
+  for (const t of [
+    'Inquest into the Death of Ricardo Miraballes Announced',
+    'Date Announced for the Inquest into the Death of Seyed-Amir Hashemi',
+    'Inquest into the Death of Tina Ashford announced',
+    'Inquest into the Death of Clarence Strong Announced',
+    'Joint Inquest into the Deaths of Two Workers Announced',
+    'Coroner’s Inquest Scheduled in Thunder Bay',
+  ]) assert.ok(re.test(t), t);
+  for (const t of [
+    'Premier Ford Issues Statement on Changes to Cabinet',
+    'Ontario Premier Doug Ford and Unifor National President Lana Payne: Companies that build in Canada with Canadian Workers Should Get Every Advantage to Succeed',
+    'Minister Jones to Hold a Press Conference',
+    'Ontario Marks the National Day of Remembrance and Action on Violence Against Women',
+    'Ontario Appoints New Chief Coroner',
+    'Ontario Investing in Mental Health Supports to Protect Public Safety Personnel',
+  ]) assert.ok(!re.test(t), t);
+});
+
+test('Ontario refresh drops the four stored inquest records and keeps every other record and id', () => {
+  const base = build('CA-ON');
+  const inquests = [
+    ['1008376', 'inquest-into-the-death-of-ricardo-miraballes-announced', 'Inquest into the Death of Ricardo Miraballes Announced'],
+    ['1008375', 'date-announced-for-the-inquest-into-the-death-of-seyed-amir-hashemi', 'Date Announced for the Inquest into the Death of Seyed-Amir Hashemi'],
+    ['1008374', 'inquest-into-the-death-of-tina-ashford-announced', 'Inquest into the Death of Tina Ashford announced'],
+    ['1008305', 'inquest-into-the-death-of-clarence-strong-announced', 'Inquest into the Death of Clarence Strong Announced'],
+  ].map(([n, slug, title], i) => {
+    const url = `https://news.ontario.ca/en/release/${n}/${slug}`;
+    return { ...base.items[0], id: P.itemId('CA-ON', url), title, excerpt: 'A coroner’s inquest will examine the circumstances of the death.', department: 'Ministry of the Solicitor General', published_at: `2026-12-0${i + 1}T10:00:00-05:00`, published_date: `2026-12-0${i + 1}`, url, url_fr: null };
+  });
+  // The stored document as imported on 2026-12-15 (inquests included), and a feed that still lists them.
+  const stored = JSON.parse(JSON.stringify(managed('CA-ON', { ...base, items: [...base.items, ...inquests].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)) })));
+  const fresh = [...P.normalize('CA-ON', S.parseOntario([ON]), { retrievedAt: RETRIEVED }).items];
+  const withInquestsInFeed = P.normalize('CA-ON', [...S.parseOntario([ON]), ...inquests.map((x) => ({ ...x, type: 'news_release' }))], { retrievedAt: RETRIEVED });
+  assert.strictEqual(withInquestsInFeed.withheld, 4);
+  assert.deepStrictEqual(withInquestsInFeed.items.map((i) => i.id), fresh.map((i) => i.id));
+  const built = P.buildDocument('CA-ON', { fresh: withInquestsInFeed.items, stored, retrievedAt: RETRIEVED });
+  const ids = built.doc.items.map((i) => i.id);
+  for (const x of inquests) assert.ok(!ids.includes(x.id), `${x.title} removed`);
+  assert.deepStrictEqual([...ids].sort(), base.items.map((i) => i.id).sort(), 'every other record and id preserved');
+  assert.deepStrictEqual(P.validateDocument('CA-ON', built.doc).errors, []);
+  assert.ok(P.validateDocument('CA-ON', stored).errors.some((e) => /identifiable individual/.test(e)), 'the old document no longer validates');
+  assert.notStrictEqual(P.contentHash(built.doc), P.contentHash(stored), 'so the refresh writes');
+});
+
 test('structure changes throw instead of producing partial data', () => {
   assert.throws(() => S.parseOntario(['{"items":[]}']), /unexpected structure/);
   assert.throws(() => S.parseOntario([JSON.stringify({ data: [{ id: 1 }], meta: {} })]), /without clean_title/);
