@@ -28,10 +28,12 @@ const Notice = ({ tone = 'gray', children, testId }) => (
  * `loadRecords(kind)` returns the stored bill records for 'bills' or 'laws' (the caller owns the Firestore query).
  * `loadNews()` returns the province's managed news document ({ id, ...data }) or null; it is only called for provinces
  * with imported news (see utils/caProvincialNews), once, when the News tab first opens.
+ * `loadSource()` returns the bills provenance document (subnational_bills/{CA-XX}/bills/_source) or null; it is only called
+ * for jurisdictions whose bills are refreshed from the official index (`billsUpdated`), once, with the first bill tab.
  * Shows only what the records contain, each record's official link, and when the records were collected.
  * There are no Support / Concerned / Oppose controls here: provincial voting waits for the authenticated reactions system.
  */
-export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictionName, loadRecords, loadNews, now }) {
+export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictionName, loadRecords, loadNews, loadSource, now }) {
   const [tab, setTab] = useState(null);
   const [data, setData] = useState({});
   const [loading, setLoading] = useState(false);
@@ -51,8 +53,14 @@ export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictio
         setData((prev) => ({ ...prev, news: doc || null }));
         return;
       }
-      const records = await loadRecords(next);
-      setData((prev) => ({ ...prev, [next]: Array.isArray(records) ? records : [] }));
+      const wantSource = official && official.billsUpdated && typeof loadSource === 'function' && data.source === undefined;
+      const [records, source] = await Promise.all([
+        loadRecords(next),
+        wantSource ? loadSource().catch(() => null) : Promise.resolve(data.source),
+      ]);
+      // Only bill records: the _source provenance document (or anything else without a bill number) is never listed.
+      const bills = Array.isArray(records) ? records.filter((r) => r && typeof r.bill_number === 'string' && r.bill_number.trim()) : [];
+      setData((prev) => ({ ...prev, [next]: bills, source: source || null }));
     } catch (err) {
       console.warn('[province-legislative]', err && (err.message || err));
       setData((prev) => ({ ...prev, [next]: next === 'news' ? null : [] }));
@@ -77,9 +85,23 @@ export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictio
   );
 
   const freshnessNote = (records) => {
-    const { collectedAt, stale } = snapshotFreshness(records, now);
+    const checked = official && official.billsUpdated ? data.source : null;
+    const { collectedAt, stale } = snapshotFreshness(records, now, checked);
     const when = collectedAt && formatDay(collectedAt);
     const source = official ? <OfficialLink href={official.bills}>{official.legislature}</OfficialLink> : 'the legislature';
+    if (checked && when) {
+      return (
+        <Notice tone={stale ? 'amber' : 'gray'} testId="ca-province-legislative-freshness">
+          {stale
+            ? <>Last checked against the {source} on {when}. It may not reflect the latest stages; check current status with the legislature.</>
+            : <>Checked {when} against the {source}.</>}
+          <span className="block mt-1">
+            Bill titles, numbers, stages and dates from the {official.legislature}. Reproduced for non-commercial use; not an official version.
+            {official.billsTerms && <> <OfficialLink href={official.billsTerms}>Copyright terms</OfficialLink></>}
+          </span>
+        </Notice>
+      );
+    }
     if (!when) {
       return <Notice tone="amber" testId="ca-province-legislative-freshness">These records have no collection date, so they may be out of date. Check current status with the {source}.</Notice>;
     }

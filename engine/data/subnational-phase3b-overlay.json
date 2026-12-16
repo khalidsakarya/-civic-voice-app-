@@ -46,7 +46,8 @@
     "leader_since": "2021-08-31",
     "officialWebsite": "https://premier.novascotia.ca/",
     "legislatureWebsite": "https://nslegislature.ca/",
-    "_sources": "Premier Tim Houston — premier.novascotia.ca (May 2026)."
+    "_sources": "Premier Tim Houston — premier.novascotia.ca (May 2026); name, start date and biography rechecked against premier.novascotia.ca 2026-12-16 (engine/correct-ca-ns-government.cjs).",
+    "_verified_fields": ["leader_name", "leader_since", "leader_bio"]
   },
   "CA-NT": {
     "leader_name": "R.J. Simpson",

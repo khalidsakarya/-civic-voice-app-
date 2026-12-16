@@ -7,7 +7,11 @@
  * bills page is offered instead. Nothing here invents a date, a status or a link.
  */
 
-/** Official pages per jurisdiction: bills list, government news, and the hosts a bill link may point at. */
+/**
+ * Official pages per jurisdiction: bills list, government news, and the hosts a bill link may point at.
+ * `billsUpdated`: bills are refreshed from the official index (engine/ca-provincial-bills-update.cjs), which records each
+ * check in subnational_bills/{CA-XX}/bills/_source; `billsTerms` is the legislature's reuse terms page.
+ */
 export const CA_PROVINCE_OFFICIAL = {
   'CA-ON': { legislature: 'Legislative Assembly of Ontario', bills: 'https://www.ola.org/en/legislative-business/bills/current', news: 'https://news.ontario.ca/en', newsName: 'Ontario Newsroom', hosts: ['ola.org'] },
   'CA-QC': { legislature: 'Assemblée nationale du Québec', bills: 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/index.html', news: 'https://www.quebec.ca/nouvelles', newsName: 'Québec.ca — Nouvelles', hosts: ['assnat.qc.ca'] },
@@ -15,7 +19,7 @@ export const CA_PROVINCE_OFFICIAL = {
   'CA-AB': { legislature: 'Legislative Assembly of Alberta', bills: 'https://www.assembly.ab.ca/assembly-business/bills/bills-by-legislature', news: 'https://www.alberta.ca/news', newsName: 'Alberta news', hosts: ['assembly.ab.ca'] },
   'CA-MB': { legislature: 'Legislative Assembly of Manitoba', bills: 'https://web2.gov.mb.ca/bills/', news: 'https://news.gov.mb.ca/news/index.html', newsName: 'Manitoba news releases', hosts: ['web2.gov.mb.ca', 'gov.mb.ca'] },
   'CA-SK': { legislature: 'Legislative Assembly of Saskatchewan', bills: 'https://www.legassembly.sk.ca/legislative-business/bills/', news: 'https://www.saskatchewan.ca/government/news-and-media', newsName: 'Saskatchewan news and media', hosts: ['legassembly.sk.ca'] },
-  'CA-NS': { legislature: 'Nova Scotia Legislature', bills: 'https://nslegislature.ca/legislative-business/bills-statutes/bills', news: 'https://news.novascotia.ca/', newsName: 'Nova Scotia news', hosts: ['nslegislature.ca'] },
+  'CA-NS': { legislature: 'Nova Scotia Legislature', bills: 'https://nslegislature.ca/legislative-business/bills-statutes/bills', news: 'https://news.novascotia.ca/', newsName: 'Nova Scotia news', hosts: ['nslegislature.ca'], billsUpdated: true, billsTerms: 'https://nslegislature.ca/legal/copyright' },
   'CA-NB': { legislature: 'Legislative Assembly of New Brunswick', bills: 'https://www.legnb.ca/en/legislation/bills', news: 'https://www.gnb.ca/news', newsName: 'Government of New Brunswick news', hosts: ['legnb.ca'] },
   'CA-NL': { legislature: 'House of Assembly of Newfoundland and Labrador', bills: 'https://www.assembly.nl.ca/HouseBusiness/Bills/', news: 'https://www.gov.nl.ca/releases/', newsName: 'Government of Newfoundland and Labrador news releases', hosts: ['assembly.nl.ca'] },
   'CA-PE': { legislature: 'Legislative Assembly of Prince Edward Island', bills: 'https://www.assembly.pe.ca/legislative-business/house-records/bills', news: 'https://www.princeedwardisland.ca/en/news', newsName: 'Government of Prince Edward Island news', hosts: ['assembly.pe.ca'] },
@@ -100,10 +104,13 @@ export function billStatusLabel(s) {
 }
 
 /**
- * When the records were collected (newest valid `last_updated`) and whether that is recent.
+ * When the records were collected and whether that is recent: the updater's last check (`source.checked_at`, from the
+ * _source document) when there is one, otherwise the newest valid `last_updated` among the records.
  * @returns {{ collectedAt: string|null, stale: boolean }}
  */
-export function snapshotFreshness(records, now = new Date()) {
+export function snapshotFreshness(records, now = new Date(), source = null) {
+  const checked = source && typeof source.checked_at === 'string' ? Date.parse(source.checked_at) : NaN;
+  if (!Number.isNaN(checked)) return { collectedAt: new Date(checked).toISOString(), stale: now.getTime() - checked > FRESH_DAYS * 86400000 };
   let newest = null;
   for (const r of Array.isArray(records) ? records : []) {
     const t = r && typeof r.last_updated === 'string' ? Date.parse(r.last_updated) : NaN;

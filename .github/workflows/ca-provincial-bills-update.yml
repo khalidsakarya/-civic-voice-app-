@@ -1,0 +1,119 @@
+# Daily refresh of provincial / territorial bills in Firestore from the legislature's official bill index:
+# subnational_bills/CA-NS/bills/bill-<n> and subnational_bills/CA-NS/bills/_source. Script:
+# engine/ca-provincial-bills-update.cjs; source adapter and terms: engine/lib/ca-provincial-bills.cjs.
+#
+# - Nova Scotia only (SRC-NS-001): one request to the Legislature's bill status table per run; individual bill pages are
+#   not fetched. Reproduced for non-commercial use under https://nslegislature.ca/legal/copyright, with attribution.
+# - DISABLED BY DEFAULT: scheduled runs do nothing until the repository variable CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED
+#   is 'true'. Turn it on only after the first import has been verified.
+# - Manual runs default to "check": nothing is written.
+# - "write" refreshes after the first import only: bills whose title, stage, date or link changed are written, new bills
+#   are created, and _source records the check. The first import is refused here: it applies the reviewed plan with its
+#   approved hash (--plan, --approved-sha256), run once by hand after approval.
+# - A bill that disappears, a bill losing Royal Assent, a new session, an unknown stage, a bad date or an implausible
+#   count writes nothing and fails the run. Never deletes.
+# - Firebase credentials come only from the FIREBASE_SERVICE_ACCOUNT_JSON secret of the existing "unemployment-updates"
+#   environment, written to a private temp file for the run and deleted at the end; never printed.
+
+name: Update provincial bills
+
+on:
+  schedule:
+    # Once a day at 23:20 UTC (evening in Nova Scotia, after the House sits): one request, one collection read, writes
+    # only for changed bills.
+    - cron: '20 23 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = download, validate and compare only (nothing is written); write = update bills that changed'
+        type: choice
+        options:
+          - check
+          - write
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ca-provincial-bills-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Check and refresh provincial bills
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: unemployment-updates
+    steps:
+      # Actions are pinned to full commit SHAs (checkout v4.2.2, setup-node v4.4.0, upload-artifact v4.6.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Set the report and backup directories
+        run: |
+          echo "REPORT_DIR=$RUNNER_TEMP/provincial-bills-run" >> "$GITHUB_ENV"
+          echo "CIVIC_VOICE_BACKUP_DIR=$RUNNER_TEMP/provincial-bills-run/backup" >> "$GITHUB_ENV"
+
+      - name: Decide mode
+        id: args
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$EVENT" = "schedule" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "${INPUT_MODE:-check}" = "write" ]; }; then flags="--write"; fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
+      - name: Write Firebase credentials to a private temp file
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT_JSON secret is not set for the unemployment-updates environment."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Run the provincial bills refresh (validation and project safeguards apply)
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        # FLAGS is empty or the fixed word --write (see above), so it is intentionally unquoted.
+        run: node engine/ca-provincial-bills-update.cjs --report-dir="$REPORT_DIR" $FLAGS
+
+      - name: Publish the job summary
+        if: always()
+        run: |
+          if [ -f "$REPORT_DIR/provincial-bills-summary.md" ]; then
+            cat "$REPORT_DIR/provincial-bills-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced. See the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: provincial-bills-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/provincial-bills-run/*.json
+            ${{ runner.temp }}/provincial-bills-run/*.md
+            ${{ runner.temp }}/provincial-bills-run/backup
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the credentials file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
