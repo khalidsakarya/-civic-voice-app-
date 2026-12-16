@@ -38,7 +38,7 @@ const page = (rows, session = 'Assembly 65, Session 1') => `<!DOCTYPE html><html
 <table class="views-table cols-5"><thead><tr><th>Name</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></body></html>`;
 const rows = (count, over = {}) => Array.from({ length: count }, (_, i) => ({ n: i, ...(over[i] || {}) }));
 
-function fakeDb(initial = {}) {
+function fakeDb(initial = {}, { onTransaction = null } = {}) {
   const store = new Map(Object.entries(initial));
   const docRef = (p) => ({
     id: p.split('/').pop(), path: p,
@@ -53,6 +53,7 @@ function fakeDb(initial = {}) {
     store,
     collection: colRef,
     runTransaction: async (fn) => {
+      if (onTransaction) onTransaction(store);
       const writes = [];
       await fn({
         get: async (ref) => snap(ref.path),
@@ -179,6 +180,23 @@ test('a plan is refused when a bill it updates changed after it was made', async
   const r = await run(db, '', { write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
   assert.strictEqual(r.written, 0);
   assert.match(r.error, /changed since the plan was made/);
+});
+
+test('atomic: a bill changed by someone else just before the commit stops the whole write; zero bills and no _source are written', async () => {
+  const initial = {};
+  for (let n = 0; n < 260; n += 1) initial[`${BILLS}/bill-${n}`] = stored(n);
+  const dir = tmp();
+  const check = await run(fakeDb(initial), page(rows(260, { 5: { key: 'RA' } })), { reportDir: dir });
+  assert.strictEqual(check.updates, 260);
+  // The last bill in the plan is edited elsewhere after the comparison, when the transaction starts.
+  const db = fakeDb(initial, { onTransaction: (store) => store.set(`${BILLS}/bill-259`, stored(259, { title: 'Edited elsewhere' })) });
+  const before = JSON.stringify([...db.store].filter(([k]) => k !== `${BILLS}/bill-259`));
+  const r = await run(db, '', { write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'FAILED');
+  assert.match(r.error, /bill-259 changed after it was compared; nothing written/);
+  assert.strictEqual(JSON.stringify([...db.store].filter(([k]) => k !== `${BILLS}/bill-259`)), before);
+  assert.strictEqual(db.store.get(`${BILLS}/bill-5`).status, 'in_progress');
+  assert.strictEqual(db.store.has(`${BILLS}/_source`), false);
 });
 
 (async () => {
