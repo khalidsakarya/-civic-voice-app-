@@ -258,6 +258,8 @@ function normalizeRecord(docId, raw) {
   const lpfa = optTrim(raw.leader_profile_fetched_at);
   if (lpfa) rec.leader_profile_fetched_at = lpfa;
   if (raw.leader_profile_live === true) rec.leader_profile_live = true;
+  const giv = optTrim(raw.government_info_verified_at);
+  if (giv) rec.government_info_verified_at = giv;
 
   return /** @type {SubnationalJurisdictionRecord} */ (rec);
 }

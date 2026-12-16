@@ -66,6 +66,9 @@ jobs:
       # Yukon / Nunavut premier correction: plan, hash-gated write, backup, and the guards that keep it from being undone (in-memory; no network).
       - name: Yukon and Nunavut premier correction
         run: node engine/test-ca-yt-nu-premier-correction.cjs
+      # Nova Scotia government information correction: plan, refusals, hash-gated write, backup, read-back, overlay guard (in-memory; no network).
+      - name: Nova Scotia government correction
+        run: node engine/test-ca-ns-government-correction.cjs
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs
@@ -105,6 +108,9 @@ jobs:
       # Provincial government news (ON, BC, SK): parsers on recorded feeds, duplicates, merging, guarded writes (no network).
       - name: Canadian provincial news pipeline
         run: node engine/test-ca-provincial-news.cjs
+      # Provincial bills (Nova Scotia): index parsing, stage mapping, validation, approved first import, change-only refresh (no network).
+      - name: Canadian provincial bills pipeline
+        run: node engine/test-ca-provincial-bills.cjs
       # Official MP roster pipeline: normalisation, voteId preservation, read-only comparison, guarded writer (fixtures and fakes).
       - name: MP roster pipeline
         run: node engine/test-mp-roster.cjs

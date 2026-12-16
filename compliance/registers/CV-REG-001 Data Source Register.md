@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.25 |
+| **Version** | 0.26 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -498,6 +498,37 @@ to display factual data.
 
 ---
 
+### Nova Scotia Sources
+
+| Field | SRC-NS-001 |
+|---|---|
+| **Source ID** | SRC-NS-001 |
+| **Jurisdiction** | Nova Scotia |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill status) |
+| **Source Name** | Nova Scotia Legislature — Bills and Statutes, bill status table (current session) |
+| **Source Owner** | Nova Scotia House of Assembly (Office of the Speaker; statutes: Office of the Legislative Counsel) |
+| **Source URL** | https://nslegislature.ca/legislative-business/bills-statutes/bills (redirects to the current session, Assembly 65, Session 1) |
+| **Licence / Terms** | https://nslegislature.ca/legal/copyright — material may be reproduced for non-commercial use; commercial use requires the Speaker's approval (statutes: Chief Legislative Counsel). Copyright held by the Nova Scotia House of Assembly on behalf of the Crown. The Speaker's Crest is reserved and is not used. |
+| **Licence Status** | **Approved for non-commercial use** (founder decision 2026-12-16) under the Nova Scotia Legislature's published terms, subject to confirming the applicable attribution and reuse conditions. This is Civic Voice's operating decision, not permission granted by the Legislature. Commercial redistribution requires reassessment and any necessary permission. |
+| **Reporting Period** | Current session (Assembly 65, Session 1: bills 0–308 as of 2026-12-16) |
+| **Update Frequency** | As the House sits (stages change on sitting days) |
+| **App Update Frequency** | Daily (.github/workflows/ca-provincial-bills-update.yml), disabled until the first import is verified (repository variable CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED) |
+| **Fetch Method** | One request per run to the bill status table (HTML; robots.txt Crawl-delay 10 respected). Individual bill pages are not fetched, so sponsor and introduction date are not collected. engine/lib/ca-provincial-bills.cjs, engine/ca-provincial-bills-update.cjs |
+| **Machine Readable?** | Partial — structured HTML table |
+| **Personal Information Risk** | Low — bill titles and stages; no personal information collected |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage key mapped to a status (1/2/3 readings, LA/PB/PL/WH committees, RA Royal Assent); "Month D, YYYY" → YYYY-MM-DD; titles unchanged; official bill link kept. No summaries, scores or votes. |
+| **Display Location in App** | Nova Scotia province page — Recent Bills and New Laws tabs (attribution, check date and terms link shown with the records) |
+| **Firestore Collection** | subnational_bills/CA-NS/bills/bill-&lt;n&gt; (existing ids preserved) and subnational_bills/CA-NS/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-16 (read-only check: 309 bills, 43 Royal Assent) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a new session, a bill disappearing, a bill losing Royal Assent or an unknown stage (the updater stops and writes nothing) |
+| **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Nova Scotia Legislature. Reproduced for non-commercial use; not an official version." with a link to the copyright terms. The exact attribution and reuse conditions still need to be confirmed against the Legislature's terms before this entry is marked Verified. |
+
+---
+
 ## Attribution Statements
 
 The following attribution statements are the approved formats for sources in this
@@ -647,3 +678,4 @@ fetched date for each cycle.
 | 0.23 | 2026-12-13 | Founder / Data Lead | SRC-FED-020 to SRC-FED-022: recorded the approved initial import into `civic-voice-5ea94` (`news_alerts/ca-official-news`, completed 2026-12-13 19:58:22 UTC; plan SHA-256 `f5c4cf17a271e2fbec7aed7c27773b49ffc05be2eb41b9b23703e9364bd8e76a`; content SHA-256 `62198d89259efa2d66e6d6c6a59a88d3d35ca8570fca7c3268831467f6b83814`; 379 records; sources retrieved 2026-12-13 19:48:24 UTC) and its integrity verification as completed. Legacy news and voting records unchanged; automatic refresh remains disabled. Licence Status stays Review Required and Verification Status stays Needs Review for licensing and reuse conditions; a successful import is not a licence verification. |
 | 0.24 | 2026-12-16 | Founder / Data Lead | SRC-FED-017: recorded the Founder's decision to proceed under the Supreme Court of Canada's non-commercial reproduction terms, with conditions (non-commercial operation; official factual case details and links only; the Court identified as the source; not presented as an official publication; no Case in Brief text, judgment text, biographies or portraits; licence reassessment and, where applicable, the Court's written permission before any commercial redistribution). Licence status Review Required → Approved for non-commercial use. Verification status unchanged (Needs Review) until the first import is approved and verified. |
 | 0.25 | 2026-12-16 | Founder / Data Lead | SRC-FED-017: first import approved, applied and verified in `civic-voice-5ea94` (plan SHA-256 dc2c4e78b89114826132d038945e8acd0b63d826897cc9ff6b5c6c476d6d9879; 131 judgments, 19 hearings, 9 current and 2 former judges; content hash match; 0 validation errors or warnings; production read-back equal to the approved plan; live page verified; no other record changed). Verification status Needs Review → Verified. Weekday refresh activation approved. Licence status and non-commercial conditions unchanged. |
+| 0.26 | 2026-12-16 | Founder / Data Lead | SRC-NS-001 added (Nova Scotia Legislature bill status). Licence approved for non-commercial use under the Legislature's published terms, subject to confirming the attribution and reuse conditions; recorded as Civic Voice's operating decision, not permission from the Legislature; commercial redistribution requires reassessment. Verification status Needs Review pending the first import. |

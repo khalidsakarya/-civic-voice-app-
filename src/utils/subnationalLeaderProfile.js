@@ -38,6 +38,7 @@ export function applyLeaderProfileFieldsFromFirestore(out, fsRow) {
     'leader_profile_source_url',
     'leader_profile_fetched_at',
     'leader_profile_live',
+    'government_info_verified_at',
   ];
   for (let i = 0; i < keys.length; i += 1) {
     const k = keys[i];
@@ -57,7 +58,21 @@ export function applyLeaderProfileFieldsFromFirestore(out, fsRow) {
 export function shouldHideSubnationalIllustrativeExplorerNote(item) {
   if (!item || typeof item !== 'object') return false;
   if (item.subnationalId === 'US-CA' && hasLiveOfficialLeaderProfile(item)) return true;
+  // Canadian provinces / territories whose visible government information was checked against official sources and
+  // corrected (the correction script records the date in government_info_verified_at).
+  if (/^CA-[A-Z]{2}$/.test(String(item.subnationalId || '')) && /^\d{4}-\d{2}-\d{2}$/.test(trim(item.government_info_verified_at))) return true;
   return false;
+}
+
+/**
+ * Canadian jurisdictions whose party seat counts are hidden: their standings could not be verified against an official
+ * source, so no counts are shown rather than outdated ones (the legislature's member list is linked instead).
+ */
+export const CA_SEAT_COUNTS_HIDDEN = Object.freeze(['CA-NS']);
+
+/** @param {Record<string, unknown>|null|undefined} item */
+export function hideUnverifiedSeatCounts(item) {
+  return !!item && CA_SEAT_COUNTS_HIDDEN.includes(String(item.subnationalId || ''));
 }
 
 /**

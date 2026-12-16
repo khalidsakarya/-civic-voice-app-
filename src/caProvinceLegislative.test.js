@@ -41,6 +41,21 @@ test('Nova Scotia: records without introduced_date are shown, newest activity fi
   expect(screen.getByTestId('ca-province-legislative-freshness')).toHaveTextContent('Snapshot collected on June 1, 2026. It has not been updated since and may not reflect the current session.');
 });
 
+test('Nova Scotia after the managed import: _source is never listed; the check date, attribution and terms are shown', async () => {
+  const source = { kind: 'ca_provincial_bills_source', jurisdiction: 'CA-NS', checked_at: '2026-12-14T23:20:00.000Z', bill_count: 309 };
+  const loadSource = jest.fn(async () => source);
+  render(<CaProvinceLegislativePanel jurisdictionId="CA-NS" jurisdictionName="Nova Scotia" loadRecords={async () => [...NS, source]} loadSource={loadSource} now={NOW} />);
+  fireEvent.click(screen.getByRole('button', { name: /Recent Bills/ }));
+  expect(await screen.findAllByTestId('ca-province-bill')).toHaveLength(2);
+  const note = screen.getByTestId('ca-province-legislative-freshness');
+  expect(note).toHaveTextContent('Checked December 14, 2026 against the Nova Scotia Legislature.');
+  expect(note).toHaveTextContent('Reproduced for non-commercial use; not an official version.');
+  expect(within(note).getByRole('link', { name: /Copyright terms/ })).toHaveAttribute('href', 'https://nslegislature.ca/legal/copyright');
+  fireEvent.click(screen.getByRole('button', { name: /New Laws/ }));
+  await screen.findAllByTestId('ca-province-bill');
+  expect(loadSource).toHaveBeenCalledTimes(1);
+});
+
 test('Northwest Territories: undated records are shown by bill number and say no date is recorded', async () => {
   setupPanel('CA-NT', 'Northwest Territories', NT);
   fireEvent.click(screen.getByRole('button', { name: /New Laws/ }));
