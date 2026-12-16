@@ -18,7 +18,7 @@
  *
  * Never deletes. A bill that disappears from the index, a bill losing Royal Assent, a new session, an unknown stage,
  * a bad date or an implausible count stops the run with nothing written. Bills are backed up locally before they are
- * changed; each batch is written in a transaction that re-checks every document it touches. Only the index
+ * changed; all bills and _source are re-checked and written in one transaction (all or nothing). Only the index
  * fields (number, title, stage, date, link) are written; other stored fields are kept.
  */
 'use strict';
@@ -31,7 +31,8 @@ const B = require('./lib/ca-provincial-bills.cjs');
 const MANAGED_BY = 'civic-voice-app engine/ca-provincial-bills-update.cjs';
 const REPORT = 'provincial-bills';
 const PLAN_MAX_AGE_MS = 72 * 60 * 60 * 1000;
-const BATCH = 200;
+/** Firestore allows at most 500 writes in one transaction; the bills and _source must fit in one. */
+const MAX_WRITES = 500;
 const JURISDICTION = 'CA-NS';
 
 function parseArgs(argv) {
@@ -149,38 +150,33 @@ async function runUpdate({
     if (!write || !db) { r.status = db ? 'DRY_RUN' : 'NOT_COMPARED'; return r; }
     if (!storedSource && !plan) throw Object.assign(new Error('the first import needs --plan=<reviewed provincial-bills-proposed.json> and --approved-sha256'), { blocked: true });
 
+    if (ops.length + 1 > MAX_WRITES) throw Object.assign(new Error(`${ops.length} bill changes do not fit in one transaction (at most ${MAX_WRITES - 1}); nothing written, needs review`), { blocked: true });
     const changedBefore = ops.filter((o) => o.action === 'update').map((o) => [o.id, stored[o.id]]);
     if (changedBefore.length) {
       await backupWriter({ collection: `${B.COLLECTION}__${jId}__bills`, docId: `bills-before-change`, data: { source: storedSource, bills: Object.fromEntries(changedBefore) }, projectId: r.firebase_project });
     }
 
-    for (let i = 0; i < ops.length; i += BATCH) {
-      const chunk = ops.slice(i, i + BATCH);
-      await db.runTransaction(async (tx) => {
-        const refs = chunk.map((o) => col.doc(o.id));
-        const snaps = await Promise.all(refs.map((ref) => tx.get(ref)));
-        chunk.forEach((o, k) => {
-          const s = snaps[k];
-          if (o.action === 'create' && s.exists) throw new Error(`${o.id} appeared after it was compared; not written`);
-          if (o.action === 'update' && (!s.exists || B.docHash(s.data()) !== B.docHash(stored[o.id]))) throw new Error(`${o.id} changed after it was compared; not written`);
-        });
-        chunk.forEach((o, k) => {
-          if (o.action === 'create') tx.create(refs[k], { ...o.fields, introduced_date: '', sponsor: '', last_updated: startedAt });
-          else tx.update(refs[k], { ...o.fields, last_updated: startedAt });
-        });
-      });
-      r.written += chunk.length;
-    }
-
+    // One transaction: every bill and _source are re-checked first, then all of them are written together, so a failed
+    // check or a failed commit leaves nothing partly applied.
     const srcRef = col.doc(B.SOURCE_DOC_ID);
     await db.runTransaction(async (tx) => {
-      const again = await tx.get(srcRef);
-      if (!storedSource && again.exists) throw new Error('_source appeared after it was compared; not written');
-      if (storedSource && (!again.exists || B.docHash(again.data()) !== B.docHash(storedSource))) throw new Error('_source changed after it was compared; not written');
+      const refs = ops.map((o) => col.doc(o.id));
+      const [again, ...snaps] = await Promise.all([tx.get(srcRef), ...refs.map((ref) => tx.get(ref))]);
+      if (!storedSource && again.exists) throw new Error('_source appeared after it was compared; nothing written');
+      if (storedSource && (!again.exists || B.docHash(again.data()) !== B.docHash(storedSource))) throw new Error('_source changed after it was compared; nothing written');
+      ops.forEach((o, k) => {
+        const snap = snaps[k];
+        if (o.action === 'create' && snap.exists) throw new Error(`${o.id} appeared after it was compared; nothing written`);
+        if (o.action === 'update' && (!snap.exists || B.docHash(snap.data()) !== B.docHash(stored[o.id]))) throw new Error(`${o.id} changed after it was compared; nothing written`);
+      });
+      ops.forEach((o, k) => {
+        if (o.action === 'create') tx.create(refs[k], { ...o.fields, introduced_date: '', sponsor: '', last_updated: startedAt });
+        else tx.update(refs[k], { ...o.fields, last_updated: startedAt });
+      });
       const fields = { ...source, checked_at: startedAt, data_refresh: provenance({ startedAt, env }) };
       if (storedSource) tx.set(srcRef, fields); else tx.create(srcRef, fields);
     });
-    r.written += 1;
+    r.written = ops.length + 1;
 
     // Read back: every planned bill now carries the planned fields.
     const after = await col.get();
