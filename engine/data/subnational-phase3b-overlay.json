@@ -60,10 +60,10 @@
   "CA-NU": {
     "leader_name": "John Main",
     "leader_since": "2025-11-20",
-    "officialWebsite": "https://www.premier.gov.nu.ca/",
-    "legislatureWebsite": "https://assembly.nu.ca/",
-    "_sources": "Premier John Main — sworn in 2025-11-20 (Government of Nunavut, Executive and Intergovernmental Affairs, Our Minister: https://www.gov.nu.ca/en/department-executive-and-intergovernmental-affairs/our-minister); name and date verified by the founder 2026-12-15. Leadership Forum 2025-11-18. Consensus government; no partisan affiliation.",
-    "_verified_fields": ["leader_name", "leader_since"]
+    "officialWebsite": "https://www.gov.nu.ca/",
+    "legislatureWebsite": "https://www.assembly.nu.ca/",
+    "_sources": "Premier John Main — elected by the Nunavut Leadership Forum 2025-11-18, sworn in 2025-11-20 (https://www.premier.gov.nu.ca/en/about/about-the-premier); name and date verified by the founder 2026-12-15; biography checked 2026-12-17. Consensus government; no partisan affiliation.",
+    "_verified_fields": ["leader_name", "leader_since", "leader_bio"]
   },
   "CA-PE": {
     "leader_name": "Rob Lantz",

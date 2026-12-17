@@ -14,6 +14,13 @@
  * the furthest completed step; the page's "Current step" label is not used (it reads "Committee Review" on every bill).
  * Factual legislative metadata only, with attribution and a not-official notice: the Assembly publishes no reuse terms
  * (founder decision 2026-12-16; register entry Needs Review). Bill texts and descriptions are never fetched.
+ *
+ * Nunavut (SRC-NU-001): the Legislative Assembly's single "Bills and Legislation" page (bills currently before the
+ * Assembly, 7th Assembly) with a dated column per step: notice, first and second reading, report from standing
+ * committee, report from Committee of the Whole, third reading, assent. The stage is the furthest dated step. The page
+ * gives no session number, so session is left empty. Bill numbers restart each session, so a stored bill whose first
+ * reading date changes, that disappears, or that loses Royal Assent stops the update for review (a new session may be
+ * reusing the number). Factual metadata only, with attribution (founder decision 2026-12-17; Needs Review).
  */
 'use strict';
 
@@ -77,6 +84,22 @@ const SOURCES = Object.freeze({
     min_bills: 150,
     max_bills: 2000,
     id_pattern: /^bill-\d+_-_\d+_\d+_$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-NU': Object.freeze({
+    id: 'SRC-NU-001',
+    legislature_name: 'Legislative Assembly of Nunavut',
+    index_url: 'https://www.assembly.nu.ca/bills-and-legislation',
+    fetch_hosts: ['www.assembly.nu.ca'],
+    terms_url: null,
+    attribution: 'Bill numbers, titles, stages and stage dates from the Legislative Assembly of Nunavut (assembly.nu.ca). Factual information only; not an official version.',
+    session_label: '7th Legislative Assembly (bills currently before the Assembly; session number not published)',
+    legislature: 7,
+    session: null,
+    min_bills: 1,
+    max_bills: 200,
+    id_pattern: /^bill-\d+$/,
+    parse: parseNuIndex,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
 });
@@ -177,6 +200,84 @@ async function fetchNt(src, { fetchText, sleep }) {
 }
 
 /** Downloads and parses a jurisdiction's index. */
+// Nunavut columns (the table's header ids), in step order; the notice column is read but is not a stage.
+const NU_STEPS = Object.freeze([
+  ['field-first-reading', 'first_reading'],
+  ['field-second-reading', 'second_reading'],
+  ['field-reported', 'committee_review'],
+  ['field-reported-whole', 'committee_of_the_whole_house'],
+  ['field-third-reading', 'third_reading'],
+  ['field-date-of-assent', 'royal_assent'],
+]);
+
+/** The Nunavut bills page: one row per bill with the displayed date of each step (null when blank). */
+function parseNuIndex(html) {
+  const page = String(html || '');
+  const table = /<table class="views-table[\s\S]*?<\/table>/i.exec(page);
+  if (!table) throw new Error('bills page has no bill table');
+  const cols = [...table[0].matchAll(/<th id="view-([a-z-]+)-table-column"/g)].map((m) => m[1]);
+  const need = ['title', 'field-date-of-notice', ...NU_STEPS.map(([c]) => c)];
+  if (need.some((c) => !cols.includes(c))) throw new Error(`bill table columns changed (${cols.join(', ')})`);
+  const body = /<tbody>([\s\S]*?)<\/tbody>/i.exec(table[0]);
+  if (!body) throw new Error('bill table has no rows');
+  const rows = body[1].split(/<tr[^>]*>/).slice(1).map((tr) => {
+    const cell = {};
+    for (const m of tr.matchAll(/<td headers="view-([a-z-]+)-table-column"[^>]*>([\s\S]*?)<\/td>/g)) cell[m[1]] = m[2];
+    const t = cell.title || '';
+    const link = /<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(t);
+    const dates = {};
+    for (const c of need.slice(1)) {
+      const v = clean(cell[c] || '');
+      dates[c] = v || null;
+    }
+    return { number: clean((/<strong>\s*([^<]*)<br/i.exec(t) || [])[1] || ''), href: link ? decode(link[1]) : '', title: link ? clean(link[2]) : '', dates };
+  });
+  return { rows };
+}
+
+function normalizeNu(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const warnings = [];
+  parsed.rows.forEach((r, i) => {
+    const where = `row ${i + 1}`;
+    const m = /^BILL (\d{1,4})$/i.exec(r.number);
+    if (!m) { rejected.push(`${where}: bill number "${r.number}"`); return; }
+    const n = Number(m[1]);
+    const id = `bill-${n}`;
+    if (!/^\/sites\/default\/files\/[^\s"<>?#]+$/.test(r.href)) { rejected.push(`${where}: link ${r.href}`); return; }
+    if (!r.title || r.title.length > 400 || /[<>]/.test(r.title)) { rejected.push(`${where}: title`); return; }
+    const dates = {};
+    for (const [c, k] of [['field-date-of-notice', 'notice'], ...NU_STEPS]) {
+      if (r.dates[c] === null) continue;
+      const d = parseLongDate(r.dates[c]);
+      if (!d) { rejected.push(`${where}: ${c} date "${r.dates[c]}"`); return; }
+      dates[k] = d;
+    }
+    const done = NU_STEPS.map(([, k]) => k).filter((k) => dates[k]);
+    // A bill with notice only has not been introduced yet: listed as notice given, no introduction date.
+    const status = done.length ? done[done.length - 1] : (dates.notice ? 'notice_given' : null);
+    if (!status) { rejected.push(`${where}: no dated step`); return; }
+    const order = NU_STEPS.map(([, k]) => k);
+    const gaps = order.slice(0, order.indexOf(status)).filter((k) => !dates[k] && !['committee_review', 'committee_of_the_whole_house'].includes(k));
+    if (gaps.length) warnings.push(`${id}: ${status} dated but no date for ${gaps.join(', ')}`);
+    if (bills[id]) { rejected.push(`${where}: bill ${n} listed twice`); return; }
+    bills[id] = {
+      bill_number: `Bill ${n}`,
+      title: r.title,
+      status,
+      last_action_date: Object.values(dates).sort().pop(),
+      introduced_date: dates.first_reading || '',
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: `https://${src.fetch_hosts[0]}${r.href}`,
+    };
+  });
+  return { bills, rejected, warnings };
+}
+
 async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const src = SOURCES[jId];
   if (jId === 'CA-NT') return fetchNt(src, { fetchText, sleep });
@@ -241,6 +342,7 @@ function normalizeNt(jId, parsed) {
  */
 function normalize(jId, parsed) {
   if (jId === 'CA-NT') return normalizeNt(jId, parsed);
+  if (jId === 'CA-NU') return normalizeNu(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -287,7 +389,7 @@ const sameManaged = (a, b, fields) => JSON.stringify(managedView(a, fields)) ===
  * @param {Record<string, object>} fresh
  * @param {Record<string, object>} stored bill documents by id (without the _source document)
  */
-function validate(jId, fresh, stored, { today }) {
+function validate(jId, fresh, stored, { today, refresh = false }) {
   const src = SOURCES[jId];
   const errors = [];
   const warnings = [];
@@ -301,6 +403,9 @@ function validate(jId, fresh, stored, { today }) {
   for (const [id, s] of Object.entries(stored)) {
     if (!fresh[id]) { errors.push(`${id} is stored but no longer listed by the source`); continue; }
     if (s.status === 'royal_assent' && fresh[id].status !== 'royal_assent') errors.push(`${id} had Royal Assent but the source now shows ${fresh[id].status}`);
+    // After the first import, a changed first reading date means a different bill under the same id (e.g. a new session
+    // restarting the numbering): stop for review rather than overwrite it.
+    if (refresh && fieldsFor(jId).includes('introduced_date') && s.introduced_date && fresh[id].introduced_date !== s.introduced_date) errors.push(`${id}: first reading changed from ${s.introduced_date} to ${fresh[id].introduced_date || 'none'}; a new session may be reusing the bill number`);
     if (s.last_action_date && fresh[id].last_action_date < s.last_action_date) warnings.push(`${id}: last activity moved back from ${s.last_action_date} to ${fresh[id].last_action_date}`);
   }
   return { errors, warnings };
@@ -355,6 +460,6 @@ function sourceDoc(jId, bills, { checkedAt }) {
 const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jurisdiction, retrieved_at: plan.retrieved_at, content_sha256: plan.content_sha256, ops: plan.ops })));
 
 module.exports = {
-  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseNsIndex, parseNtPage, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, SOURCES, MANAGED_FIELDS,
+  parseLongDate, parseNsIndex, parseNtPage, parseNuIndex, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

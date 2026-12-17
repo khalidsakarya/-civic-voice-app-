@@ -56,6 +56,7 @@ import {
   explorerLegislatureUsesHardcodedFallback,
   hideUnverifiedSeatCounts,
   CA_SEAT_NOTES,
+  CA_DEPUTY_UNCONFIRMED,
   leaderProfilePanelPayloadFromExplorerItem,
 } from './utils/subnationalLeaderProfile';
 import { fetchSubnationalLeaderTransparency } from './firestore/fetchSubnationalLeaderTransparency';
@@ -14154,6 +14155,7 @@ function App() {
     const deputyBio   = item.ltGovBio    || '';
 
     const noDeputy = !deputyName || deputyName.startsWith('—') || deputyName.startsWith('None');
+    const deputyUnconfirmed = noDeputy ? CA_DEPUTY_UNCONFIRMED[item.subnationalId] : null;
 
     const getInitials = (name) => {
       if (!name || name.startsWith('—') || name.startsWith('None')) return '?';
@@ -14281,7 +14283,7 @@ function App() {
                   {noDeputy ? '—' : getInitials(deputyName)}
                 </div>
                 <h3 className="font-bold text-gray-800 text-lg text-center leading-snug">
-                  {noDeputy ? 'No position' : deputyName}
+                  {noDeputy ? (deputyUnconfirmed ? 'Not confirmed' : 'No position') : deputyName}
                 </h3>
                 {!noDeputy && deputyParty && (
                   <span className={`mt-2 text-xs font-bold px-3 py-1 rounded-full ${partyBadge(deputyParty)}`}>
@@ -14292,7 +14294,11 @@ function App() {
                   <p className="text-xs text-gray-400 mt-1.5">In office since {deputySince}</p>
                 )}
               </div>
-              {renderBio(deputyBio || 'No information available for this position.', `${item.name}-deputy`)}
+              {deputyUnconfirmed ? (
+                <p className="text-sm text-gray-600 leading-relaxed" data-testid="deputy-unconfirmed-note">
+                  {deputyUnconfirmed.text}
+                </p>
+              ) : renderBio(deputyBio || 'No information available for this position.', `${item.name}-deputy`)}
               {!noDeputy && <p className="text-xs text-emerald-400 font-semibold mt-3 opacity-0 group-hover:opacity-100 transition-opacity text-right">View full profile →</p>}
             </div>
           </div>

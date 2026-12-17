@@ -68,13 +68,28 @@ export function shouldHideSubnationalIllustrativeExplorerNote(item) {
  * Canadian jurisdictions whose party seat counts are hidden: their standings could not be verified against an official
  * source, so no counts are shown rather than outdated ones (the legislature's member list is linked instead).
  */
-export const CA_SEAT_COUNTS_HIDDEN = Object.freeze(['CA-NS', 'CA-NT']);
+/**
+ * Offices whose current holder is not confirmed by an official source: the card says so instead of naming anyone.
+ * Nunavut: the Commissioner's term ended in 2026 and no successor appointment has been confirmed (founder decision
+ * 2026-12-17).
+ */
+export const CA_DEPUTY_UNCONFIRMED = Object.freeze({
+  'CA-NU': Object.freeze({
+    text: 'No current appointment has been confirmed by an official source. The previous Commissioner’s term ended in 2026; a Deputy Commissioner may act in the meantime.',
+  }),
+});
+
+export const CA_SEAT_COUNTS_HIDDEN = Object.freeze(['CA-NS', 'CA-NT', 'CA-NU']);
 
 /** What to show instead of a seat chart where there are no parties (official explanation and its page). */
 export const CA_SEAT_NOTES = Object.freeze({
   'CA-NT': Object.freeze({
     text: 'The Northwest Territories has a consensus government: there are no political parties, and all 19 Members of the Legislative Assembly are elected as independents.',
     url: 'https://www.ntlegislativeassembly.ca/legislative-business/how-legislative-assembly-works/consensus-government',
+  }),
+  'CA-NU': Object.freeze({
+    text: 'Nunavut has a consensus government: there are no political parties, and the Members of the Legislative Assembly for its 22 constituencies are elected as independents.',
+    url: 'https://www.assembly.nu.ca/sites/default/files/Consensus%20Government%20in%20Nunavut%20-%20English.pdf',
   }),
 });
 

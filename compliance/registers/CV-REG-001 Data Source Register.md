@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.28 |
+| **Version** | 0.29 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -556,6 +556,35 @@ to display factual data.
 | **Manual Review Flag Needed?** | Yes for a new session or assembly, a bill disappearing, a bill losing Royal Assent, unreadable stages or dates (the updater stops and writes nothing) |
 | **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of the Northwest Territories. Factual information only; not an official version." No terms link (none published). Permission inquiry (reuse conditions and automated access) sent to the Assembly 2026-12-17. Pre-launch review item CV-ISS-023: licence status and automated-access permission must be resolved before public launch. |
 
+### Nunavut Sources
+
+| Field | SRC-NU-001 |
+|---|---|
+| **Source ID** | SRC-NU-001 |
+| **Jurisdiction** | Nunavut |
+| **Level** | Territorial |
+| **Data Category** | Territorial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of Nunavut — Bills and Legislation |
+| **Source Owner** | Legislative Assembly of Nunavut |
+| **Source URL** | https://www.assembly.nu.ca/bills-and-legislation (one page: the bills currently before the 7th Legislative Assembly) |
+| **Licence / Terms** | None published. No copyright notice, terms-of-use or reuse page was found on assembly.nu.ca (copyright, terms and disclaimer addresses return 404; checked 2026-12-17). |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-17): bill numbers, titles, stages, stage dates and official links, with attribution and a not-official notice. Bill texts and other material are not reproduced. Civic Voice's operating decision, not permission from the Assembly. |
+| **Reporting Period** | 7th Legislative Assembly — 15 bills as of 2026-12-17 (11 with Royal Assent). The page does not state the session number. |
+| **Update Frequency** | As the House sits |
+| **App Update Frequency** | Daily (.github/workflows/ca-provincial-bills-update.yml), disabled until the first import is verified (repository variable CA_NU_BILLS_AUTO_UPDATE_ENABLED) |
+| **Fetch Method** | One request per run; robots.txt disallows only /node/add/. Bill PDFs are linked, never fetched. engine/lib/ca-provincial-bills.cjs, engine/ca-provincial-bills-update.cjs --jurisdiction=CA-NU |
+| **Machine Readable?** | Partial — structured HTML table with a dated column per step |
+| **Personal Information Risk** | Low — bill titles and stages; no personal information collected |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage = furthest dated step (First Reading, Second Reading, Reported from Standing Committee or from Committee of the Whole → "In committee", Third Reading, Assent → Royal Assent); a bill with only a notice date → "Notice given". Introduced date = First Reading date (the notice date is not used); last action = latest dated step. Assembly 7; session left empty (not published). Titles unchanged; official PDF link kept. |
+| **Display Location in App** | Nunavut page — Recent Bills and New Laws tabs (check date and attribution shown with the records) |
+| **Firestore Collection** | subnational_bills/CA-NU/bills/bill-&lt;n&gt; (existing ids preserved) and subnational_bills/CA-NU/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-17 (read-only check: 15 bills; 4 stored, 11 missing) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — no explicit reuse terms identified; first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a new session (bill numbers restart: a stored bill whose first reading date changes, that disappears or that loses Royal Assent stops the updater, which writes nothing), changed table columns, or unreadable dates |
+| **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of Nunavut. Factual information only; not an official version." No terms link (none published). When a new session starts, the stored bills of the previous session need a reviewed decision (e.g. new ids) before the updater can continue. |
+
 ---
 
 ## Attribution Statements
@@ -710,3 +739,4 @@ fetched date for each cycle.
 | 0.26 | 2026-12-16 | Founder / Data Lead | SRC-NS-001 added (Nova Scotia Legislature bill status). Licence approved for non-commercial use under the Legislature's published terms, subject to confirming the attribution and reuse conditions; recorded as Civic Voice's operating decision, not permission from the Legislature; commercial redistribution requires reassessment. Verification status Needs Review pending the first import. |
 | 0.27 | 2026-12-16 | Founder / Data Lead | SRC-NT-001 added (Legislative Assembly of the Northwest Territories bills index). No reuse terms are published; founder decision: factual legislative metadata only, with attribution and a not-official notice; no bill texts, descriptions or images. Verification status Needs Review. |
 | 0.28 | 2026-12-17 | Founder / Data Lead | SRC-NT-001: first import verified; permission inquiry (reuse and automated access) sent to the Assembly; GitHub Actions refresh blocked by HTTP 403 and kept disabled; remains Needs Review; pre-launch item CV-ISS-023 opened. |
+| 0.29 | 2026-12-17 | Founder / Data Lead | SRC-NU-001 added (Legislative Assembly of Nunavut, Bills and Legislation). No reuse terms are published; founder decision: factual legislative metadata only, with attribution and a not-official notice. Verification status Needs Review. (Version 0.28 is the Northwest Territories access entry, recorded separately.) |

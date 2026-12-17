@@ -154,7 +154,9 @@ test('sources: overlay has the verified Yukon and Nunavut premiers; the "Lib" la
   assert.strictEqual(overlay['CA-NU'].leader_name, 'John Main');
   assert.strictEqual(overlay['CA-NU'].leader_since, '2025-11-20');
   assert.ok(!JSON.stringify(overlay['CA-YT']).includes('"leader_name":"Ranj Pillai"'));
-  for (const id of ['CA-YT', 'CA-NU']) assert.deepStrictEqual(overlay[id]._verified_fields, ['leader_name', 'leader_since']);
+  assert.deepStrictEqual(overlay['CA-YT']._verified_fields, ['leader_name', 'leader_since']);
+  // Nunavut's Premier biography was verified in Stage C (engine/correct-ca-nu-government.cjs) and is protected too.
+  assert.deepStrictEqual(overlay['CA-NU']._verified_fields, ['leader_name', 'leader_since', 'leader_bio']);
   const enrich = fs.readFileSync(path.join(__dirname, 'enrich-subnational-jurisdictions-phase3b.cjs'), 'utf8');
   assert.ok(!/'CA-YT':\s*'Lib'/.test(enrich));
   assert.strictEqual(overlay['CA-YT'].leader_since, C.CORRECTIONS['CA-YT'].leader_since);
@@ -165,7 +167,7 @@ test('leader-profile sync: hand-verified fields are never taken from a scraped p
   const reg = buildLeaderProfileRegistry('2026-12-15T00:00:00.000Z');
   const byId = Object.fromEntries(reg.map((r) => [r.id, r]));
   assert.deepStrictEqual(byId['CA-YT'].verifiedFields, ['leader_name', 'leader_since']);
-  assert.deepStrictEqual(byId['CA-NU'].verifiedFields, ['leader_name', 'leader_since']);
+  assert.deepStrictEqual(byId['CA-NU'].verifiedFields, ['leader_name', 'leader_since', 'leader_bio']);
   assert.deepStrictEqual(byId['CA-ON'].verifiedFields, []);
   const patch = { leader_name: 'Scraped Name', leader_since: '2024-12-03', leader_bio: 'x', leader_profile_live: true };
   assert.deepStrictEqual(omitVerifiedFields(patch, byId['CA-YT'].verifiedFields), ['leader_name', 'leader_since']);
