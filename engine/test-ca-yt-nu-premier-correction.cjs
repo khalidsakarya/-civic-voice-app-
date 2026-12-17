@@ -168,7 +168,7 @@ test('leader-profile sync: hand-verified fields are never taken from a scraped p
   const byId = Object.fromEntries(reg.map((r) => [r.id, r]));
   assert.deepStrictEqual(byId['CA-YT'].verifiedFields, ['leader_name', 'leader_since']);
   assert.deepStrictEqual(byId['CA-NU'].verifiedFields, ['leader_name', 'leader_since', 'leader_bio']);
-  assert.deepStrictEqual(byId['CA-ON'].verifiedFields, []);
+  assert.deepStrictEqual(byId['CA-QC'].verifiedFields, []);
   const patch = { leader_name: 'Scraped Name', leader_since: '2024-12-03', leader_bio: 'x', leader_profile_live: true };
   assert.deepStrictEqual(omitVerifiedFields(patch, byId['CA-YT'].verifiedFields), ['leader_name', 'leader_since']);
   assert.deepStrictEqual(Object.keys(patch), ['leader_bio', 'leader_profile_live']);

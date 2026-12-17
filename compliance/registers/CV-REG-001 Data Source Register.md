@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.31 |
+| **Version** | 0.32 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -643,6 +643,35 @@ to display factual data.
 | **Verification Status** | Needs Review — the Speaker's written consent is a pre-launch item (CV-ISS-025); first import awaits plan approval |
 | **Manual Review Flag Needed?** | Yes for any newer session (the 44th Parliament's first session will stop the updater until a reviewed change), a change to the session's end date, a bill disappearing or losing Royal Assent, a changed first reading date, a changed feed shape, or an unexpected document path |
 | **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of British Columbia. Factual information only; not an official version." |
+
+### Ontario Sources — Legislative Assembly bills
+
+| Field | SRC-ON-001 |
+|---|---|
+| **Source ID** | SRC-ON-001 |
+| **Jurisdiction** | Ontario |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of Ontario — Current bills (official page, saved from a browser) |
+| **Source Owner** | Legislative Assembly of Ontario |
+| **Source URL** | https://www.ola.org/en/legislative-business/bills/current (every bill of the session on one page, each with its dated event history) |
+| **Licence / Terms** | https://www.ola.org/en/office-assembly/copyright-privacy — the Speaker permits displaying, printing, reproducing and otherwise using excerpts without charge if the use is reasonable, fair and non-commercial and credits the Assembly; the permission is not acknowledgement that the use is made under the Assembly's authority; no use of the coat of arms or other Assembly trademarks (checked 2026-12-17). |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-17): bill identifiers, titles, stages, stage dates and official links, with the Assembly credited and a not-official notice. Sponsors, bill texts and other material are not reproduced. Commercial use and authorized automated access are open questions (CV-ISS-027). |
+| **Reporting Period** | 44th Parliament, 1st Session (began April 14, 2025) — 234 bills on 2026-12-17 (174 public, 60 private): 99 Royal Assent, 13 in progress (12 in committee, 1 at second reading), 18 defeated at second reading, 103 at first reading, 1 ruled out of order |
+| **Update Frequency** | Daily while the House sits |
+| **App Update Frequency** | Manual only: a person saves the official page from a browser and runs the updater on that file. No scheduled run and no workflow step (founder decision 2026-12-17). |
+| **Fetch Method** | **None — ola.org refuses automated requests** (HTTP 403 "Access Denied" from its edge network to any non-browser client, including robots.txt; checked 2026-12-17). No access restriction is bypassed: engine/ca-provincial-bills-update.cjs --jurisdiction=CA-ON --from-file=<saved page> reads the saved file and makes no request. |
+| **Machine Readable?** | No — HTML page; no official feed or open dataset (the Ontario Data Catalogue's bill tables are restricted). A saved page must parse completely (every bill block; public bill numbers 1…N without gaps) or nothing is written. |
+| **Personal Information Risk** | Low — bill titles and stages; sponsor names on the page are not stored |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage from the event history: Royal Assent; ruled out of order; defeated (latest event a lost vote); in committee (latest event names a committee); otherwise the furthest reading. Introduced date = First Reading date; last action = latest event date. Ids bill-<n> (public), bill-pr<n> (private); numbers shown as "Bill 148", "Bill PR52". Links: each bill's official page under parliament-44/session-1. Titles unchanged. |
+| **Display Location in App** | Ontario page — Recent Bills and New Laws tabs |
+| **Firestore Collection** | subnational_bills/CA-ON/bills/bill-&lt;id&gt; and subnational_bills/CA-ON/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-17 (official page read in a browser for the assessment; none stored) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — authorized automated access, machine-readable data and reuse terms are open (CV-ISS-027); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a different session note (prorogation, a new session or dissolution), a bill link outside the configured session, an incomplete save, a bill disappearing or losing Royal Assent, a changed first reading date (bill-number reuse), a withdrawn or lapsed bill, or an unknown stage |
+| **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of Ontario. Reproduced for non-commercial use; not an official version." with a link to the copyright terms. |
 ---
 
 ## Attribution Statements
@@ -800,3 +829,4 @@ fetched date for each cycle.
 | 0.29 | 2026-12-17 | Founder / Data Lead | SRC-NU-001 added (Legislative Assembly of Nunavut, Bills and Legislation). No reuse terms are published; founder decision: factual legislative metadata only, with attribution and a not-official notice. Verification status Needs Review. (Version 0.28 is the Northwest Territories access entry, recorded separately.) |
 | 0.30 | 2026-12-17 | Founder / Data Lead | SRC-NL-001 added (House of Assembly of Newfoundland and Labrador, Progress of Bills). Published terms permit excerpting and citing with acknowledgement; commercial use needs the Speaker's written approval. Founder decision: factual legislative metadata only, non-commercial, with attribution and a not-official notice; no Act chapter numbers in v1. Verification status Needs Review; commercial reuse tracked as CV-ISS-024. |
 | 0.31 | 2026-12-17 | Founder / Data Lead | SRC-BC-001 added (Legislative Assembly of British Columbia, Progress of Bills, public JSON feed). Published terms bar reproduction beyond personal use without the Speaker's written consent. Founder decision: factual legislative metadata only, attribution not treated as authorization, no Act chapter numbers; the 43rd Parliament's 2nd Session imported as historical records. Verification status Needs Review; consent tracked as CV-ISS-025. |
+| 0.32 | 2026-12-17 | Founder / Data Lead | SRC-ON-001 added (Legislative Assembly of Ontario, Current bills). ola.org refuses automated requests, so the source is a page saved from a browser (--from-file; no request is made). Published terms permit non-commercial excerpts with credit. Founder decision: factual legislative metadata only; 234 bills of the 44th Parliament, 1st Session; Needs Review (CV-ISS-027). |

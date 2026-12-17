@@ -14,7 +14,7 @@
  * for the Northwest Territories or Nunavut, so their notice says factual information only).
  */
 export const CA_PROVINCE_OFFICIAL = {
-  'CA-ON': { legislature: 'Legislative Assembly of Ontario', bills: 'https://www.ola.org/en/legislative-business/bills/current', news: 'https://news.ontario.ca/en', newsName: 'Ontario Newsroom', hosts: ['ola.org'] },
+  'CA-ON': { legislature: 'Legislative Assembly of Ontario', bills: 'https://www.ola.org/en/legislative-business/bills/current', news: 'https://news.ontario.ca/en', newsName: 'Ontario Newsroom', hosts: ['ola.org'], billsUpdated: true, billsTerms: 'https://www.ola.org/en/office-assembly/copyright-privacy' },
   'CA-QC': { legislature: 'Assemblée nationale du Québec', bills: 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/index.html', news: 'https://www.quebec.ca/nouvelles', newsName: 'Québec.ca — Nouvelles', hosts: ['assnat.qc.ca'] },
   'CA-BC': { legislature: 'Legislative Assembly of British Columbia', bills: 'https://www.leg.bc.ca/parliamentary-business/bills-and-legislation', news: 'https://news.gov.bc.ca/', newsName: 'BC Gov News', hosts: ['leg.bc.ca'], billsUpdated: true,
     // Historical session (founder decision 2026-12-17): shown with the bills so it is not read as the current session.
