@@ -127,6 +127,8 @@ test('helpers: dates, ordering, links and freshness', () => {
   expect(snapshotFreshness([{}], NOW)).toEqual({ collectedAt: null, stale: true });
   expect(billStatusLabel('')).toBeNull();
   expect(billStatusLabel('royal_assent')).toBe('Royal Assent');
+  expect(billStatusLabel('not_passed')).toBe('Did not pass (session ended)');
+  expect(billStatusLabel('committee_review')).toBe('In committee');
   expect(Object.keys(CA_PROVINCE_OFFICIAL)).toHaveLength(13);
   for (const o of Object.values(CA_PROVINCE_OFFICIAL)) {
     expect(o.bills).toMatch(/^https:\/\//);

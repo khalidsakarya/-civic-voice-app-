@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.26 |
+| **Version** | 0.27 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -527,6 +527,35 @@ to display factual data.
 | **Manual Review Flag Needed?** | Yes for a new session, a bill disappearing, a bill losing Royal Assent or an unknown stage (the updater stops and writes nothing) |
 | **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Nova Scotia Legislature. Reproduced for non-commercial use; not an official version." with a link to the copyright terms. The exact attribution and reuse conditions still need to be confirmed against the Legislature's terms before this entry is marked Verified. |
 
+### Northwest Territories Sources
+
+| Field | SRC-NT-001 |
+|---|---|
+| **Source ID** | SRC-NT-001 |
+| **Jurisdiction** | Northwest Territories |
+| **Level** | Territorial |
+| **Data Category** | Territorial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of the Northwest Territories — Bills index (by session) |
+| **Source Owner** | Legislative Assembly of the Northwest Territories |
+| **Source URL** | https://www.ntlegislativeassembly.ca/documents-proceedings/bills (filtered by session: 20th Assembly 1st Session, and the closed sessions 19(2), 19(1), 18(3) already stored) |
+| **Licence / Terms** | None published. The site shows only "© 2026. Legislative Assembly of the Northwest Territories" and a privacy statement; no copyright, terms-of-use or reuse page was found (checked 2026-12-16). |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-16): bill numbers, titles, stages, stage dates and official links, with attribution and a not-official notice. Bill texts, descriptions, images and other material are not reproduced. Civic Voice's operating decision, not permission from the Assembly. |
+| **Reporting Period** | 20th Assembly, 1st Session (67 bills as of 2026-12-16) and closed sessions 19(2), 19(1), 18(3) |
+| **Update Frequency** | As the House sits |
+| **App Update Frequency** | Daily (.github/workflows/ca-provincial-bills-update.yml), disabled until the first import is verified (repository variable CA_NT_BILLS_AUTO_UPDATE_ENABLED) |
+| **Fetch Method** | About 16 requests per run (20 bills a page, four sessions), 5 seconds apart; robots.txt sets no crawl delay and does not disallow the index. Individual bill pages and bill texts are not fetched. engine/lib/ca-provincial-bills.cjs, engine/ca-provincial-bills-update.cjs --jurisdiction=CA-NT |
+| **Machine Readable?** | Partial — structured HTML table with per-stage completion dates |
+| **Personal Information Risk** | Low — bill titles and stages; no personal information collected |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage = furthest completed step (First Reading, Second Reading, Committee Review → "In committee", Third Reading, Assent → Royal Assent); the page's "Current step" label is not used. Introduced date = First Reading date; last action = latest completed step. A missing earlier step date is left empty (never filled in). Closed-session bills without assent → "Did not pass (session ended)". Titles unchanged; official link kept. |
+| **Display Location in App** | Northwest Territories page — Recent Bills and New Laws tabs (check date and attribution shown with the records) |
+| **Firestore Collection** | subnational_bills/CA-NT/bills/bill-&lt;n&gt;_-_&lt;assembly&gt;_&lt;session&gt;_ (existing ids preserved) and subnational_bills/CA-NT/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-16 (read-only check: 171 bills, 155 Royal Assent; 20(1): 67, 54 Royal Assent) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — no explicit reuse terms identified; first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a new session or assembly, a bill disappearing, a bill losing Royal Assent, unreadable stages or dates (the updater stops and writes nothing) |
+| **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of the Northwest Territories. Factual information only; not an official version." No terms link (none published). Confirmation of reuse conditions could be requested from the Clerk's office. |
+
 ---
 
 ## Attribution Statements
@@ -679,3 +708,4 @@ fetched date for each cycle.
 | 0.24 | 2026-12-16 | Founder / Data Lead | SRC-FED-017: recorded the Founder's decision to proceed under the Supreme Court of Canada's non-commercial reproduction terms, with conditions (non-commercial operation; official factual case details and links only; the Court identified as the source; not presented as an official publication; no Case in Brief text, judgment text, biographies or portraits; licence reassessment and, where applicable, the Court's written permission before any commercial redistribution). Licence status Review Required → Approved for non-commercial use. Verification status unchanged (Needs Review) until the first import is approved and verified. |
 | 0.25 | 2026-12-16 | Founder / Data Lead | SRC-FED-017: first import approved, applied and verified in `civic-voice-5ea94` (plan SHA-256 dc2c4e78b89114826132d038945e8acd0b63d826897cc9ff6b5c6c476d6d9879; 131 judgments, 19 hearings, 9 current and 2 former judges; content hash match; 0 validation errors or warnings; production read-back equal to the approved plan; live page verified; no other record changed). Verification status Needs Review → Verified. Weekday refresh activation approved. Licence status and non-commercial conditions unchanged. |
 | 0.26 | 2026-12-16 | Founder / Data Lead | SRC-NS-001 added (Nova Scotia Legislature bill status). Licence approved for non-commercial use under the Legislature's published terms, subject to confirming the attribution and reuse conditions; recorded as Civic Voice's operating decision, not permission from the Legislature; commercial redistribution requires reassessment. Verification status Needs Review pending the first import. |
+| 0.27 | 2026-12-16 | Founder / Data Lead | SRC-NT-001 added (Legislative Assembly of the Northwest Territories bills index). No reuse terms are published; founder decision: factual legislative metadata only, with attribution and a not-official notice; no bill texts, descriptions or images. Verification status Needs Review. |

@@ -7,6 +7,13 @@
  * (robots.txt asks for 10 seconds between requests; individual bill pages are not fetched). Reproduced for
  * non-commercial use under https://nslegislature.ca/legal/copyright; commercial use needs the Speaker's approval.
  * That is Civic Voice's operating decision recorded in the data source register, not permission from the Legislature.
+ *
+ * Northwest Territories (SRC-NT-001): the Legislative Assembly's paginated bills index, filtered by session (20 bills a
+ * page): the current session and the three closed sessions already stored. Each row gives the number, title, link and
+ * the completion date of each step (First Reading, Second Reading, Committee Review, Third Reading, Assent). The stage is
+ * the furthest completed step; the page's "Current step" label is not used (it reads "Committee Review" on every bill).
+ * Factual legislative metadata only, with attribution and a not-official notice: the Assembly publishes no reuse terms
+ * (founder decision 2026-12-16; register entry Needs Review). Bill texts and descriptions are never fetched.
  */
 'use strict';
 
@@ -43,7 +50,34 @@ const SOURCES = Object.freeze({
     status_map: NS_STATUS,
     min_bills: 250,
     max_bills: 1500,
+    id_pattern: /^bill-\d+$/,
     parse: parseNsIndex,
+  }),
+  'CA-NT': Object.freeze({
+    id: 'SRC-NT-001',
+    legislature_name: 'Legislative Assembly of the Northwest Territories',
+    index_url: 'https://www.ntlegislativeassembly.ca/documents-proceedings/bills',
+    fetch_hosts: ['www.ntlegislativeassembly.ca'],
+    terms_url: null,
+    attribution: 'Bill numbers, titles, stages and stage dates from the Legislative Assembly of the Northwest Territories (ntlegislativeassembly.ca). Factual information only; not an official version.',
+    session_label: '20th Assembly, 1st Session (current); closed sessions 19(2), 19(1), 18(3)',
+    // The current session is refreshed; the closed sessions hold bills already stored and are re-read for their final stages.
+    sessions: Object.freeze([
+      { key: '134', label: '1st Session (20th)', suffix: '20(1)', legislature: 20, session: 1, current: true },
+      { key: '132', label: '2nd Session (19th)', suffix: '19(2)', legislature: 19, session: 2 },
+      { key: '130', label: '1st Session (19th)', suffix: '19(1)', legislature: 19, session: 1 },
+      { key: '129', label: '3rd Session (18th)', suffix: '18(3)', legislature: 18, session: 3 },
+    ]),
+    // Every session option the index offered on 2026-12-16; a new one (a new session or assembly) stops the update for review.
+    known_session_keys: Object.freeze(['134', '144', '133', '132', '130', '129', '128', '127', '126', '125', '124', '123', '122', '121', '120', '119', '118', '117', '135']),
+    // Most bills link to /documents-proceedings/bills/<slug>; a few older pages are /content/<slug> (both served by the Assembly).
+    bill_path_prefixes: Object.freeze(['/documents-proceedings/bills/', '/content/']),
+    max_pages: 15,
+    pause_ms: 5000,
+    min_bills: 150,
+    max_bills: 2000,
+    id_pattern: /^bill-\d+_-_\d+_\d+_$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
 });
 
@@ -97,11 +131,116 @@ function parseNsIndex(html) {
   return { session, rows };
 }
 
+const NT_STEPS = ['First Reading', 'Second Reading', 'Committee Review', 'Third Reading', 'Assent'];
+const NT_STATUS = Object.freeze({ 'First Reading': 'first_reading', 'Second Reading': 'second_reading', 'Committee Review': 'committee_review', 'Third Reading': 'third_reading', Assent: 'royal_assent' });
+
+/** One page of the Northwest Territories bills index: the session options (and which is selected) and the bill rows. */
+function parseNtPage(html) {
+  const page = String(html || '');
+  const select = /<select[^>]*name="assembly_session"[\s\S]*?<\/select>/i.exec(page);
+  if (!select) throw new Error('bills page has no session filter');
+  const options = [...select[0].matchAll(/<option value="([^"]+)"( selected="selected")?>([^<]*)<\/option>/g)].map((m) => ({ value: m[1], selected: !!m[2], label: clean(m[3]) }));
+  const selected = (options.find((o) => o.selected) || {}).value || null;
+  if (/<div class="view-empty">/.test(page) && !/<tbody/.test(page)) return { options, selected, rows: [] };
+  const body = /<tbody>([\s\S]*?)<\/tbody>/i.exec(page);
+  if (!body) throw new Error('bills page has neither a bill table nor an empty-result notice');
+  const rows = body[1].split(/<tr[^>]*>/).slice(1).map((tr) => {
+    const num = /views-field-field-bill-number">([^<]*)</.exec(tr);
+    const link = /<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(tr);
+    const steps = {};
+    for (const m of tr.matchAll(/<br>\s*([A-Za-z ]+?) -\s*(Completed on ([A-Za-z]+ \d{1,2}, \d{4})|Not completed)/g)) steps[m[1].trim()] = m[3] || null;
+    return { number: num ? clean(num[1]) : '', href: link ? decode(link[1]) : '', title: link ? clean(link[2]) : '', steps };
+  });
+  return { options, selected, rows };
+}
+
+/** Downloads every page of each configured session (pausing between requests). Throws on any unexpected page. */
+async function fetchNt(src, { fetchText, sleep }) {
+  const out = { options: null, sessions: [] };
+  let first = true;
+  for (const def of src.sessions) {
+    const rows = [];
+    for (let p = 0; ; p += 1) {
+      if (p >= src.max_pages) throw new Error(`session ${def.suffix}: more than ${src.max_pages} pages`);
+      if (!first) await sleep(src.pause_ms);
+      first = false;
+      const page = parseNtPage(await fetchText(`${src.index_url}?assembly_session=${def.key}&page=${p}`));
+      if (page.selected !== def.key) throw new Error(`session ${def.suffix}: the page did not apply the session filter`);
+      if (!out.options) out.options = page.options;
+      if (!page.rows.length) break;
+      rows.push(...page.rows);
+    }
+    if (!rows.length) throw new Error(`session ${def.suffix}: no bills listed`);
+    out.sessions.push({ def, rows });
+  }
+  return out;
+}
+
+/** Downloads and parses a jurisdiction's index. */
+async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const src = SOURCES[jId];
+  if (jId === 'CA-NT') return fetchNt(src, { fetchText, sleep });
+  return src.parse(await fetchText(src.index_url));
+}
+
+function normalizeNt(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const warnings = [];
+  const unknown = (parsed.options || []).filter((o) => o.value !== 'All' && !src.known_session_keys.includes(o.value));
+  if (unknown.length) {
+    rejected.push(`the index lists session(s) not seen before (${unknown.map((o) => o.label).join(', ')}); a new session needs review before it is imported`);
+    return { bills, rejected, warnings };
+  }
+  for (const { def, rows } of parsed.sessions) {
+    rows.forEach((r, i) => {
+      const where = `${def.suffix} row ${i + 1}`;
+      const m = /^(\d{1,4}) - (\d{1,2})\((\d)\)$/.exec(r.number);
+      if (!m || `${m[2]}(${m[3]})` !== def.suffix) { rejected.push(`${where}: bill number "${r.number}"`); return; }
+      const id = `bill-${r.number.replace(/[ ()]/g, '_')}`;
+      if (!src.bill_path_prefixes.some((p) => r.href.startsWith(p) && r.href.length > p.length) || r.href.length > 400 || /[\s"?#<>]/.test(r.href)) { rejected.push(`${where}: link ${r.href}`); return; }
+      if (!r.title || r.title.length > 400 || /[<>]/.test(r.title)) { rejected.push(`${where}: title`); return; }
+      const names = Object.keys(r.steps);
+      if (names.length !== NT_STEPS.length || !NT_STEPS.every((k) => names.includes(k))) { rejected.push(`${where}: stages ${names.join(', ') || 'missing'}`); return; }
+      const dates = {};
+      for (const k of NT_STEPS) {
+        if (r.steps[k] === null) continue;
+        const d = parseLongDate(r.steps[k]);
+        if (!d) { rejected.push(`${where}: ${k} date "${r.steps[k]}"`); return; }
+        dates[k] = d;
+      }
+      const done = NT_STEPS.filter((k) => dates[k]);
+      if (!done.length) { rejected.push(`${where}: no completed stage`); return; }
+      const furthest = done[done.length - 1];
+      // A missing earlier date is left empty (never filled in); committee review is often skipped.
+      const gaps = NT_STEPS.slice(0, NT_STEPS.indexOf(furthest)).filter((k) => !dates[k] && k !== 'Committee Review');
+      if (gaps.length) warnings.push(`${id}: ${furthest} completed but no date for ${gaps.join(', ')}`);
+      let status = NT_STATUS[furthest];
+      if (!def.current && status !== 'royal_assent') status = 'not_passed';
+      if (bills[id]) { rejected.push(`${where}: bill ${r.number} listed twice`); return; }
+      bills[id] = {
+        bill_number: r.number,
+        title: r.title,
+        status,
+        last_action_date: done.map((k) => dates[k]).sort().pop(),
+        introduced_date: dates['First Reading'] || '',
+        jurisdiction: jId,
+        legislature: def.legislature,
+        session: def.session,
+        source_url: `https://${src.fetch_hosts[0]}${r.href}`,
+      };
+    });
+  }
+  return { bills, rejected, warnings };
+}
+
 /**
  * Turns parsed rows into bill records keyed by document id. Rows that fail a check are listed in `rejected`
  * (any rejected row stops the update).
  */
 function normalize(jId, parsed) {
+  if (jId === 'CA-NT') return normalizeNt(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -138,8 +277,10 @@ function normalize(jId, parsed) {
 
 /** Fields this script owns on a bill document; any other stored field (sponsor, introduced_date, …) is kept as is. */
 const MANAGED_FIELDS = ['bill_number', 'title', 'status', 'last_action_date', 'jurisdiction', 'legislature', 'session', 'source_url'];
-const managedView = (doc) => Object.fromEntries(MANAGED_FIELDS.map((k) => [k, doc && doc[k] !== undefined ? doc[k] : null]));
-const sameManaged = (a, b) => JSON.stringify(managedView(a)) === JSON.stringify(managedView(b));
+/** The fields a jurisdiction's adapter owns (Northwest Territories also sets introduced_date from the First Reading date). */
+const fieldsFor = (jId) => (SOURCES[jId] && SOURCES[jId].managed_fields) || MANAGED_FIELDS;
+const managedView = (doc, fields = MANAGED_FIELDS) => Object.fromEntries(fields.map((k) => [k, doc && doc[k] !== undefined ? doc[k] : null]));
+const sameManaged = (a, b, fields) => JSON.stringify(managedView(a, fields)) === JSON.stringify(managedView(b, fields));
 
 /**
  * Checks a fresh set of bills against what is stored. Errors stop the update; nothing is written.
@@ -169,13 +310,14 @@ function validate(jId, fresh, stored, { today }) {
  * Changes needed to bring the stored bills in line with the source: create new bills, update bills whose managed
  * fields differ. Never deletes. Returns ops sorted by id.
  */
-function diff(fresh, stored) {
+function diff(fresh, stored, fields = MANAGED_FIELDS) {
   const ops = [];
-  for (const id of Object.keys(fresh).sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))) {
+  const order = (a, b) => (parseInt(a.slice(5), 10) - parseInt(b.slice(5), 10)) || (a < b ? -1 : a > b ? 1 : 0);
+  for (const id of Object.keys(fresh).sort(order)) {
     const s = stored[id];
     if (!s) ops.push({ id, action: 'create', fields: fresh[id] });
-    else if (!sameManaged(s, fresh[id])) {
-      const changed = MANAGED_FIELDS.filter((k) => JSON.stringify(s[k] === undefined ? null : s[k]) !== JSON.stringify(fresh[id][k]));
+    else if (!sameManaged(s, fresh[id], fields)) {
+      const changed = fields.filter((k) => JSON.stringify(s[k] === undefined ? null : s[k]) !== JSON.stringify(fresh[id][k]));
       ops.push({ id, action: 'update', changed, fields: Object.fromEntries(changed.map((k) => [k, fresh[id][k]])), before_sha256: docHash(s) });
     }
   }
@@ -187,7 +329,7 @@ const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v ==
 /** Hash of a stored bill document (used to refuse a write when it changed after the plan was made). */
 const docHash = (doc) => sha(JSON.stringify(canonical(doc || null)));
 /** Hash of the content of a set of bills, for the _source document. */
-const contentHash = (bills) => sha(JSON.stringify(canonical(Object.keys(bills).sort().map((id) => [id, managedView(bills[id])]))));
+const contentHash = (bills, fields = MANAGED_FIELDS) => sha(JSON.stringify(canonical(Object.keys(bills).sort().map((id) => [id, managedView(bills[id], fields)]))));
 
 /** The _source document: provenance only. It has no status or last_action_date, so the app's bill queries skip it. */
 function sourceDoc(jId, bills, { checkedAt }) {
@@ -204,7 +346,7 @@ function sourceDoc(jId, bills, { checkedAt }) {
     session_label: src.session_label,
     bill_count: values.length,
     royal_assent_count: values.filter((b) => b.status === 'royal_assent').length,
-    content_sha256: contentHash(bills),
+    content_sha256: contentHash(bills, fieldsFor(jId)),
     checked_at: checkedAt,
   };
 }
@@ -213,6 +355,6 @@ function sourceDoc(jId, bills, { checkedAt }) {
 const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jurisdiction, retrieved_at: plan.retrieved_at, content_sha256: plan.content_sha256, ops: plan.ops })));
 
 module.exports = {
-  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseNsIndex, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, SOURCES, MANAGED_FIELDS,
+  parseLongDate, parseNsIndex, parseNtPage, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

@@ -68,7 +68,15 @@ export function shouldHideSubnationalIllustrativeExplorerNote(item) {
  * Canadian jurisdictions whose party seat counts are hidden: their standings could not be verified against an official
  * source, so no counts are shown rather than outdated ones (the legislature's member list is linked instead).
  */
-export const CA_SEAT_COUNTS_HIDDEN = Object.freeze(['CA-NS']);
+export const CA_SEAT_COUNTS_HIDDEN = Object.freeze(['CA-NS', 'CA-NT']);
+
+/** What to show instead of a seat chart where there are no parties (official explanation and its page). */
+export const CA_SEAT_NOTES = Object.freeze({
+  'CA-NT': Object.freeze({
+    text: 'The Northwest Territories has a consensus government: there are no political parties, and all 19 Members of the Legislative Assembly are elected as independents.',
+    url: 'https://www.ntlegislativeassembly.ca/legislative-business/how-legislative-assembly-works/consensus-government',
+  }),
+});
 
 /** @param {Record<string, unknown>|null|undefined} item */
 export function hideUnverifiedSeatCounts(item) {

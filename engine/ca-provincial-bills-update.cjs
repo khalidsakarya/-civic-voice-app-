@@ -1,7 +1,8 @@
 /**
  * Refresh of provincial / territorial bills from the official bill index: subnational_bills/{CA-XX}/bills/bill-<n>
  * (existing ids and the fields the app reads), plus one provenance document subnational_bills/{CA-XX}/bills/_source.
- * Source adapters: engine/lib/ca-provincial-bills.cjs (Nova Scotia only for now). Workflow:
+ * Source adapters: engine/lib/ca-provincial-bills.cjs (Nova Scotia; Northwest Territories with --jurisdiction=CA-NT,
+ * whose index is paginated: about 16 requests, 5 seconds apart). Workflow:
  * .github/workflows/ca-provincial-bills-update.yml (scheduled runs do nothing until
  * CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED is 'true').
  *
@@ -34,9 +35,10 @@ const PLAN_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 /** Firestore allows at most 500 writes in one transaction; the bills and _source must fit in one. */
 const MAX_WRITES = 500;
 const JURISDICTION = 'CA-NS';
+const JURISDICTIONS = Object.keys(B.SOURCES);
 
 function parseArgs(argv) {
-  const out = { write: false, reportDir: null, approvedSha256: null, plan: null };
+  const out = { write: false, reportDir: null, approvedSha256: null, plan: null, jurisdiction: JURISDICTION };
   const seen = new Set();
   for (const a of argv) {
     const key = a.split('=')[0];
@@ -47,18 +49,20 @@ function parseArgs(argv) {
     else if (key === '--report-dir' && val) out.reportDir = path.resolve(val);
     else if (key === '--plan' && val) out.plan = path.resolve(val);
     else if (key === '--approved-sha256' && /^[0-9a-f]{64}$/.test(val)) out.approvedSha256 = val;
-    else throw new Error(`unsupported argument "${a}" (allowed: --write, --plan=<file>, --approved-sha256=<64 hex>, --report-dir=<dir>)`);
+    else if (key === '--jurisdiction' && JURISDICTIONS.includes(val)) out.jurisdiction = val;
+    else throw new Error(`unsupported argument "${a}" (allowed: --write, --plan=<file>, --approved-sha256=<64 hex>, --report-dir=<dir>, --jurisdiction=${JURISDICTIONS.join('|')})`);
   }
   if ((out.approvedSha256 || out.plan) && !out.write) throw new Error('--plan and --approved-sha256 are only meaningful with --write');
   if (!!out.approvedSha256 !== !!out.plan) throw new Error('the first import needs both --plan and --approved-sha256');
   return out;
 }
 
-async function fetchIndex(jId, { fetchImpl, log }) {
+async function fetchIndex(jId, { fetchImpl, log, sleep }) {
   const N = require('./lib/canada-official-news.cjs');
   const src = B.SOURCES[jId];
-  // The index URL redirects to the current session; expect 'xml' only checks that the body starts with '<'.
-  return N.fetchText(src.index_url, { hosts: src.fetch_hosts, expect: 'xml', fetchImpl, log });
+  // expect 'xml' only checks that the body starts with '<'.
+  const fetchText = (url) => N.fetchText(url, { hosts: src.fetch_hosts, expect: 'xml', fetchImpl, log });
+  return B.fetchParsed(jId, { fetchText, ...(sleep ? { sleep } : {}) });
 }
 
 const isManagedSource = (jId, doc) => !!doc && doc.kind === B.KIND && doc.jurisdiction === jId
@@ -70,9 +74,9 @@ function provenance({ startedAt, env }) {
   return refresh;
 }
 
-function loadPlan(file, { now }) {
+function loadPlan(file, { now, jId = JURISDICTION }) {
   const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!plan || plan.kind !== 'ca_provincial_bills_plan' || plan.jurisdiction !== JURISDICTION || !Array.isArray(plan.ops) || !plan.source) throw new Error('--plan is not a provincial bills plan');
+  if (!plan || plan.kind !== 'ca_provincial_bills_plan' || plan.jurisdiction !== jId || !Array.isArray(plan.ops) || !plan.source) throw new Error('--plan is not a provincial bills plan');
   const at = Date.parse(plan.retrieved_at || '');
   if (!Number.isFinite(at) || now.getTime() - at > PLAN_MAX_AGE_MS || at > now.getTime() + 60000) throw new Error(`--plan was retrieved at ${plan.retrieved_at}; the first import needs a snapshot at most 72 hours old`);
   if (plan.plan_sha256 !== B.planHash(plan)) throw new Error('--plan content does not match its own plan_sha256');
@@ -80,7 +84,7 @@ function loadPlan(file, { now }) {
 }
 
 async function runUpdate({
-  write = false, approvedSha256 = null, plan = null,
+  write = false, approvedSha256 = null, plan = null, jurisdiction = JURISDICTION, sleep = null,
   reportDir = path.join(os.tmpdir(), 'cv-provincial-bills-update'),
   now = new Date(), env = process.env,
   fetchImpl = globalThis.fetch,
@@ -89,7 +93,9 @@ async function runUpdate({
   backupWriter = (args) => require('./lib/firestore-doc-backup.cjs').createLocalBackupWriter()(args),
   log = () => {},
 } = {}) {
-  const jId = JURISDICTION;
+  const jId = jurisdiction;
+  if (!B.SOURCES[jId]) throw new Error(`no bills source for ${jId}`);
+  const fields = B.fieldsFor(jId);
   const startedAt = now.toISOString();
   const r = { mode: write ? (plan ? 'first-import' : 'write') : 'check', jurisdiction: jId, started_at: startedAt, status: null, firebase_project: null, plan_sha256: null, bills: null, royal_assent: null, creates: null, updates: null, written: 0, warnings: [], error: null };
   let db = null;
@@ -108,7 +114,7 @@ async function runUpdate({
       const snap = await col.get();
       for (const d of snap.docs) {
         if (d.id === B.SOURCE_DOC_ID) storedSource = d.data();
-        else if (/^bill-\d+$/.test(d.id)) stored[d.id] = d.data();
+        else if (B.SOURCES[jId].id_pattern.test(d.id)) stored[d.id] = d.data();
         else throw Object.assign(new Error(`unexpected document ${d.id} in ${B.COLLECTION}/${jId}/bills`), { blocked: true });
       }
     }
@@ -118,7 +124,7 @@ async function runUpdate({
     let source;
     if (plan) {
       if (storedSource) throw Object.assign(new Error('--plan is only for the first import; _source already exists'), { blocked: true });
-      const p = loadPlan(plan, { now });
+      const p = loadPlan(plan, { now, jId });
       if (approvedSha256 !== p.plan_sha256) throw new Error(`--approved-sha256 does not equal the plan hash ${p.plan_sha256}; nothing written`);
       r.plan_sha256 = p.plan_sha256;
       ops = p.ops;
@@ -128,13 +134,13 @@ async function runUpdate({
         if (op.action === 'update' && (!stored[op.id] || B.docHash(stored[op.id]) !== op.before_sha256)) throw new Error(`${op.id} changed since the plan was made; make a new plan`);
       }
     } else {
-      const html = await fetchIndex(jId, { fetchImpl, log });
-      const { bills, rejected } = B.normalize(jId, B.SOURCES[jId].parse(html));
+      const { bills, rejected, warnings: parseWarnings = [] } = B.normalize(jId, await fetchIndex(jId, { fetchImpl, log, sleep }));
+      r.warnings.push(...parseWarnings);
       if (rejected.length) throw new Error(`${rejected.length} problem(s) in the download (${rejected.slice(0, 3).join('; ')}); the source format may have changed`);
       const { errors, warnings } = B.validate(jId, bills, stored, { today: startedAt.slice(0, 10) });
       r.warnings.push(...warnings);
       if (errors.length) throw new Error(`validation failed: ${errors.slice(0, 8).join('; ')}`);
-      ops = B.diff(bills, stored);
+      ops = B.diff(bills, stored, fields);
       source = B.sourceDoc(jId, bills, { checkedAt: startedAt });
       if (!storedSource) {
         proposed = { kind: 'ca_provincial_bills_plan', jurisdiction: jId, retrieved_at: startedAt, content_sha256: source.content_sha256, ops, source };
@@ -170,11 +176,11 @@ async function runUpdate({
         if (o.action === 'update' && (!snap.exists || B.docHash(snap.data()) !== B.docHash(stored[o.id]))) throw new Error(`${o.id} changed after it was compared; nothing written`);
       });
       ops.forEach((o, k) => {
-        if (o.action === 'create') tx.create(refs[k], { ...o.fields, introduced_date: '', sponsor: '', last_updated: startedAt });
+        if (o.action === 'create') tx.create(refs[k], { introduced_date: '', sponsor: '', ...o.fields, last_updated: startedAt });
         else tx.update(refs[k], { ...o.fields, last_updated: startedAt });
       });
-      const fields = { ...source, checked_at: startedAt, data_refresh: provenance({ startedAt, env }) };
-      if (storedSource) tx.set(srcRef, fields); else tx.create(srcRef, fields);
+      const srcFields = { ...source, checked_at: startedAt, data_refresh: provenance({ startedAt, env }) };
+      if (storedSource) tx.set(srcRef, srcFields); else tx.create(srcRef, srcFields);
     });
     r.written = ops.length + 1;
 
@@ -226,4 +232,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { MANAGED_BY, PLAN_MAX_AGE_MS, JURISDICTION, parseArgs, isManagedSource, loadPlan, runUpdate, renderSummary };
+module.exports = { MANAGED_BY, PLAN_MAX_AGE_MS, JURISDICTION, JURISDICTIONS, parseArgs, isManagedSource, loadPlan, runUpdate, renderSummary };

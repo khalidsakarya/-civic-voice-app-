@@ -1,6 +1,6 @@
 /**
  * Tests for provincial bills (engine/lib/ca-provincial-bills.cjs, engine/ca-provincial-bills-update.cjs): Nova Scotia
- * index parsing and stage mapping, validation that stops the run, change detection, the approved first import and
+ * and Northwest Territories index parsing and stage mapping, validation that stops the run, change detection, the approved first import and
  * later refreshes. Generated pages in the structure of the official index and an in-memory database only: zero
  * network, zero Firestore.
  *
@@ -197,6 +197,91 @@ test('atomic: a bill changed by someone else just before the commit stops the wh
   assert.strictEqual(JSON.stringify([...db.store].filter(([k]) => k !== `${BILLS}/bill-259`)), before);
   assert.strictEqual(db.store.get(`${BILLS}/bill-5`).status, 'in_progress');
   assert.strictEqual(db.store.has(`${BILLS}/_source`), false);
+});
+
+// ── Northwest Territories ──────────────────────────────────────────────────────────────────────────────────────────
+const NT_SESSIONS = { 134: '1st Session (20th)', 144: '0th Session (20th)', 132: '2nd Session (19th)', 130: '1st Session (19th)', 129: '3rd Session (18th)' };
+const NT_STEP_NAMES = ['First Reading', 'Second Reading', 'Committee Review', 'Third Reading', 'Assent'];
+/** One row in the structure of the official Northwest Territories index; steps: dates in step order (null = Not completed). */
+const ntRow = ({ num, title = `Test Act ${num}`, href = `/documents-proceedings/bills/test-act-${num.replace(/\D+/g, '-')}`, steps }) => `
+  <tr>
+    <td headers="view-field-bill-number-table-column" class="views-field views-field-field-bill-number">${num}        </td>
+    <td class="media-name-with-edit-link views-field views-field-title"><em><a href="${href}" hreflang="en">${title}</a></em>        </td>
+    <td class="views-field views-field-bnl-progress-views-field"><div class="bills-and-legislation--progress-bar"><span class="visually-hidden">
+      Progress: 1 steps completed out of 5.
+          Current step: Committee Review.
+        <br>
+    Steps:${NT_STEP_NAMES.map((n, i) => `
+          <br>${n} -
+              ${steps[i] ? `Completed on ${steps[i]}` : 'Not completed'}`).join('')}
+            </span></div></td>
+  </tr>`;
+const ntPage = (key, rows, sessions = NT_SESSIONS) => `<!DOCTYPE html><html><body><form><select name="assembly_session" class="form-select"><option value="All">- Any -</option>${Object.entries(sessions).map(([k, l]) => `<option value="${k}"${String(k) === String(key) ? ' selected="selected"' : ''}>${l}</option>`).join('')}</select></form>
+${rows.length ? `<table class="views-table"><thead><tr><th>No.</th></tr></thead><tbody>${rows.map(ntRow).join('')}</tbody></table>` : '<div class="view-empty"><div class="empty">No content found.</div></div>'}</body></html>`;
+const FULL = ['January 05, 2026', 'January 06, 2026', 'January 07, 2026', 'January 08, 2026', 'January 09, 2026'];
+/** Pages by URL for the four sessions read: 20 rows a page, then an empty page. */
+function ntSite(bySession, sessions = NT_SESSIONS) {
+  const pages = {};
+  for (const [key, rows] of Object.entries(bySession)) {
+    const n = Math.ceil(rows.length / 20);
+    for (let p = 0; p <= n; p += 1) pages[`${B.SOURCES['CA-NT'].index_url}?assembly_session=${key}&page=${p}`] = ntPage(key, rows.slice(p * 20, p * 20 + 20), sessions);
+  }
+  return pages;
+}
+const ntFetch = (pages) => async (url) => {
+  if (!(url in pages)) throw new Error(`unexpected request ${url}`);
+  return { ok: true, status: 200, url, headers: { get: () => null }, text: async () => pages[url] };
+};
+const ntBills = (count, suffix) => Array.from({ length: count }, (_, i) => ({ num: `${i + 1} - ${suffix}`, steps: FULL }));
+
+test('Northwest Territories index: stage = furthest completed step (never "Current step"), no invented dates, /content links, unpassed closed-session bills, new session stops', async () => {
+  const cur = [
+    { num: '1 - 20(1)', steps: FULL },
+    { num: '2 - 20(1)', steps: [FULL[0], FULL[1], null, FULL[3], FULL[4]] }, // committee skipped
+    { num: '3 - 20(1)', steps: [FULL[0], FULL[1], FULL[2], null, FULL[4]] }, // third reading missing: a warning, left empty
+    { num: '4 - 20(1)', steps: [FULL[0], FULL[1], FULL[2], null, null] },
+    { num: '5 - 20(1)', steps: [FULL[0], null, null, null, null], href: '/content/test-act-5-0', title: 'T&#039;s &amp; Act' },
+  ];
+  const pages = ntSite({ 134: cur, 132: [{ num: '29 - 19(2)', steps: [FULL[0], FULL[1], null, null, null] }, { num: '30 - 19(2)', steps: FULL }], 130: [{ num: '1 - 19(1)', steps: FULL }], 129: [{ num: '44 - 18(3)', steps: FULL }] });
+  const parsed = await B.fetchParsed('CA-NT', { fetchText: async (u) => (await ntFetch(pages)(u)).text(), sleep: async () => {} });
+  const { bills, rejected, warnings } = B.normalize('CA-NT', parsed);
+  assert.deepStrictEqual(rejected, []);
+  assert.deepStrictEqual(warnings, ['bill-3_-_20_1_: Assent completed but no date for Third Reading']);
+  const st = Object.fromEntries(Object.entries(bills).map(([id, b]) => [id, b.status]));
+  assert.deepStrictEqual(st, { 'bill-1_-_20_1_': 'royal_assent', 'bill-2_-_20_1_': 'royal_assent', 'bill-3_-_20_1_': 'royal_assent', 'bill-4_-_20_1_': 'committee_review', 'bill-5_-_20_1_': 'first_reading', 'bill-29_-_19_2_': 'not_passed', 'bill-30_-_19_2_': 'royal_assent', 'bill-1_-_19_1_': 'royal_assent', 'bill-44_-_18_3_': 'royal_assent' });
+  assert.deepStrictEqual(bills['bill-4_-_20_1_'], { bill_number: '4 - 20(1)', title: 'Test Act 4 - 20(1)', status: 'committee_review', last_action_date: '2026-01-07', introduced_date: '2026-01-05', jurisdiction: 'CA-NT', legislature: 20, session: 1, source_url: 'https://www.ntlegislativeassembly.ca/documents-proceedings/bills/test-act-4-20-1-' });
+  assert.strictEqual(bills['bill-5_-_20_1_'].source_url, 'https://www.ntlegislativeassembly.ca/content/test-act-5-0');
+  assert.strictEqual(bills['bill-5_-_20_1_'].title, "T's & Act");
+  assert.deepStrictEqual([bills['bill-44_-_18_3_'].legislature, bills['bill-44_-_18_3_'].session], [18, 3]);
+  // A session option not seen before (a new session or assembly) stops the update for review.
+  const next = ntSite({ 134: cur, 132: ntBills(1, '19(2)'), 130: ntBills(1, '19(1)'), 129: ntBills(1, '18(3)') }, { 145: '2nd Session (20th)', ...NT_SESSIONS });
+  const p2 = await B.fetchParsed('CA-NT', { fetchText: async (u) => (await ntFetch(next)(u)).text(), sleep: async () => {} });
+  assert.match(B.normalize('CA-NT', p2).rejected.join(), /not seen before \(2nd Session \(20th\)\)/);
+});
+
+test('Northwest Territories run: existing ids and other fields kept, wrong session labels and dates corrected in one approved import; a rerun writes only _source', async () => {
+  assert.strictEqual(U.parseArgs(['--jurisdiction=CA-NT']).jurisdiction, 'CA-NT');
+  assert.throws(() => U.parseArgs(['--jurisdiction=CA-XX']), /unsupported/);
+  const NT = 'subnational_bills/CA-NT/bills';
+  const legacy = (id, num, extra = {}) => [`${NT}/${id}`, { title: `TEST ACT ${num}`, bill_number: num, status: 'in_progress', last_action_date: '', introduced_date: '', sponsor: '', jurisdiction: 'CA-NT', legislature: 20, session: 1, source_url: 'https://www.ntlegislativeassembly.ca/old', last_updated: '2026-06-01T22:06:48.503Z', ...extra }];
+  const site = ntSite({ 134: ntBills(60, '20(1)'), 132: ntBills(100, '19(2)'), 130: ntBills(2, '19(1)'), 129: ntBills(1, '18(3)') });
+  const initial = Object.fromEntries([legacy('bill-1_-_20_1_', '1 - 20(1)'), legacy('bill-7_-_19_2_', '7 - 19(2)', { status: 'royal_assent' })]);
+  const dir = tmp();
+  const opts = { jurisdiction: 'CA-NT', fetchImpl: ntFetch(site), sleep: async () => {} };
+  const check = await run(fakeDb(initial), '', { ...opts, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [163, 161, 2]);
+  const db = fakeDb(initial);
+  const r = await run(db, '', { ...opts, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  assert.strictEqual(r.written, 164);
+  const b7 = db.store.get(`${NT}/bill-7_-_19_2_`);
+  assert.deepStrictEqual([b7.legislature, b7.session, b7.introduced_date, b7.last_action_date, b7.sponsor], [19, 2, '2026-01-05', '2026-01-09', '']);
+  assert.strictEqual(db.store.get(`${NT}/bill-60_-_20_1_`).introduced_date, '2026-01-05');
+  assert.strictEqual(db.store.get(`${NT}/_source`).source_id, 'SRC-NT-001');
+  assert.strictEqual(db.store.get(`${NT}/_source`).terms_url, null);
+  const again = await run(db, '', { ...opts, write: true });
+  assert.deepStrictEqual([again.status, again.written], ['CHECKED', 1]);
 });
 
 (async () => {
