@@ -567,8 +567,9 @@ function parseOnPage(html) {
   const rows = blocks.map((b) => {
     const link = /<h2[^>]*>\s*<a href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/i.exec(b);
     const table = /<table[\s\S]*?<\/table>/i.exec(b);
-    const events = table ? [...table[0].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
-      .map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => clean(c[1])))
+    // The Assembly's own HTML leaves table rows unclosed (no </tr>; browsers add it), so rows are split on <tr>.
+    const events = table ? table[0].split(/<tr\b[^>]*>/i).slice(1)
+      .map((chunk) => [...chunk.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => clean(c[1])))
       .filter((cells) => cells.length) : [];
     // A "complete" browser save may turn the site's relative links into absolute ones.
     return { href: link ? decode(link[1]).replace(/^https:\/\/(www\.)?ola\.org(?=\/)/i, '') : '', heading: link ? clean(link[2]) : '', events };
