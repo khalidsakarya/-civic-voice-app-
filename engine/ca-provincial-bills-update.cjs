@@ -2,7 +2,7 @@
  * Refresh of provincial / territorial bills from the official bill index: subnational_bills/{CA-XX}/bills/bill-<n>
  * (existing ids and the fields the app reads), plus one provenance document subnational_bills/{CA-XX}/bills/_source.
  * Source adapters: engine/lib/ca-provincial-bills.cjs (Nova Scotia; Northwest Territories with --jurisdiction=CA-NT,
- * whose index is paginated: about 16 requests, 5 seconds apart; Nunavut with --jurisdiction=CA-NU, one request; Newfoundland and Labrador with --jurisdiction=CA-NL, two requests). Workflow:
+ * whose index is paginated: about 16 requests, 5 seconds apart; Nunavut with --jurisdiction=CA-NU, one request; Newfoundland and Labrador with --jurisdiction=CA-NL, two requests; British Columbia with --jurisdiction=CA-BC, two JSON requests). Workflow:
  * .github/workflows/ca-provincial-bills-update.yml (scheduled runs do nothing until
  * CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED is 'true').
  *
@@ -61,7 +61,8 @@ async function fetchIndex(jId, { fetchImpl, log, sleep }) {
   const N = require('./lib/canada-official-news.cjs');
   const src = B.SOURCES[jId];
   // expect 'xml' only checks that the body starts with '<'.
-  const fetchText = (url) => N.fetchText(url, { hosts: src.fetch_hosts, expect: 'xml', fetchImpl, log });
+  // Pages are HTML (expect '<'); British Columbia's source is JSON, with one POSTed query for its session list.
+  const fetchText = (url, { expect = 'xml', body } = {}) => N.fetchText(url, { hosts: src.fetch_hosts, expect, body, fetchImpl, log });
   return B.fetchParsed(jId, { fetchText, ...(sleep ? { sleep } : {}) });
 }
 

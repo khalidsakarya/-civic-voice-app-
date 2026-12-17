@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.30 |
+| **Version** | 0.31 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -614,6 +614,35 @@ to display factual data.
 | **Verification Status** | Needs Review — non-commercial use under the published terms; commercial reuse permission is a pre-launch item (CV-ISS-024); first import awaits plan approval |
 | **Manual Review Flag Needed?** | Yes for a new session (the index lists a session newer than ga51session1: the updater stops and writes nothing), a bill disappearing, a bill losing Royal Assent or changing its first reading date, changed table columns, or unreadable dates |
 | **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the House of Assembly of Newfoundland and Labrador. Reproduced for non-commercial use; not an official version." with a link to the copyright terms. |
+
+### British Columbia Sources
+
+| Field | SRC-BC-001 |
+|---|---|
+| **Source ID** | SRC-BC-001 |
+| **Jurisdiction** | British Columbia |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of British Columbia — Progress of Bills (public JSON feed behind the official page) |
+| **Source Owner** | Legislative Assembly of British Columbia |
+| **Source URL** | https://www.leg.bc.ca/parliamentary-business/overview/43rd-parliament/2nd-session/bills/progress-of-bills (official page); data from https://api.lims.leg.bc.ca/pdms/bills/progress-of-bills/206 and the session list at https://api.lims.leg.bc.ca/graphql (read-only query), both loaded by the official page itself |
+| **Licence / Terms** | https://www.leg.bc.ca/copyright — copyright claimed by the Legislative Assembly and the King's Printer; no reproduction "for financial gain, or other than personal use" without the express written consent of the Speaker; the printed version of a bill is the official version (checked 2026-12-17). |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-17): bill identifiers, titles, stages, stage dates and official links, with the source acknowledged and a not-official notice. Bill texts, Act chapter numbers, sponsors and other material are not reproduced. Attribution is not treated as authorization: the Speaker's written consent is a pre-launch item (CV-ISS-025). |
+| **Reporting Period** | 43rd Parliament, 2nd Session (February 12 – September 22, 2026; ended at dissolution) — 44 bills, 20 with Royal Assent, 24 not passed. The 44th Parliament (from October 26, 2026) has not yet held a session. |
+| **Update Frequency** | The session is closed; the record changes only if the Legislature corrects it |
+| **App Update Frequency** | Daily check (.github/workflows/ca-provincial-bills-update.yml), disabled until the first import is verified (repository variable CA_BC_BILLS_AUTO_UPDATE_ENABLED) |
+| **Fetch Method** | Two requests per run, 3 seconds apart: the session list (POST, one read-only query), then the session's bills (GET). Public, no authentication; no access restriction is bypassed. engine/lib/ca-provincial-bills.cjs, engine/ca-provincial-bills-update.cjs --jurisdiction=CA-BC |
+| **Machine Readable?** | Yes — JSON (not documented as a public API; every field read is type-checked and any change in shape stops the update) |
+| **Personal Information Risk** | Low — bill titles and stages; sponsor names in the feed are not stored |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage: Royal Assent when dated; otherwise "Did not pass (session ended)", since the session ended at dissolution (one members' bill, M 235, was also ruled out of order). Introduced date = First Reading date (reinstated members' bills keep their 2025 date); last action = latest dated step. Ids bill-<n> (government), bill-m<n> (members'), bill-pr<n> (private); numbers shown as "Bill 2", "Bill M 217". Links: the furthest reading document listed in the feed, at the address the official page uses. Titles unchanged. |
+| **Display Location in App** | British Columbia page — Recent Bills and New Laws tabs, with a note that these are the 43rd Parliament's 2nd Session bills and that the 44th Parliament has not yet held a session |
+| **Firestore Collection** | subnational_bills/CA-BC/bills/bill-&lt;id&gt; and subnational_bills/CA-BC/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-17 (read-only check: 44 bills; none stored) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — the Speaker's written consent is a pre-launch item (CV-ISS-025); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for any newer session (the 44th Parliament's first session will stop the updater until a reviewed change), a change to the session's end date, a bill disappearing or losing Royal Assent, a changed first reading date, a changed feed shape, or an unexpected document path |
+| **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of British Columbia. Factual information only; not an official version." |
 ---
 
 ## Attribution Statements
@@ -770,3 +799,4 @@ fetched date for each cycle.
 | 0.28 | 2026-12-17 | Founder / Data Lead | SRC-NT-001: first import verified; permission inquiry (reuse and automated access) sent to the Assembly; GitHub Actions refresh blocked by HTTP 403 and kept disabled; remains Needs Review; pre-launch item CV-ISS-023 opened. |
 | 0.29 | 2026-12-17 | Founder / Data Lead | SRC-NU-001 added (Legislative Assembly of Nunavut, Bills and Legislation). No reuse terms are published; founder decision: factual legislative metadata only, with attribution and a not-official notice. Verification status Needs Review. (Version 0.28 is the Northwest Territories access entry, recorded separately.) |
 | 0.30 | 2026-12-17 | Founder / Data Lead | SRC-NL-001 added (House of Assembly of Newfoundland and Labrador, Progress of Bills). Published terms permit excerpting and citing with acknowledgement; commercial use needs the Speaker's written approval. Founder decision: factual legislative metadata only, non-commercial, with attribution and a not-official notice; no Act chapter numbers in v1. Verification status Needs Review; commercial reuse tracked as CV-ISS-024. |
+| 0.31 | 2026-12-17 | Founder / Data Lead | SRC-BC-001 added (Legislative Assembly of British Columbia, Progress of Bills, public JSON feed). Published terms bar reproduction beyond personal use without the Speaker's written consent. Founder decision: factual legislative metadata only, attribution not treated as authorization, no Act chapter numbers; the 43rd Parliament's 2nd Session imported as historical records. Verification status Needs Review; consent tracked as CV-ISS-025. |

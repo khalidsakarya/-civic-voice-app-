@@ -95,6 +95,7 @@ export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictio
           {stale
             ? <>Last checked against the {source} on {when}. It may not reflect the latest stages; check current status with the legislature.</>
             : <>Checked {when} against the {source}.</>}
+          {official.billsSessionNote && <span className="block mt-1" data-testid="ca-province-bills-session-note">{official.billsSessionNote}</span>}
           <span className="block mt-1">
             Bill titles, numbers, stages and dates from the {official.legislature}.
             {official.billsTerms

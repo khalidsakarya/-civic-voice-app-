@@ -28,6 +28,14 @@
  * (bill numbers restart each session). Links are kept exactly as published (one is misspelled on the official site and
  * the corrected spelling is an error page); a bill without a link points to the session page. Factual metadata only,
  * with attribution, under the Speaker's published permission (non-commercial; founder decision 2026-12-17; Needs Review).
+ *
+ * British Columbia (SRC-BC-001): the Legislative Assembly's public JSON feed behind its "Progress of Bills" page
+ * (api.lims.leg.bc.ca), two requests: the session list (one read-only GraphQL query, POST) and the session's bills.
+ * The configured session is the 43rd Parliament's 2nd Session, which ended at dissolution (2026-09-22): its bills are
+ * historical records, and a bill without Royal Assent is "not_passed". Any newer session (the 44th Parliament has none
+ * yet) stops the update for review. Every field read is type-checked; an unexpected shape stops the update. Links are
+ * built only from the document paths in the feed. Ids: government bills bill-<n>, members' bills bill-m<n>, private
+ * bills bill-pr<n>. Factual metadata only (founder decision 2026-12-17; Needs Review): no Act chapter numbers, no sponsors.
  */
 'use strict';
 
@@ -107,6 +115,27 @@ const SOURCES = Object.freeze({
     min_bills: 1,
     max_bills: 300,
     id_pattern: /^bill-\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-BC': Object.freeze({
+    id: 'SRC-BC-001',
+    legislature_name: 'Legislative Assembly of British Columbia',
+    index_url: 'https://www.leg.bc.ca/parliamentary-business/overview/43rd-parliament/2nd-session/bills/progress-of-bills',
+    sessions_url: 'https://api.lims.leg.bc.ca/graphql',
+    feed_url: 'https://api.lims.leg.bc.ca/pdms/bills/progress-of-bills/206',
+    session_id: 206,
+    session_end: '2026-09-22',
+    doc_path: '/ldp/43rd2nd/',
+    link_base: 'https://www.leg.bc.ca/parliamentary-business/overview/43rd-parliament/2nd-session/bills/',
+    fetch_hosts: ['api.lims.leg.bc.ca'],
+    terms_url: 'https://www.leg.bc.ca/copyright',
+    attribution: 'Bill numbers, titles, stages and dates from the Legislative Assembly of British Columbia (leg.bc.ca). Factual information only; not an official version (the printed version is official).',
+    session_label: '43rd Parliament, 2nd Session (February 12 – September 22, 2026; ended at dissolution)',
+    legislature: 43,
+    session: 2,
+    min_bills: 40,
+    max_bills: 60,
+    id_pattern: /^bill-(m|pr)?\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
   'CA-NU': Object.freeze({
@@ -393,10 +422,108 @@ function normalizeNl(jId, parsed) {
   return { bills, rejected, warnings };
 }
 
+// British Columbia ---------------------------------------------------------------------------------------------
+const BC_STEPS = Object.freeze(['firstReading', 'secondReading', 'committeeReading', 'reportReading', 'thirdReading', 'royalAssent']);
+const BC_TYPES = Object.freeze({ 1: { id: '', label: '' }, 2: { id: 'm', label: 'M ' }, 3: { id: 'pr', label: 'Pr ' } });
+const BC_SESSIONS_QUERY = '{ allSessions(orderBy: START_DATE_DESC, first: 1) { nodes { id number parliamentId startDate endDate } } }';
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+const bcShape = (msg) => new Error(`unexpected data from the BC Legislature feed: ${msg}`);
+
+/** The newest session in the Legislature's session list. */
+function parseBcSessions(text) {
+  let j;
+  try { j = JSON.parse(text); } catch (_) { throw bcShape('session list is not JSON'); }
+  const nodes = j && j.data && j.data.allSessions && j.data.allSessions.nodes;
+  if (!Array.isArray(nodes) || nodes.length !== 1) throw bcShape('session list');
+  const n = nodes[0];
+  if (!n || !Number.isInteger(n.id) || !Number.isInteger(n.number) || !Number.isInteger(n.parliamentId) || !isDay(n.startDate) || !(n.endDate === null || isDay(n.endDate))) throw bcShape('session record');
+  return n;
+}
+
+/** Bills from the session feed, every field read type-checked. */
+function parseBcFeed(text) {
+  let rows;
+  try { rows = JSON.parse(text); } catch (_) { throw bcShape('bills feed is not JSON'); }
+  if (!Array.isArray(rows)) throw bcShape('bills feed is not a list');
+  return {
+    rows: rows.map((r, i) => {
+      const where = `bill row ${i + 1}`;
+      if (!r || typeof r !== 'object') throw bcShape(where);
+      if (!Number.isInteger(r.billNumber) || r.billNumber < 1 || r.billNumber > 9999) throw bcShape(`${where}: billNumber`);
+      if (!Object.prototype.hasOwnProperty.call(BC_TYPES, r.billTypeId)) throw bcShape(`${where}: billTypeId ${r.billTypeId}`);
+      if (typeof r.title !== 'string') throw bcShape(`${where}: title`);
+      for (const k of BC_STEPS) if (!(r[k] === null || isDay(r[k]))) throw bcShape(`${where}: ${k}`);
+      if (typeof r.ruledOutOfOrder !== 'boolean') throw bcShape(`${where}: ruledOutOfOrder`);
+      const nodes = r.files && r.files.nodes;
+      if (!Array.isArray(nodes) || nodes.some((x) => !x || typeof x.path !== 'string')) throw bcShape(`${where}: files`);
+      return {
+        type: r.billTypeId,
+        number: r.billNumber,
+        title: r.title.replace(/\s+/g, ' ').trim(),
+        dates: Object.fromEntries(BC_STEPS.map((k) => [k, r[k]])),
+        out_of_order: r.ruledOutOfOrder,
+        paths: nodes.map((x) => x.path),
+      };
+    }),
+  };
+}
+
+async function fetchBc(src, { fetchText, sleep }) {
+  const latest = parseBcSessions(await fetchText(src.sessions_url, { expect: 'json', body: { query: BC_SESSIONS_QUERY } }));
+  if (latest.id !== src.session_id) throw new Error(`a newer session (session ${latest.number}, parliament id ${latest.parliamentId}, session id ${latest.id}) is listed; the stored bills need a reviewed decision before updating`);
+  if (latest.endDate !== src.session_end) throw new Error(`session ${src.session_id} end date is ${latest.endDate || 'not set'}, expected ${src.session_end}; review before updating`);
+  await sleep(3000);
+  return parseBcFeed(await fetchText(src.feed_url, { expect: 'json' }));
+}
+
+const BC_DOC_ORDER = Object.freeze({ '1st_read': 1, amend: 2, '3rd_read': 3 });
+
+function normalizeBc(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const warnings = [];
+  const prefix = src.doc_path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const linkRe = new RegExp(`^${prefix}(1st_read|amend|3rd_read)/((?:gov|m|pr)\\d{1,4}-\\d)\\.htm$`);
+  parsed.rows.forEach((r, i) => {
+    const where = `row ${i + 1}`;
+    const t = BC_TYPES[r.type];
+    const id = `bill-${t.id}${r.number}`;
+    if (!r.title || r.title.length > 400 || /[<>]/.test(r.title)) { rejected.push(`${where}: title`); return; }
+    const done = BC_STEPS.filter((k) => r.dates[k]);
+    if (!done.length) { rejected.push(`${where}: no dated stage`); return; }
+    const furthest = done[done.length - 1];
+    const gaps = BC_STEPS.slice(0, BC_STEPS.indexOf(furthest)).filter((k) => !r.dates[k] && k !== 'reportReading');
+    if (gaps.length) warnings.push(`${id}: ${furthest} dated but no date for ${gaps.join(', ')}`);
+    // The configured session ended at dissolution: a bill without Royal Assent did not pass.
+    const status = furthest === 'royalAssent' ? 'royal_assent' : 'not_passed';
+    if (r.out_of_order) warnings.push(`${id}: ruled out of order (shown as not passed)`);
+    const bad = r.paths.find((p) => !linkRe.test(p));
+    if (bad) { rejected.push(`${where}: unexpected document path ${bad}`); return; }
+    // Link: the furthest reading document in the feed, at the address the official page links it to.
+    const best = r.paths.map((p) => linkRe.exec(p)).sort((a, b) => BC_DOC_ORDER[a[1]] - BC_DOC_ORDER[b[1]]).pop();
+    if (!best) warnings.push(`${id}: no document in the feed; the Progress of Bills page is used`);
+    if (bills[id]) { rejected.push(`${where}: bill ${id} listed twice`); return; }
+    bills[id] = {
+      bill_number: `Bill ${t.label}${r.number}`,
+      title: r.title,
+      status,
+      last_action_date: done.map((k) => r.dates[k]).sort().pop(),
+      introduced_date: r.dates.firstReading || '',
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: best ? `${src.link_base}${best[1]}/${best[2]}.htm` : src.index_url,
+    };
+  });
+  return { bills, rejected, warnings };
+}
+
 async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const src = SOURCES[jId];
   if (jId === 'CA-NT') return fetchNt(src, { fetchText, sleep });
   if (jId === 'CA-NL') return fetchNl(src, { fetchText, sleep });
+  if (jId === 'CA-BC') return fetchBc(src, { fetchText, sleep });
   return src.parse(await fetchText(src.index_url));
 }
 
@@ -460,6 +587,7 @@ function normalize(jId, parsed) {
   if (jId === 'CA-NT') return normalizeNt(jId, parsed);
   if (jId === 'CA-NU') return normalizeNu(jId, parsed);
   if (jId === 'CA-NL') return normalizeNl(jId, parsed);
+  if (jId === 'CA-BC') return normalizeBc(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -578,6 +706,6 @@ function sourceDoc(jId, bills, { checkedAt }) {
 const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jurisdiction, retrieved_at: plan.retrieved_at, content_sha256: plan.content_sha256, ops: plan.ops })));
 
 module.exports = {
-  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, SOURCES, MANAGED_FIELDS,
+  parseLongDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

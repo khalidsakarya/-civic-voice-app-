@@ -368,6 +368,62 @@ test('Newfoundland and Labrador: rows without <tr>, links kept as published (mis
   assert.match(stop.error, /newer session \(ga51session2\)/);
 });
 
+test('British Columbia: JSON feed with strict checks; ended session (not passed / Royal Assent); members\' bill ids; links from document paths; a newer session or changed feed stops the run', async () => {
+  const BCB = 'subnational_bills/CA-BC/bills';
+  const GQL = 'https://api.lims.leg.bc.ca/graphql';
+  const FEED = 'https://api.lims.leg.bc.ca/pdms/bills/progress-of-bills/206';
+  const LINK = 'https://www.leg.bc.ca/parliamentary-business/overview/43rd-parliament/2nd-session/bills/';
+  const session = (s) => JSON.stringify({ data: { allSessions: { nodes: [{ id: 206, number: 2, parliamentId: 43, startDate: '2026-02-12', endDate: '2026-09-22', ...s }] } } });
+  const steps = (d) => ({ firstReading: null, secondReading: null, committeeReading: null, reportReading: null, thirdReading: null, royalAssent: null, ...d });
+  const file = (p) => ({ readingTypeId: 1, readingDate: null, fileName: p.split('/').pop(), path: `/ldp/43rd2nd/${p}` });
+  const row = (type, n, title, d, files, extra = {}) => ({ billId: n, billNumber: n, billTypeId: type, title, ...steps(d), chapterNumber: d.royalAssent ? 5 : null, ruledOutOfOrder: false, reinstated: false, memberAlias: 'Someone', files: { nodes: files.map(file) }, ...extra });
+  const feed = [
+    row(1, 1, 'An Act to Ensure the Supremacy of Parliament', { firstReading: '2026-02-12' }, ['1st_read/gov01-1.htm']),
+    // Third reading appears only on its document, as published for bill 2.
+    row(1, 2, 'Budget Measures Implementation Act, 2026', { firstReading: '2026-02-17', secondReading: '2026-03-09', committeeReading: '2026-04-01', reportReading: '2026-04-01', royalAssent: '2026-04-16' }, ['1st_read/gov02-1.htm', '3rd_read/gov02-3.htm']),
+    row(2, 217, 'Dashboard Cameras in Commercial Vehicles Act', { firstReading: '2025-10-23', secondReading: '2025-11-24', committeeReading: '2026-05-19', reportReading: '2026-05-25', thirdReading: '2026-05-25', royalAssent: '2026-05-28' }, ['1st_read/m217-1.htm', 'amend/m217-2.htm', '3rd_read/m217-3.htm'], { reinstated: true }),
+    row(2, 235, 'Drug Recovery and Community Safety Act', { firstReading: '2026-03-05' }, ['1st_read/m235-1.htm'], { ruledOutOfOrder: true }),
+    // Padding to the source's plausible count (40–60): members' bills that died after first reading.
+    ...Array.from({ length: 40 }, (_, i) => row(2, 250 + i, `Example Act No. ${i + 1}`, { firstReading: '2026-04-20' }, [`1st_read/m${250 + i}-1.htm`])),
+  ];
+  const calls = [];
+  const fetchFor = (sess, body) => async (url, init = {}) => { calls.push([url, init.method || 'GET']); return { ok: true, status: 200, url, headers: { get: () => null }, text: async () => (url === GQL ? sess : body) }; };
+  const opts = (sess = session(), body = JSON.stringify(feed)) => ({ jurisdiction: 'CA-BC', fetchImpl: fetchFor(sess, body), sleep: async () => {} });
+  const p = B.normalize('CA-BC', await B.fetchParsed('CA-BC', { fetchText: async (u) => (u === GQL ? session() : JSON.stringify(feed)), sleep: async () => {} }));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(Object.keys(p.bills).slice(0, 5), ['bill-1', 'bill-2', 'bill-m217', 'bill-m235', 'bill-m250']);
+  assert.deepStrictEqual(Object.values(p.bills).slice(0, 4).map((b) => [b.bill_number, b.status]), [['Bill 1', 'not_passed'], ['Bill 2', 'royal_assent'], ['Bill M 217', 'royal_assent'], ['Bill M 235', 'not_passed']]);
+  assert.deepStrictEqual([p.bills['bill-m217'].introduced_date, p.bills['bill-m217'].last_action_date, p.bills['bill-m217'].source_url], ['2025-10-23', '2026-05-28', `${LINK}3rd_read/m217-3.htm`]);
+  assert.deepStrictEqual([p.bills['bill-2'].source_url, p.bills['bill-2'].legislature, p.bills['bill-2'].session], [`${LINK}3rd_read/gov02-3.htm`, 43, 2]);
+  assert.ok(!('chapter' in p.bills['bill-2']) && !('sponsor' in p.bills['bill-2']));
+  // An unexpected document path rejects the run; a changed field type stops it before anything is compared.
+  const badPath = B.normalize('CA-BC', B.parseBcFeed(JSON.stringify([row(1, 3, 'X Act', { firstReading: '2026-02-17' }, ['../evil/gov03-1.htm'])])));
+  assert.strictEqual(badPath.rejected.length, 1);
+  assert.throws(() => B.parseBcFeed(JSON.stringify([{ ...feed[0], firstReading: 'Feb 12, 2026' }])), /unexpected data/);
+  assert.throws(() => B.parseBcFeed(JSON.stringify([{ ...feed[0], billTypeId: 9 }])), /billTypeId/);
+  // First import (POST for the session list, then GET for the feed), hash-gated.
+  const dir = tmp();
+  const check = await run(fakeDb({}), '', { ...opts(), reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual(calls.slice(0, 2), [[GQL, 'POST'], [FEED, 'GET']]);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [44, 44, 0]);
+  const db = fakeDb({});
+  const r = await run(db, '', { ...opts(), write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  assert.strictEqual(db.store.get(`${BCB}/bill-m235`).status, 'not_passed');
+  assert.strictEqual(db.store.get(`${BCB}/_source`).source_id, 'SRC-BC-001');
+  // A newer session (the 44th Parliament's first), or the configured session no longer ended: the run stops, nothing written.
+  const snapshot = () => JSON.stringify([...db.store.entries()]);
+  const before = snapshot();
+  const newer = await run(db, '', { ...opts(session({ id: 230, number: 1, parliamentId: 76, startDate: '2027-02-09', endDate: null })), write: true });
+  assert.strictEqual(newer.status, 'FAILED');
+  assert.match(newer.error, /newer session/);
+  const reopened = await run(db, '', { ...opts(session({ endDate: null })), write: true });
+  assert.strictEqual(reopened.status, 'FAILED');
+  assert.match(reopened.error, /end date/);
+  assert.strictEqual(snapshot(), before);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }
