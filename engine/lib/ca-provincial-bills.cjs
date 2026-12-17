@@ -36,6 +36,17 @@
  * yet) stops the update for review. Every field read is type-checked; an unexpected shape stops the update. Links are
  * built only from the document paths in the feed. Ids: government bills bill-<n>, members' bills bill-m<n>, private
  * bills bill-pr<n>. Factual metadata only (founder decision 2026-12-17; Needs Review): no Act chapter numbers, no sponsors.
+ *
+ * Ontario (SRC-ON-001): the Legislative Assembly's "Current bills" page (ola.org), which lists every bill of the session
+ * on one page with its dated event history (date, stage, event, outcome, committee). ola.org refuses automated requests,
+ * so this source is never downloaded: a person saves the official page from a browser and the updater reads that file
+ * (--from-file). The page's session note must read exactly "The 44th Parliament, 1st Session began on April 14, 2025."
+ * and every bill link must be in that session; anything else (prorogation, a new session, dissolution) stops the update
+ * for a reviewed decision. A saved page is checked for completeness: every bill block must parse and public bill numbers
+ * must run from 1 without gaps (private bill numbers have gaps on the official page). Stage: Royal Assent; ruled out of
+ * order; defeated (latest event a vote that was lost); in committee (latest event names a committee); otherwise the
+ * furthest reading. Ids: public bills bill-<n>, private bills bill-pr<n>. Factual metadata only, with attribution, under
+ * the Speaker's published permission for non-commercial excerpts (founder decision 2026-12-17; Needs Review): no sponsors.
  */
 'use strict';
 
@@ -136,6 +147,26 @@ const SOURCES = Object.freeze({
     min_bills: 40,
     max_bills: 60,
     id_pattern: /^bill-(m|pr)?\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-ON': Object.freeze({
+    id: 'SRC-ON-001',
+    legislature_name: 'Legislative Assembly of Ontario',
+    index_url: 'https://www.ola.org/en/legislative-business/bills/current',
+    // Never downloaded: ola.org refuses automated requests. The updater reads a page saved from a browser (--from-file).
+    manual_file: true,
+    fetch_hosts: [],
+    session_note: 'The 44th Parliament, 1st Session began on April 14, 2025.',
+    bill_path: '/en/legislative-business/bills/parliament-44/session-1/',
+    link_base: 'https://www.ola.org',
+    terms_url: 'https://www.ola.org/en/office-assembly/copyright-privacy',
+    attribution: 'Bill numbers, titles, stages and dates from the Legislative Assembly of Ontario (ola.org). Reproduced for non-commercial use; not an official version.',
+    session_label: '44th Parliament, 1st Session (began April 14, 2025)',
+    legislature: 44,
+    session: 1,
+    min_bills: 234,
+    max_bills: 499,
+    id_pattern: /^bill-(pr)?\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
   'CA-NU': Object.freeze({
@@ -519,8 +550,104 @@ function normalizeBc(jId, parsed) {
   return { bills, rejected, warnings };
 }
 
+// Ontario ------------------------------------------------------------------------------------------------------
+const ON_STAGES = Object.freeze(['First Reading', 'Second Reading', 'Third Reading', 'Royal Assent']);
+const ON_STATUS = Object.freeze({ 'First Reading': 'first_reading', 'Second Reading': 'second_reading', 'Third Reading': 'third_reading', 'Royal Assent': 'royal_assent' });
+/** Largest saved page accepted (the official page is about 2 MB). */
+const ON_MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Parses a saved copy of the official "Current bills" page (either "HTML only" or "complete" browser saves). Returns
+ * the session note, the number of bill blocks on the page and, per block, the bill link, heading and event rows.
+ */
+function parseOnPage(html) {
+  const text = String(html);
+  const note = /field--name-field-contextual-note[^>]*>([\s\S]*?)<\/div>/i.exec(text);
+  const blocks = text.split(/<div class="views-row">/i).slice(1);
+  const rows = blocks.map((b) => {
+    const link = /<h2[^>]*>\s*<a href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/i.exec(b);
+    const table = /<table[\s\S]*?<\/table>/i.exec(b);
+    const events = table ? [...table[0].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
+      .map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => clean(c[1])))
+      .filter((cells) => cells.length) : [];
+    // A "complete" browser save may turn the site's relative links into absolute ones.
+    return { href: link ? decode(link[1]).replace(/^https:\/\/(www\.)?ola\.org(?=\/)/i, '') : '', heading: link ? clean(link[2]) : '', events };
+  });
+  return { session_note: note ? clean(note[1]) : '', blocks: blocks.length, rows };
+}
+
+function normalizeOn(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const warnings = [];
+  if (parsed.session_note !== src.session_note) {
+    rejected.push(`the saved page says "${parsed.session_note || 'no session note'}", not "${src.session_note}"; a new session, prorogation or dissolution needs a reviewed decision before it is imported`);
+    return { bills, rejected, warnings };
+  }
+  const path = src.bill_path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hrefRe = new RegExp(`^${path}bill-(pr)?(\\d{1,4})$`);
+  parsed.rows.forEach((r, i) => {
+    const where = `bill block ${i + 1}`;
+    const h = hrefRe.exec(r.href);
+    if (!h) { rejected.push(`${where}: link ${r.href || 'missing'} is not a bill of ${src.session_label}`); return; }
+    const id = `bill-${h[1] || ''}${Number(h[2])}`;
+    const head = /^Bill (PR)?(\d{1,4}), (.+)$/.exec(r.heading);
+    if (!head || !!head[1] !== !!h[1] || Number(head[2]) !== Number(h[2])) { rejected.push(`${where}: heading "${r.heading.slice(0, 80)}" does not match ${r.href}`); return; }
+    const title = head[3].trim();
+    if (!title || title.length > 400 || /[<>]|&[a-z]+;/i.test(title)) { rejected.push(`${where}: title`); return; }
+    if (!r.events.length) { rejected.push(`${id}: no events`); return; }
+    const ev = [];
+    for (const cells of r.events) {
+      const date = cells.length === 5 ? parseLongDate(cells[0]) : null;
+      if (!date || !ON_STAGES.includes(cells[1])) { rejected.push(`${id}: event "${cells.join(' | ').slice(0, 100)}"`); return; }
+      ev.push({ date, stage: cells[1], event: cells[2], outcome: cells[3], committee: cells[4] });
+    }
+    // The page lists events newest first; the first row is the latest event.
+    if (ev.some((e, k) => k && e.date > ev[k - 1].date)) { rejected.push(`${id}: events are not newest first`); return; }
+    if (ev.some((e) => /withdr|lapse|negatived/i.test(`${e.event} ${e.outcome}`))) { rejected.push(`${id}: event outcome needs review (${ev[0].event})`); return; }
+    const firstReading = ev.filter((e) => e.stage === 'First Reading').map((e) => e.date).sort()[0];
+    if (!firstReading) { rejected.push(`${id}: no First Reading date`); return; }
+    const latest = ev[0];
+    const furthest = ev.map((e) => ON_STAGES.indexOf(e.stage)).reduce((a, b) => Math.max(a, b), 0);
+    let status = ON_STATUS[ON_STAGES[furthest]];
+    if (status !== 'royal_assent') {
+      if (ev.some((e) => /^Ruled out of order$/i.test(e.event))) status = 'ruled_out_of_order';
+      else if (/^Lost\b/i.test(latest.outcome)) status = 'defeated';
+      else if (latest.committee && latest.committee !== '-' && !/Third Reading/i.test(latest.event)) status = 'committee';
+    }
+    if (bills[id]) { rejected.push(`${where}: bill ${id} listed twice`); return; }
+    bills[id] = {
+      bill_number: `Bill ${h[1] ? 'PR' : ''}${Number(h[2])}`,
+      title,
+      status,
+      last_action_date: latest.date,
+      introduced_date: firstReading,
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: `${src.link_base}${r.href}`,
+    };
+  });
+  // Completeness of a saved page: every bill block parsed, and public bills numbered 1..N without gaps.
+  if (parsed.rows.length !== parsed.blocks || !parsed.blocks) rejected.push(`${parsed.blocks} bill blocks but ${parsed.rows.length} parsed`);
+  const pub = Object.keys(bills).filter((k) => /^bill-\d+$/.test(k)).map((k) => Number(k.slice(5)));
+  const top = pub.reduce((a, b) => Math.max(a, b), 0);
+  if (pub.length !== top) rejected.push(`public bills 1–${top} are not all on the saved page (${top - pub.length} missing); the save may be filtered or incomplete`);
+  return { bills, rejected, warnings };
+}
+
+/** Reads a saved official page for a jurisdiction whose source is never downloaded. */
+function parseFile(jId, text) {
+  const src = SOURCES[jId];
+  if (!src || !src.manual_file) throw new Error(`${jId} is read from its official source, not from a file`);
+  if (Buffer.byteLength(String(text), 'utf8') > ON_MAX_FILE_BYTES) throw new Error('the saved page is larger than expected');
+  return parseOnPage(text);
+}
+
 async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const src = SOURCES[jId];
+  if (src.manual_file) throw new Error(`${jId} is never downloaded (the legislature refuses automated requests); use --from-file with a page saved from a browser`);
   if (jId === 'CA-NT') return fetchNt(src, { fetchText, sleep });
   if (jId === 'CA-NL') return fetchNl(src, { fetchText, sleep });
   if (jId === 'CA-BC') return fetchBc(src, { fetchText, sleep });
@@ -588,6 +715,7 @@ function normalize(jId, parsed) {
   if (jId === 'CA-NU') return normalizeNu(jId, parsed);
   if (jId === 'CA-NL') return normalizeNl(jId, parsed);
   if (jId === 'CA-BC') return normalizeBc(jId, parsed);
+  if (jId === 'CA-ON') return normalizeOn(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -706,6 +834,6 @@ function sourceDoc(jId, bills, { checkedAt }) {
 const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jurisdiction, retrieved_at: plan.retrieved_at, content_sha256: plan.content_sha256, ops: plan.ops })));
 
 module.exports = {
-  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, ON_STAGES, SOURCES, MANAGED_FIELDS,
+  parseLongDate, parseOnPage, parseFile, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

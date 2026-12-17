@@ -81,6 +81,9 @@ jobs:
       # British Columbia government information correction: plan, refusals, hash-gated write, backup, read-back, overlay guard (in-memory; no network).
       - name: British Columbia government correction
         run: node engine/test-ca-bc-government-correction.cjs
+      # Ontario government information correction: plan, refusals, hash-gated write, backup, read-back, overlay guard (in-memory; no network).
+      - name: Ontario government correction
+        run: node engine/test-ca-on-government-correction.cjs
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs

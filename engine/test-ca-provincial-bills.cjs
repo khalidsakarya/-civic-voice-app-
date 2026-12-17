@@ -424,6 +424,79 @@ test('British Columbia: JSON feed with strict checks; ended session (not passed 
   assert.strictEqual(snapshot(), before);
 });
 
+test('Ontario: read only from a saved official page (never downloaded); stages from the event history; session, completeness and bill-number reuse stop the run', async () => {
+  const ONB = 'subnational_bills/CA-ON/bills';
+  const SESSION = '/en/legislative-business/bills/parliament-44/session-1/';
+  const NOTE = 'The 44th Parliament, 1st Session began on April 14, 2025.';
+  const ev = (date, stage, event, outcome = '-', committee = '-') => ({ date, stage, event, outcome, committee });
+  const fr = (date) => [ev(date, 'First Reading', 'Ordered for Second Reading'), ev(date, 'First Reading', 'Vote', 'Carried')];
+  const block = ({ id, title, events, href = SESSION + id }) => '<div class="views-row"> <div class="views-field views-field-field-frontend-title"><h2 class="field-content"><a href="' + href + '" hreflang="en">Bill ' + id.slice(5).toUpperCase() + ', ' + title + '</a></h2></div>'
+    + '<div class="views-field views-field-field-sponsor"><div class="field-content"><ul><li>Someone, Member</li></ul></div></div><div class="views-field views-field-field-status-table"><div class="field-content"><table><thead><tr><th>Date</th><th>Bill stage</th><th>Event</th><th>Outcome</th><th>Committee</th></tr></thead><tbody>'
+    + events.map((e) => '<tr><td>' + [e.date, e.stage, e.event, e.outcome, e.committee].join('</td><td>') + '</td></tr>').join('') + '</tbody></table></div></div> </div>';
+  const page = (bills, note = NOTE) => '<!DOCTYPE html><html><body><article class="node node--type-page"><div class="node__content"><div class="clearfix text-formatted field field--name-field-contextual-note field__item"><p>' + note + '</p></div></div></article>' + bills.map(block).join('\n') + '</body></html>';
+  const special = {
+    1: { title: 'An Act to perpetuate an ancient parliamentary right', events: fr('April 15, 2025') },
+    2: { title: 'Protect Ontario Act, 2025', events: [ev('June 5, 2025', 'Royal Assent', 'Royal Assent received'), ev('June 4, 2025', 'Third Reading', 'Vote', 'Carried on division'), ev('May 1, 2025', 'Second Reading', 'Vote', 'Carried'), ...fr('April 16, 2025')] },
+    3: { title: 'Defeated Example Act, 2025', events: [ev('October 23, 2025', 'Second Reading', 'Vote', 'Lost on division'), ...fr('October 2, 2025')] },
+    4: { title: 'Committee Example Act, 2025', events: [ev('May 8, 2025', 'Second Reading', 'Ordered referred to Standing Committee', '-', 'Standing Committee on the Interior'), ...fr('April 17, 2025')] },
+    5: { title: 'Christopher’s Law Amendment Act &amp; More, 2025', events: [ev('December 11, 2025', 'First Reading', 'Ruled out of order', 'Removed from the Orders and Notices Paper'), ...fr('November 20, 2025')] },
+    6: { title: 'Debated Example Act, 2026', events: [ev('December 2, 2026', 'Second Reading', 'Debated', 'Debate adjourned'), ...fr('November 30, 2026')] },
+  };
+  // 232 public bills (1–232, no gaps) and two private bills with a gap in their numbering, as on the official page.
+  const bills = () => [
+    ...Array.from({ length: 232 }, (_, i) => ({ id: 'bill-' + (i + 1), title: 'Example Act No. ' + (i + 1), events: fr('May 5, 2026'), ...(special[i + 1] || {}) })),
+    { id: 'bill-pr1', title: 'Example Capital Inc. Act, 2025', events: [ev('June 5, 2025', 'Royal Assent', 'Royal Assent received'), ...fr('May 1, 2025')] },
+    { id: 'bill-pr3', title: 'Example Farms Limited Act, 2026', events: fr('May 6, 2026'), href: 'https://www.ola.org' + SESSION + 'bill-pr3' },
+  ];
+  const dir = tmp();
+  const save = (name, list, note) => { const f = path.join(dir, name); fs.writeFileSync(f, page(list, note), 'utf8'); return f; };
+  const p = B.normalize('CA-ON', B.parseFile('CA-ON', page(bills())));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.strictEqual(Object.keys(p.bills).length, 234);
+  assert.deepStrictEqual([1, 2, 3, 4, 5, 6].map((n) => p.bills['bill-' + n].status), ['first_reading', 'royal_assent', 'defeated', 'committee', 'ruled_out_of_order', 'second_reading']);
+  assert.deepStrictEqual([p.bills['bill-2'].introduced_date, p.bills['bill-2'].last_action_date, p.bills['bill-2'].bill_number], ['2025-04-16', '2025-06-05', 'Bill 2']);
+  assert.strictEqual(p.bills['bill-5'].title, 'Christopher’s Law Amendment Act & More, 2025');
+  assert.deepStrictEqual([p.bills['bill-pr3'].bill_number, p.bills['bill-pr3'].source_url, p.bills['bill-pr1'].status], ['Bill PR3', 'https://www.ola.org' + SESSION + 'bill-pr3', 'royal_assent']);
+  assert.ok(!('sponsor' in p.bills['bill-2']));
+  // Never downloaded: no --from-file is refused, and a run with a saved page makes no request.
+  await assert.rejects(B.fetchParsed('CA-ON', { fetchText: async () => '' }), /never downloaded/);
+  assert.throws(() => U.parseArgs(['--jurisdiction=CA-ON']), /--from-file/);
+  assert.throws(() => B.parseFile('CA-NS', ''), /not from a file/);
+  const noFetch = async () => { throw new Error('no request expected'); };
+  const opts = (fromFile, extra = {}) => ({ jurisdiction: 'CA-ON', fromFile, fetchImpl: noFetch, ...extra });
+  const planDir = tmp();
+  const check = await run(fakeDb({}), '', { ...opts(save('a.html', bills())), reportDir: planDir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.royal_assent, check.creates], [234, 2, 234]);
+  assert.match(check.input_file_sha256, /^[0-9a-f]{64}$/);
+  const db = fakeDb({});
+  const r = await run(db, '', { jurisdiction: 'CA-ON', fetchImpl: noFetch, write: true, plan: path.join(planDir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  assert.strictEqual(db.store.get(ONB + '/_source').source_id, 'SRC-ON-001');
+  // A later saved page: bill 6 advances to committee; only that bill (and _source) is written.
+  const next = bills();
+  next[5].events = [ev('December 8, 2026', 'Second Reading', 'Ordered referred to Standing Committee', '-', 'Standing Committee on Social Policy'), ...next[5].events];
+  const up = await run(db, '', { ...opts(save('b.html', next)), write: true, now: new Date('2026-12-17T12:00:00Z') });
+  assert.deepStrictEqual([up.status, up.updates, up.creates], ['UPDATED', 1, 0], up.error);
+  assert.strictEqual(db.store.get(ONB + '/bill-6').status, 'committee');
+  // Stops with nothing written: prorogation / new session, an incomplete save (public bill missing), a reused bill number.
+  const snapshot = () => JSON.stringify([...db.store.entries()]);
+  const before = snapshot();
+  const newSession = await run(db, '', { ...opts(save('c.html', next, 'The 44th Parliament, 2nd Session began on March 1, 2027.')), write: true });
+  assert.match(newSession.error, /reviewed decision/);
+  const gap = await run(db, '', { ...opts(save('d.html', next.filter((b) => b.id !== 'bill-100'))), write: true });
+  assert.match(gap.error, /not all on the saved page/);
+  const reused = bills();
+  reused[0].events = fr('March 3, 2027');
+  const reuse = await run(db, '', { ...opts(save('e.html', reused)), write: true, now: new Date('2027-03-04T12:00:00Z') });
+  assert.match(reuse.error, /first reading changed/);
+  const otherSession = bills();
+  otherSession[9].href = '/en/legislative-business/bills/parliament-43/session-1/bill-10';
+  const wrongLink = await run(db, '', { ...opts(save('f.html', otherSession)), write: true });
+  assert.match(wrongLink.error, /not a bill of/);
+  assert.strictEqual(snapshot(), before);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }

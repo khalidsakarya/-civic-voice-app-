@@ -194,7 +194,8 @@
     "leader_since": "2018-06-29",
     "officialWebsite": "https://www.premier.gov.on.ca/",
     "legislatureWebsite": "https://www.ola.org/",
-    "_sources": "Premier Doug Ford — Ontario Premier office / Legislative Assembly of Ontario (May 2026)."
+    "_sources": "Premier Doug Ford (Progressive Conservative Party of Ontario), Premier since 2018-06-29 — ontario.ca/page/doug-ford-premier (checked 2026-12-17; engine/correct-ca-on-government.cjs).",
+    "_verified_fields": ["leader_name", "leader_party", "leader_since", "leader_bio"]
   },
   "AU-NSW": {
     "leader_name": "Chris Minns",
