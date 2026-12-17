@@ -518,7 +518,7 @@ const FETCH_POLICY = Object.freeze({ timeoutMs: 60000, attempts: 3, retryDelayMs
  * One GET with a time limit, bounded retries on network errors, 429 and 5xx, and redirects followed by hand: every hop
  * must stay on https and on one of `hosts`. The body must look like XML or JSON as expected.
  */
-async function fetchText(url, { hosts, expect, fetchImpl = globalThis.fetch, policy = {}, log = () => {} }) {
+async function fetchText(url, { hosts, expect, body, fetchImpl = globalThis.fetch, policy = {}, log = () => {} }) {
   const p = { ...FETCH_POLICY, ...policy };
   const allowed = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && hosts.includes(x.host.toLowerCase()); } catch (_) { return false; } };
   if (!allowed(url)) throw new Error(`refusing to fetch ${url}`);
@@ -529,7 +529,10 @@ async function fetchText(url, { hosts, expect, fetchImpl = globalThis.fetch, pol
       let current = url;
       let res;
       for (let hop = 0; ; hop += 1) {
-        res = await fetchImpl(current, { headers: { 'user-agent': 'civic-voice-canada data refresh', accept: expect === 'json' ? 'application/vnd.api+json, application/json' : 'application/atom+xml, application/rss+xml, application/xml, text/xml' }, signal: ac.signal, redirect: 'manual' });
+        const headers = { 'user-agent': 'civic-voice-canada data refresh', accept: expect === 'json' ? 'application/vnd.api+json, application/json' : 'application/atom+xml, application/rss+xml, application/xml, text/xml' };
+        // A JSON body (a read-only query such as the BC Legislature's session list) is sent as a POST; otherwise GET.
+        const init = body === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) };
+        res = await fetchImpl(current, { ...init, signal: ac.signal, redirect: 'manual' });
         if (res.status < 300 || res.status >= 400) break;
         const loc = res.headers && typeof res.headers.get === 'function' ? res.headers.get('location') : null;
         const nextUrl = loc ? new URL(loc, current).toString() : null;
@@ -542,7 +545,7 @@ async function fetchText(url, { hosts, expect, fetchImpl = globalThis.fetch, pol
       const text = await res.text();
       if (Buffer.byteLength(text) > p.maxBytes) { const e = new Error(`response larger than ${p.maxBytes} bytes`); e.retryable = false; throw e; }
       const head = text.trimStart().slice(0, 1);
-      if ((expect === 'json' && head !== '{') || (expect === 'xml' && head !== '<')) { const e = new Error(`response is not ${expect}`); e.retryable = false; throw e; }
+      if ((expect === 'json' && head !== '{' && head !== '[') || (expect === 'xml' && head !== '<')) { const e = new Error(`response is not ${expect}`); e.retryable = false; throw e; }
       return text;
     } catch (err) {
       const retryable = err.retryable === true || (err.retryable !== false && (err.name === 'TypeError' || err.name === 'AbortError'));

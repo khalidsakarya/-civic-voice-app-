@@ -515,6 +515,8 @@ export default function CaOnLeaderTransparencySections({ transparencyRow, loadin
   // Canadian v1 quarantine: only public-office facts (salary, recent official activity) are shown. Campaign finance (named
   // donors), lobbying, conflict-of-interest, financial disclosure, assets, stock holdings and gifts are deferred.
   const summaryCards = !loading && transparencyRow ? buildCaOnTransparencySummaryCards(transparencyRow).filter((c) => isRetainedPremierSection(c.id)) : [];
+  // Only sections with official data are listed; with none, the Details heading is not shown (no empty, disabled rows).
+  const detailSections = CA_ON_TRANSPARENCY_SECTIONS.filter(({ key }) => isRetainedPremierSection(key) && caOnTransparencySectionLoaded(key, transparencyRow));
 
   return (
     <section className="ca-on-leader-transparency">
@@ -556,13 +558,13 @@ export default function CaOnLeaderTransparencySections({ transparencyRow, loadin
         </div>
       )}
 
-      {!loading && (
+      {!loading && detailSections.length > 0 && (
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500 mb-2">
             Details
           </p>
           <div className="space-y-2">
-            {CA_ON_TRANSPARENCY_SECTIONS.filter(({ key }) => isRetainedPremierSection(key)).map(({ key, label }) => {
+            {detailSections.map(({ key, label }) => {
               const loaded = caOnTransparencySectionLoaded(key, transparencyRow);
               const Detail = DETAIL_COMPONENTS[key];
               const accordionTitle = ACCORDION_LABELS[key] || label;

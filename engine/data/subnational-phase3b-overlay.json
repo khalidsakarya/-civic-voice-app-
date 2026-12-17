@@ -9,12 +9,13 @@
     "_sources": "Alberta Premier — alberta.ca; legislature assembly.ab.ca (May 2026)."
   },
   "CA-BC": {
-    "leader_name": "David Eby",
-    "leader_party": "British Columbia New Democratic Party",
-    "leader_since": "2022-11-18",
-    "officialWebsite": "https://www2.gov.bc.ca/gov/content/government/premier",
+    "leader_name": "Lorne Doerkson",
+    "leader_party": "Conservative Party of British Columbia",
+    "leader_since": "2026-11-20",
+    "officialWebsite": "https://www2.gov.bc.ca/gov/content/governments/organizational-structure/office-of-the-premier",
     "legislatureWebsite": "https://www.leg.bc.ca/",
-    "_sources": "Premier David Eby — gov.bc.ca office of the premier (May 2026)."
+    "_sources": "Premier Lorne Doerkson (Conservative Party of British Columbia), 38th Premier; cabinet sworn in 2026-11-20 after the October 24, 2026 general election — news.gov.bc.ca/office-of-the-premier/biography and news.gov.bc.ca/releases/2026PREM0069-001142 (checked 2026-12-17; engine/correct-ca-bc-government.cjs). Supersedes David Eby (premier 2022-11-18 to 2026-11-20).",
+    "_verified_fields": ["leader_name", "leader_since", "leader_bio"]
   },
   "CA-MB": {
     "leader_name": "Wab Kinew",

@@ -156,7 +156,7 @@ describe('Canadian premier transparency', () => {
       campaign_finance: { summary: '1,692 contributions to Ford, Doug filed with Elections Ontario', items: [{ contributor: 'A Donor', amount: '1,650' }] },
       lobbying_records: { status: 'no_official_records_found' },
       conflict_of_interest_filings: { items: [{ title: 'Report' }] },
-      recent_official_activity: { items: [{ title: 'Official announcement', date: '2026-05-01', url: 'https://news.ontario.ca/x' }] },
+      recent_official_activity: [{ title: 'Official announcement', date: '2026-05-01', url: 'https://news.ontario.ca/x' }],
       sections_available: ['salary', 'campaign_finance', 'recent_official_activity'],
     };
     render(<CaOnLeaderTransparencySections transparencyRow={row} loading={false} />);

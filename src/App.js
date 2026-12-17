@@ -13995,7 +13995,7 @@ function App() {
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block"></span>NDP: {canadaProvinces.filter(p => p.partyShort === 'NDP').length}</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-400 inline-block"></span>Liberal: {canadaProvinces.filter(p => p.partyShort === 'Liberal').length}</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>CAQ: {canadaProvinces.filter(p => p.partyShort === 'CAQ').length}</span>
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block"></span>Other: {canadaProvinces.filter(p => ['Sask. Party','Consensus'].includes(p.partyShort)).length}</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block"></span>Other: {canadaProvinces.filter(p => ['Sask. Party','Consensus','Conservative'].includes(p.partyShort)).length}</span>
               </>
             )}
           </div>

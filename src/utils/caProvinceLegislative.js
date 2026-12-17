@@ -16,7 +16,9 @@
 export const CA_PROVINCE_OFFICIAL = {
   'CA-ON': { legislature: 'Legislative Assembly of Ontario', bills: 'https://www.ola.org/en/legislative-business/bills/current', news: 'https://news.ontario.ca/en', newsName: 'Ontario Newsroom', hosts: ['ola.org'] },
   'CA-QC': { legislature: 'Assemblée nationale du Québec', bills: 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/index.html', news: 'https://www.quebec.ca/nouvelles', newsName: 'Québec.ca — Nouvelles', hosts: ['assnat.qc.ca'] },
-  'CA-BC': { legislature: 'Legislative Assembly of British Columbia', bills: 'https://www.leg.bc.ca/parliamentary-business/bills-and-legislation', news: 'https://news.gov.bc.ca/', newsName: 'BC Gov News', hosts: ['leg.bc.ca'] },
+  'CA-BC': { legislature: 'Legislative Assembly of British Columbia', bills: 'https://www.leg.bc.ca/parliamentary-business/bills-and-legislation', news: 'https://news.gov.bc.ca/', newsName: 'BC Gov News', hosts: ['leg.bc.ca'], billsUpdated: true,
+    // Historical session (founder decision 2026-12-17): shown with the bills so it is not read as the current session.
+    billsSessionNote: 'These are the bills of the 43rd Parliament’s 2nd Session (February 12 – September 22, 2026), which ended when the Legislature was dissolved. Bills without Royal Assent did not pass. The 44th Parliament has not yet held a session.' },
   'CA-AB': { legislature: 'Legislative Assembly of Alberta', bills: 'https://www.assembly.ab.ca/assembly-business/bills/bills-by-legislature', news: 'https://www.alberta.ca/news', newsName: 'Alberta news', hosts: ['assembly.ab.ca'] },
   'CA-MB': { legislature: 'Legislative Assembly of Manitoba', bills: 'https://web2.gov.mb.ca/bills/', news: 'https://news.gov.mb.ca/news/index.html', newsName: 'Manitoba news releases', hosts: ['web2.gov.mb.ca', 'gov.mb.ca'] },
   'CA-SK': { legislature: 'Legislative Assembly of Saskatchewan', bills: 'https://www.legassembly.sk.ca/legislative-business/bills/', news: 'https://www.saskatchewan.ca/government/news-and-media', newsName: 'Saskatchewan news and media', hosts: ['legassembly.sk.ca'] },
