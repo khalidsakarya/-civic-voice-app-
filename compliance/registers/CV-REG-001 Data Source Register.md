@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.29 |
+| **Version** | 0.30 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -585,6 +585,35 @@ to display factual data.
 | **Manual Review Flag Needed?** | Yes for a new session (bill numbers restart: a stored bill whose first reading date changes, that disappears or that loses Royal Assent stops the updater, which writes nothing), changed table columns, or unreadable dates |
 | **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of Nunavut. Factual information only; not an official version." No terms link (none published). When a new session starts, the stored bills of the previous session need a reviewed decision (e.g. new ids) before the updater can continue. |
 
+
+### Newfoundland and Labrador Sources
+
+| Field | SRC-NL-001 |
+|---|---|
+| **Source ID** | SRC-NL-001 |
+| **Jurisdiction** | Newfoundland and Labrador |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | House of Assembly of Newfoundland and Labrador — Progress of Bills |
+| **Source Owner** | House of Assembly of Newfoundland and Labrador |
+| **Source URL** | https://www.assembly.nl.ca/HouseBusiness/Bills/ga51session1/ (current session), with the bills index https://www.assembly.nl.ca/HouseBusiness/Bills/ read first to detect a new session |
+| **Licence / Terms** | https://www.assembly.nl.ca/CopyrightPrivacyStatement.aspx — web content is protected by copyright; the Speaker permits excerpting and citing for purposes such as private study, research, criticism, review or journalistic fair comment, with the source acknowledged; commercial use requires the Speaker's express written approval (checked 2026-12-17). |
+| **Licence Status** | **Factual legislative metadata only, non-commercial** (founder decision 2026-12-17): bill numbers, titles, stages, stage dates and official links, with the source acknowledged and a not-official notice. Act chapter numbers, bill texts and other material are not reproduced. Commercial reuse needs the Speaker's written approval: pre-launch item CV-ISS-024. |
+| **Reporting Period** | 51st General Assembly, 1st Session — 44 bills as of the official table dated November 26, 2026 (39 with Royal Assent) |
+| **Update Frequency** | As the House sits |
+| **App Update Frequency** | Daily (.github/workflows/ca-provincial-bills-update.yml), disabled until the first import is verified (repository variable CA_NL_BILLS_AUTO_UPDATE_ENABLED) |
+| **Fetch Method** | Two requests per run (bills index, then the session table), 3 seconds apart; robots.txt disallows only /search. Bill texts are linked, never fetched. engine/lib/ca-provincial-bills.cjs, engine/ca-provincial-bills-update.cjs --jurisdiction=CA-NL |
+| **Machine Readable?** | Partial — HTML table with a dated column per step (the published markup omits most opening row tags; the adapter reads rows by their closing tags) |
+| **Personal Information Risk** | Low — bill titles and stages; no personal information collected |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage = furthest dated step (First Reading, Second Reading, Committee of the Whole → "In committee", Third Reading, Royal Assent); a bill listed with no dates → "Notice given". Introduced date = First Reading date; last action = latest dated step. Assembly 51, session 1. Titles unchanged. Links kept exactly as published (bill 32's official link is spelled "billl2632.htm"); a bill without a link points to the session page. One known misspelled date on the official page ("Novemeber") is read as November, with a warning. |
+| **Display Location in App** | Newfoundland and Labrador page — Recent Bills and New Laws tabs (check date, attribution and copyright terms link shown with the records) |
+| **Firestore Collection** | subnational_bills/CA-NL/bills/bill-&lt;n&gt; (existing ids preserved) and subnational_bills/CA-NL/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-17 (read-only check: 44 bills; 18 stored, 26 missing) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — non-commercial use under the published terms; commercial reuse permission is a pre-launch item (CV-ISS-024); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a new session (the index lists a session newer than ga51session1: the updater stops and writes nothing), a bill disappearing, a bill losing Royal Assent or changing its first reading date, changed table columns, or unreadable dates |
+| **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the House of Assembly of Newfoundland and Labrador. Reproduced for non-commercial use; not an official version." with a link to the copyright terms. |
 ---
 
 ## Attribution Statements
@@ -740,3 +769,4 @@ fetched date for each cycle.
 | 0.27 | 2026-12-16 | Founder / Data Lead | SRC-NT-001 added (Legislative Assembly of the Northwest Territories bills index). No reuse terms are published; founder decision: factual legislative metadata only, with attribution and a not-official notice; no bill texts, descriptions or images. Verification status Needs Review. |
 | 0.28 | 2026-12-17 | Founder / Data Lead | SRC-NT-001: first import verified; permission inquiry (reuse and automated access) sent to the Assembly; GitHub Actions refresh blocked by HTTP 403 and kept disabled; remains Needs Review; pre-launch item CV-ISS-023 opened. |
 | 0.29 | 2026-12-17 | Founder / Data Lead | SRC-NU-001 added (Legislative Assembly of Nunavut, Bills and Legislation). No reuse terms are published; founder decision: factual legislative metadata only, with attribution and a not-official notice. Verification status Needs Review. (Version 0.28 is the Northwest Territories access entry, recorded separately.) |
+| 0.30 | 2026-12-17 | Founder / Data Lead | SRC-NL-001 added (House of Assembly of Newfoundland and Labrador, Progress of Bills). Published terms permit excerpting and citing with acknowledgement; commercial use needs the Speaker's written approval. Founder decision: factual legislative metadata only, non-commercial, with attribution and a not-official notice; no Act chapter numbers in v1. Verification status Needs Review; commercial reuse tracked as CV-ISS-024. |
