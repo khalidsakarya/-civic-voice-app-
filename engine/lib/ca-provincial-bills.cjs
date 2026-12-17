@@ -21,6 +21,13 @@
  * gives no session number, so session is left empty. Bill numbers restart each session, so a stored bill whose first
  * reading date changes, that disappears, or that loses Royal Assent stops the update for review (a new session may be
  * reusing the number). Factual metadata only, with attribution (founder decision 2026-12-17; Needs Review).
+ *
+ * Newfoundland and Labrador (SRC-NL-001): the House of Assembly's "Progress of Bills" table for the current session
+ * (51st General Assembly, 1st Session) with a dated column per step: first and second reading, Committee of the Whole,
+ * third reading, Royal Assent. The bills index is read first: a session newer than the configured one stops the update
+ * (bill numbers restart each session). Links are kept exactly as published (one is misspelled on the official site and
+ * the corrected spelling is an error page); a bill without a link points to the session page. Factual metadata only,
+ * with attribution, under the Speaker's published permission (non-commercial; founder decision 2026-12-17; Needs Review).
  */
 'use strict';
 
@@ -84,6 +91,22 @@ const SOURCES = Object.freeze({
     min_bills: 150,
     max_bills: 2000,
     id_pattern: /^bill-\d+_-_\d+_\d+_$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-NL': Object.freeze({
+    id: 'SRC-NL-001',
+    legislature_name: 'House of Assembly of Newfoundland and Labrador',
+    index_url: 'https://www.assembly.nl.ca/HouseBusiness/Bills/',
+    session_path: 'ga51session1',
+    fetch_hosts: ['www.assembly.nl.ca'],
+    terms_url: 'https://www.assembly.nl.ca/CopyrightPrivacyStatement.aspx',
+    attribution: 'Bill titles, numbers, stages and dates from the House of Assembly of Newfoundland and Labrador (assembly.nl.ca). Reproduced for non-commercial use; not an official version.',
+    session_label: '51st General Assembly, 1st Session',
+    legislature: 51,
+    session: 1,
+    min_bills: 1,
+    max_bills: 300,
+    id_pattern: /^bill-\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
   'CA-NU': Object.freeze({
@@ -278,9 +301,102 @@ function normalizeNu(jId, parsed) {
   return { bills, rejected, warnings };
 }
 
+// Newfoundland and Labrador columns after "No." and "Bill", in order; "Amendments" and "Act" are read but not stored.
+const NL_COLS = Object.freeze(['first_reading', 'second_reading', 'committee_of_the_whole_house', 'amendments', 'third_reading', 'royal_assent', 'act']);
+const NL_STEPS = Object.freeze(['first_reading', 'second_reading', 'committee_of_the_whole_house', 'third_reading', 'royal_assent']);
+
+/** Session directories listed on the Newfoundland and Labrador bills index (e.g. ga51session1). */
+function parseNlIndex(html) {
+  const keys = [...new Set([...String(html || '').matchAll(/href="(?:\/HouseBusiness\/Bills\/)?(ga(\d+)session(\d+))\/"/gi)].map((m) => m[1].toLowerCase()))];
+  if (!keys.length) throw new Error('bills index lists no sessions');
+  const order = (k) => { const m = /^ga(\d+)session(\d+)$/.exec(k); return Number(m[1]) * 100 + Number(m[2]); };
+  return keys.sort((a, b) => order(a) - order(b));
+}
+
+/**
+ * The Newfoundland and Labrador session table. The published HTML omits most opening <tr> tags, so rows are split on
+ * </tr>. Rows with no bill number (the empty template row) are skipped.
+ */
+function parseNlSession(html) {
+  const page = String(html || '');
+  const table = /<table class="bills[\s\S]*?<\/table>/i.exec(page);
+  if (!table) throw new Error('session page has no bill table');
+  const head = (/<thead>([\s\S]*?)<\/thead>/i.exec(table[0]) || [])[1] || '';
+  const ths = [...head.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => clean(m[1]).toLowerCase());
+  const want = ['no.', 'bill', 'first reading', 'second reading', 'committee*', 'amendments', 'third reading', 'royal assent', 'act'];
+  if (ths.join('|') !== want.join('|')) throw new Error(`bill table columns changed (${ths.join(', ')})`);
+  const rows = [];
+  for (const chunk of table[0].replace(/<thead>[\s\S]*?<\/thead>/i, '').split(/<\/tr>/i)) {
+    const cells = [...chunk.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1]);
+    if (cells.length < 9) continue;
+    const number = clean(cells[0]);
+    if (!number) continue;
+    const link = /<a\s[^>]*href="([^"]+)"/i.exec(cells[1]);
+    const row = { number, href: link ? decode(link[1]) : '', title: clean(cells[1]), dates: {} };
+    NL_COLS.forEach((k, i) => { row.dates[k] = clean(cells[i + 2]) || null; });
+    rows.push(row);
+  }
+  return { rows };
+}
+
+async function fetchNl(src, { fetchText, sleep }) {
+  const sessions = parseNlIndex(await fetchText(src.index_url));
+  const latest = sessions[sessions.length - 1];
+  if (!sessions.includes(src.session_path)) throw new Error(`bills index no longer lists ${src.session_path}`);
+  if (latest !== src.session_path) throw new Error(`a newer session (${latest}) is listed; the stored bills need a reviewed decision before updating`);
+  await sleep(3000);
+  return parseNlSession(await fetchText(`${src.index_url}${src.session_path}/`));
+}
+
+function normalizeNl(jId, parsed) {
+  const src = SOURCES[jId];
+  const base = `${src.index_url}${src.session_path}/`;
+  const bills = {};
+  const rejected = [];
+  const warnings = [];
+  parsed.rows.forEach((r, i) => {
+    const where = `row ${i + 1}`;
+    const m = /^(\d{1,4})\.?$/.exec(r.number);
+    if (!m) { rejected.push(`${where}: bill number "${r.number}"`); return; }
+    const n = Number(m[1]);
+    const id = `bill-${n}`;
+    if (r.href && !/^[A-Za-z0-9_-]+\.htm$/.test(r.href)) { rejected.push(`${where}: link ${r.href}`); return; }
+    if (!r.title || r.title.length > 400 || /[<>]/.test(r.title)) { rejected.push(`${where}: title`); return; }
+    const dates = {};
+    for (const k of NL_STEPS) {
+      if (r.dates[k] === null) continue;
+      // One known misspelling on the official page ("Novemeber"); any other unreadable date still rejects the run.
+      const text = r.dates[k].replace(/^Novemeber /, 'November ');
+      if (text !== r.dates[k]) warnings.push(`${id}: official date "${r.dates[k]}" read as "${text}"`);
+      const d = parseLongDate(text);
+      if (!d) { rejected.push(`${where}: ${k} date "${r.dates[k]}"`); return; }
+      dates[k] = d;
+    }
+    const done = NL_STEPS.filter((k) => dates[k]);
+    const status = done.length ? done[done.length - 1] : 'notice_given';
+    const gaps = NL_STEPS.slice(0, NL_STEPS.indexOf(status)).filter((k) => !dates[k]);
+    if (done.length && gaps.length) warnings.push(`${id}: ${status} dated but no date for ${gaps.join(', ')}`);
+    if (!r.href) warnings.push(`${id}: no link on the official page; the session page is used`);
+    if (bills[id]) { rejected.push(`${where}: bill ${n} listed twice`); return; }
+    bills[id] = {
+      bill_number: `Bill ${n}`,
+      title: r.title,
+      status,
+      last_action_date: done.length ? Object.values(dates).sort().pop() : '',
+      introduced_date: dates.first_reading || '',
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: r.href ? `${base}${r.href}` : base,
+    };
+  });
+  return { bills, rejected, warnings };
+}
+
 async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const src = SOURCES[jId];
   if (jId === 'CA-NT') return fetchNt(src, { fetchText, sleep });
+  if (jId === 'CA-NL') return fetchNl(src, { fetchText, sleep });
   return src.parse(await fetchText(src.index_url));
 }
 
@@ -343,6 +459,7 @@ function normalizeNt(jId, parsed) {
 function normalize(jId, parsed) {
   if (jId === 'CA-NT') return normalizeNt(jId, parsed);
   if (jId === 'CA-NU') return normalizeNu(jId, parsed);
+  if (jId === 'CA-NL') return normalizeNl(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -398,7 +515,8 @@ function validate(jId, fresh, stored, { today, refresh = false }) {
   for (const id of ids) {
     const b = fresh[id];
     if (b.last_action_date > today) errors.push(`${id}: last activity ${b.last_action_date} is in the future`);
-    if (b.last_action_date < '2000-01-01') errors.push(`${id}: last activity ${b.last_action_date} is implausible`);
+    // A bill with notice only (no dated step yet, Newfoundland and Labrador) has no last activity.
+    if (!(b.status === 'notice_given' && b.last_action_date === '') && b.last_action_date < '2000-01-01') errors.push(`${id}: last activity ${b.last_action_date} is implausible`);
   }
   for (const [id, s] of Object.entries(stored)) {
     if (!fresh[id]) { errors.push(`${id} is stored but no longer listed by the source`); continue; }
@@ -460,6 +578,6 @@ function sourceDoc(jId, bills, { checkedAt }) {
 const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jurisdiction, retrieved_at: plan.retrieved_at, content_sha256: plan.content_sha256, ops: plan.ops })));
 
 module.exports = {
-  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseNsIndex, parseNtPage, parseNuIndex, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, SOURCES, MANAGED_FIELDS,
+  parseLongDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

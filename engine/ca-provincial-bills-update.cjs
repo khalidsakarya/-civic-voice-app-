@@ -2,7 +2,7 @@
  * Refresh of provincial / territorial bills from the official bill index: subnational_bills/{CA-XX}/bills/bill-<n>
  * (existing ids and the fields the app reads), plus one provenance document subnational_bills/{CA-XX}/bills/_source.
  * Source adapters: engine/lib/ca-provincial-bills.cjs (Nova Scotia; Northwest Territories with --jurisdiction=CA-NT,
- * whose index is paginated: about 16 requests, 5 seconds apart; Nunavut with --jurisdiction=CA-NU, one request). Workflow:
+ * whose index is paginated: about 16 requests, 5 seconds apart; Nunavut with --jurisdiction=CA-NU, one request; Newfoundland and Labrador with --jurisdiction=CA-NL, two requests). Workflow:
  * .github/workflows/ca-provincial-bills-update.yml (scheduled runs do nothing until
  * CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED is 'true').
  *

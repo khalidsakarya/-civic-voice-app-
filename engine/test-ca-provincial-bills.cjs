@@ -322,6 +322,52 @@ test('Nunavut: stage = furthest dated step, introduced = first reading (not noti
   assert.strictEqual(db.store.get(`${NU}/bill-2`).introduced_date, '2026-05-25');
 });
 
+const NL_BASE = 'https://www.assembly.nl.ca/HouseBusiness/Bills/';
+const nlIndex = (sessions) => `<html><body>${sessions.map((k) => `<a href="${k}/">${k}</a>`).join(' ')}</body></html>`;
+const nlRow = (n, link, title, d) => `<td>${n}.</td> <td>${link ? `<a href="${link}" target="_blank">${title}</a>` : title}</td> ${[d[0], d[1], d[2], d[0] ? 'No.' : '', d[3], d[4], d[4] ? 'c.1' : ''].map((x) => `<td>${x || ''}</td>`).join(' ')} </tr>`;
+// As published: the header row, then rows without opening <tr> tags, then an empty template row.
+const nlSession = (rows) => `<table class="bills table"> <thead> <th>No.</th> <th>Bill</th> <th>First Reading</th> <th>Second Reading</th> <th>Committee*</th> <th>Amendments</th> <th>Third Reading</th> <th>Royal Assent</th> <th>Act</th> </thead> <tr> ${rows.join(' ')} ${'<td></td>'.repeat(9)} </tr></table>`;
+
+test('Newfoundland and Labrador: rows without <tr>, links kept as published (misspelled or missing), notice-only bill, known date misspelling; a newer session stops the run', async () => {
+  const NLB = 'subnational_bills/CA-NL/bills';
+  const RA = ['March 3, 2026', 'June 1, 2026', 'June 1, 2026', 'June 2, 2026', 'June 2, 2026'];
+  const session = nlSession([
+    nlRow(2, 'bill2602.htm', 'Seniors\' Advocate Act', RA),
+    nlRow(32, 'billl2632.htm', 'Workplace Act No. 3 (Amdt.)', RA),
+    nlRow(35, 'bill2635.htm', 'Tobacco Act (Amdt.)', ['November 16, 2026', 'Novemeber 17, 2026', 'November 17, 2026']),
+    nlRow(37, '', 'Highway Traffic Act (Amdt.)', ['November 16, 2026']),
+    nlRow(44, '', 'Police Act', []),
+  ]);
+  const pages = (sessions) => ({ [NL_BASE]: nlIndex(sessions), [`${NL_BASE}ga51session1/`]: session });
+  const fetchFor = (p) => async (url) => ({ ok: true, status: 200, url, headers: { get: () => null }, text: async () => p[url] });
+  const p = B.normalize('CA-NL', await B.fetchParsed('CA-NL', { fetchText: async (u) => pages(['ga50session2', 'ga51session1'])[u], sleep: async () => {} }));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(Object.keys(p.bills), ['bill-2', 'bill-32', 'bill-35', 'bill-37', 'bill-44']);
+  assert.deepStrictEqual(Object.values(p.bills).map((b) => b.status), ['royal_assent', 'royal_assent', 'committee_of_the_whole_house', 'first_reading', 'notice_given']);
+  assert.strictEqual(p.bills['bill-32'].source_url, `${NL_BASE}ga51session1/billl2632.htm`);
+  assert.strictEqual(p.bills['bill-37'].source_url, `${NL_BASE}ga51session1/`);
+  assert.deepStrictEqual([p.bills['bill-35'].last_action_date, p.bills['bill-44'].introduced_date, p.bills['bill-44'].last_action_date], ['2026-11-17', '', '']);
+  assert.deepStrictEqual([p.bills['bill-2'].introduced_date, p.bills['bill-2'].last_action_date, p.bills['bill-2'].legislature, p.bills['bill-2'].session], ['2026-03-03', '2026-06-02', 51, 1]);
+  assert.throws(() => B.parseNlSession(session.replace('<th>Act</th>', '<th>Chapter</th>')), /columns changed/);
+  // Stored seed record (malformed link, in progress, sponsor) is corrected; the sponsor field is kept.
+  const initial = { [`${NLB}/bill-2`]: { bill_number: 'Bill 2', title: 'Seniors\' Advocate Act', status: 'in_progress', introduced_date: '2026-03-03', last_action_date: '2026-03-03', jurisdiction: 'CA-NL', legislature: 51, session: 1, sponsor: '', source_url: 'https://www.assembly.nl.cabill2602.htm', last_updated: '2026-06-01T22:06:48.007Z' } };
+  const dir = tmp();
+  const opts = { jurisdiction: 'CA-NL', fetchImpl: fetchFor(pages(['ga51session1'])), sleep: async () => {} };
+  const check = await run(fakeDb(initial), '', { ...opts, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [5, 4, 1]);
+  const db = fakeDb(initial);
+  const r = await run(db, '', { ...opts, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  const b2 = db.store.get(`${NLB}/bill-2`);
+  assert.deepStrictEqual([b2.status, b2.source_url, b2.sponsor], ['royal_assent', `${NL_BASE}ga51session1/bill2602.htm`, '']);
+  assert.strictEqual(db.store.get(`${NLB}/_source`).source_id, 'SRC-NL-001');
+  // A newer session on the index: the run stops and writes nothing.
+  const stop = await run(db, '', { ...opts, write: true, fetchImpl: fetchFor(pages(['ga51session1', 'ga51session2'])) });
+  assert.strictEqual(stop.status, 'FAILED');
+  assert.match(stop.error, /newer session \(ga51session2\)/);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }
