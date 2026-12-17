@@ -55,6 +55,7 @@ import {
   shouldHideSubnationalIllustrativeExplorerNote,
   explorerLegislatureUsesHardcodedFallback,
   hideUnverifiedSeatCounts,
+  CA_SEAT_NOTES,
   leaderProfilePanelPayloadFromExplorerItem,
 } from './utils/subnationalLeaderProfile';
 import { fetchSubnationalLeaderTransparency } from './firestore/fetchSubnationalLeaderTransparency';
@@ -14387,7 +14388,7 @@ function App() {
                 return snap.docs.filter((d) => d.id !== '_source').map((d) => d.data());
               }}
               loadSource={async () => {
-                // One read: when the bills were last checked against the official index (Nova Scotia only for now).
+                // One read: when the bills were last checked against the official index (Nova Scotia, Northwest Territories).
                 const snap = await getDoc(doc(db, 'subnational_bills', item.subnationalId, 'bills', '_source'));
                 return snap.exists() ? snap.data() : null;
               }}
@@ -14459,14 +14460,21 @@ function App() {
             if (!isUSA && hideUnverifiedSeatCounts(item)) {
               // Unverified party standings are not shown; the legislature's own member list is linked instead.
               const site = typeof item.legislatureWebsite === 'string' && /^https:\/\//.test(item.legislatureWebsite) ? item.legislatureWebsite : null;
+              const consensus = CA_SEAT_NOTES[item.subnationalId];
               return (
                 <div className="mt-6 bg-white rounded-2xl shadow-elegant overflow-hidden" data-testid="legislature-seats-hidden">
                   <div className="px-5 py-5">
                     <h2 className="text-sm font-bold text-gray-600 uppercase tracking-wide">Legislature Composition</h2>
+                    {consensus ? (
+                      <p className="text-xs text-gray-500 mt-1.5" data-testid="legislature-consensus-note">
+                        {consensus.text} <a href={consensus.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">How consensus government works ↗</a>
+                      </p>
+                    ) : (
                     <p className="text-xs text-gray-500 mt-1.5">
                       Party seat counts are not shown until they can be verified against an official source.
                       {site && <> Current members are listed by the <a href={site} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">{item.legislatureName || 'legislature'} ↗</a></>}
                     </p>
+                    )}
                   </div>
                 </div>
               );

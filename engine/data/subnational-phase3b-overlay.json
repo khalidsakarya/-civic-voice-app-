@@ -51,10 +51,11 @@
   },
   "CA-NT": {
     "leader_name": "R.J. Simpson",
-    "leader_since": "2023-12-08",
-    "officialWebsite": "https://www.gov.nt.ca/",
-    "legislatureWebsite": "https://www.ntassembly.ca/",
-    "_sources": "Premier R.J. Simpson — Northwest Territories consensus government; gov.nt.ca / ntassembly.ca (May 2026). No partisan affiliation."
+    "leader_since": "2023-12",
+    "officialWebsite": "https://www.gnwt.ca/",
+    "legislatureWebsite": "https://www.ntlegislativeassembly.ca/",
+    "_sources": "Premier R.J. Simpson — Northwest Territories consensus government; no partisan affiliation. Name, start (sworn in December 2023; no exact day published) and biography rechecked against gnwt.ca 2026-12-16 (engine/correct-ca-nt-government.cjs).",
+    "_verified_fields": ["leader_name", "leader_since", "leader_bio"]
   },
   "CA-NU": {
     "leader_name": "John Main",

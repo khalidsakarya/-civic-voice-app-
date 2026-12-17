@@ -96,8 +96,10 @@ export default function CaProvinceLegislativePanel({ jurisdictionId, jurisdictio
             ? <>Last checked against the {source} on {when}. It may not reflect the latest stages; check current status with the legislature.</>
             : <>Checked {when} against the {source}.</>}
           <span className="block mt-1">
-            Bill titles, numbers, stages and dates from the {official.legislature}. Reproduced for non-commercial use; not an official version.
-            {official.billsTerms && <> <OfficialLink href={official.billsTerms}>Copyright terms</OfficialLink></>}
+            Bill titles, numbers, stages and dates from the {official.legislature}.
+            {official.billsTerms
+              ? <> Reproduced for non-commercial use; not an official version. <OfficialLink href={official.billsTerms}>Copyright terms</OfficialLink></>
+              : <> Factual information only; not an official version.</>}
           </span>
         </Notice>
       );
