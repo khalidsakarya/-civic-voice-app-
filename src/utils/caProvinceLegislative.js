@@ -11,7 +11,7 @@
  * Official pages per jurisdiction: bills list, government news, and the hosts a bill link may point at.
  * `billsUpdated`: bills are refreshed from the official index (engine/ca-provincial-bills-update.cjs), which records each
  * check in subnational_bills/{CA-XX}/bills/_source; `billsTerms` is the legislature's reuse terms page (none is published
- * for the Northwest Territories, so its notice says factual information only).
+ * for the Northwest Territories or Nunavut, so their notice says factual information only).
  */
 export const CA_PROVINCE_OFFICIAL = {
   'CA-ON': { legislature: 'Legislative Assembly of Ontario', bills: 'https://www.ola.org/en/legislative-business/bills/current', news: 'https://news.ontario.ca/en', newsName: 'Ontario Newsroom', hosts: ['ola.org'] },
@@ -26,7 +26,7 @@ export const CA_PROVINCE_OFFICIAL = {
   'CA-PE': { legislature: 'Legislative Assembly of Prince Edward Island', bills: 'https://www.assembly.pe.ca/legislative-business/house-records/bills', news: 'https://www.princeedwardisland.ca/en/news', newsName: 'Government of Prince Edward Island news', hosts: ['assembly.pe.ca'] },
   'CA-YT': { legislature: 'Yukon Legislative Assembly', bills: 'https://yukonassembly.ca/house-business/progress-bills', news: 'https://yukon.ca/en/news', newsName: 'Government of Yukon news', hosts: ['yukonassembly.ca'] },
   'CA-NT': { legislature: 'Legislative Assembly of the Northwest Territories', bills: 'https://www.ntlegislativeassembly.ca/documents-proceedings/bills', billsUpdated: true, news: 'https://www.gnwt.ca/newsroom', newsName: 'GNWT newsroom', hosts: ['ntlegislativeassembly.ca', 'ntassembly.ca'] },
-  'CA-NU': { legislature: 'Legislative Assembly of Nunavut', bills: 'https://www.assembly.nu.ca/bills-and-legislation', news: 'https://www.gov.nu.ca/', newsName: 'Government of Nunavut', hosts: ['assembly.nu.ca'] },
+  'CA-NU': { legislature: 'Legislative Assembly of Nunavut', bills: 'https://www.assembly.nu.ca/bills-and-legislation', billsUpdated: true, news: 'https://www.gov.nu.ca/', newsName: 'Government of Nunavut', hosts: ['assembly.nu.ca'] },
 };
 
 export const officialFor = (jId) => CA_PROVINCE_OFFICIAL[jId] || null;

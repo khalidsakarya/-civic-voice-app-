@@ -284,6 +284,44 @@ test('Northwest Territories run: existing ids and other fields kept, wrong sessi
   assert.deepStrictEqual([again.status, again.written], ['CHECKED', 1]);
 });
 
+const NU_COLS = ['field-date-of-notice', 'field-first-reading', 'field-second-reading', 'field-reported', 'field-reported-whole', 'field-third-reading', 'field-date-of-assent'];
+const nuCell = (c, d) => `<td headers="view-${c}-table-column" class="views-field">${d ? `<time datetime="x" class="datetime">${d}</time>` : ''} </td>`;
+const nuRow = (n, dates) => `<tr><td headers="view-title-table-column" class="views-field views-field-title"><strong> BILL ${n}<br> <span><a href="/sites/default/files/2026-10/Bill_${n}_EF.pdf" type="application/pdf">AN ACT ${n}</a></span> </strong> </td>${NU_COLS.map((c, i) => nuCell(c, dates[i])).join('')}<td class="views-field views-field-edit-node"> </td></tr>`;
+const nuPage = (rows) => `<html><body><table class="views-table cols-9"><thead><tr><th id="view-title-table-column">Bill</th>${NU_COLS.map((c) => `<th id="view-${c}-table-column">x</th>`).join('')}<th></th></tr></thead><tbody>${rows.join('')}</tbody></table></body></html>`;
+
+test('Nunavut: stage = furthest dated step, introduced = first reading (not notice), ids bill-<n>; a reused bill number stops later runs', async () => {
+  const NU = 'subnational_bills/CA-NU/bills';
+  const D = ['May 22, 2026', 'May 25, 2026', 'May 26, 2026', 'June 02, 2026', 'June 10, 2026', 'June 11, 2026', 'June 11, 2026'];
+  const page = nuPage([nuRow(1, D), nuRow(2, [D[0], D[1], D[2]]), nuRow(3, [D[0]])]);
+  const p = B.normalize('CA-NU', B.parseNuIndex(page));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(Object.keys(p.bills), ['bill-1', 'bill-2', 'bill-3']);
+  assert.deepStrictEqual(['bill-1', 'bill-2', 'bill-3'].map((id) => p.bills[id].status), ['royal_assent', 'second_reading', 'notice_given']);
+  assert.deepStrictEqual([p.bills['bill-1'].introduced_date, p.bills['bill-1'].last_action_date, p.bills['bill-3'].introduced_date], ['2026-05-25', '2026-06-11', '']);
+  assert.deepStrictEqual([p.bills['bill-1'].legislature, p.bills['bill-1'].session], [7, null]);
+  assert.strictEqual(p.bills['bill-1'].source_url, 'https://www.assembly.nu.ca/sites/default/files/2026-10/Bill_1_EF.pdf');
+  assert.throws(() => B.parseNuIndex(page.replace('field-third-reading', 'field-other')), /columns changed/);
+  // Stored seed record (notice date as introduced, in progress, extra field) is corrected; the other field is kept.
+  const initial = { [`${NU}/bill-1`]: { bill_number: 'Bill 1', title: 'AN ACT 1', status: 'in_progress', introduced_date: '2026-05-22', last_action_date: '2026-05-22', jurisdiction: 'CA-NU', legislature: null, session: null, sponsor: '', source_url: 'https://www.assembly.nu.ca/sites/default/files/2026-10/Bill_1_EF.pdf', last_updated: '2026-06-01T00:00:00Z' } };
+  const fetchImpl = async () => ({ ok: true, status: 200, url: 'https://www.assembly.nu.ca/bills-and-legislation', headers: { get: () => null }, text: async () => page });
+  const dir = tmp();
+  const check = await run(fakeDb(initial), '', { jurisdiction: 'CA-NU', fetchImpl, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [3, 2, 1]);
+  const db = fakeDb(initial);
+  const r = await run(db, '', { jurisdiction: 'CA-NU', fetchImpl, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  const b1 = db.store.get(`${NU}/bill-1`);
+  assert.deepStrictEqual([b1.status, b1.introduced_date, b1.sponsor], ['royal_assent', '2026-05-25', '']);
+  assert.strictEqual(db.store.get(`${NU}/_source`).source_id, 'SRC-NU-001');
+  // New session: "Bill 2" is now a different bill (first reading changed): the run stops and writes nothing.
+  const next = nuPage([nuRow(1, D), nuRow(2, ['February 20, 2027', 'February 21, 2027']), nuRow(3, [D[0]])]);
+  const stop = await run(db, '', { jurisdiction: 'CA-NU', write: true, fetchImpl: async () => ({ ok: true, status: 200, url: 'https://www.assembly.nu.ca/bills-and-legislation', headers: { get: () => null }, text: async () => next }) });
+  assert.strictEqual(stop.status, 'FAILED');
+  assert.match(stop.error, /bill-2: first reading changed/);
+  assert.strictEqual(db.store.get(`${NU}/bill-2`).introduced_date, '2026-05-25');
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }

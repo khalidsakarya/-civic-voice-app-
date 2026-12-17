@@ -72,6 +72,9 @@ jobs:
       # Northwest Territories government information correction: plan, refusals, hash-gated write, backup, read-back, overlay guard (in-memory; no network).
       - name: Northwest Territories government correction
         run: node engine/test-ca-nt-government-correction.cjs
+      # Nunavut government information correction: plan, refusals, hash-gated write, backup, read-back, overlay guard (in-memory; no network).
+      - name: Nunavut government correction
+        run: node engine/test-ca-nu-government-correction.cjs
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs

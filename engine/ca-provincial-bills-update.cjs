@@ -2,7 +2,7 @@
  * Refresh of provincial / territorial bills from the official bill index: subnational_bills/{CA-XX}/bills/bill-<n>
  * (existing ids and the fields the app reads), plus one provenance document subnational_bills/{CA-XX}/bills/_source.
  * Source adapters: engine/lib/ca-provincial-bills.cjs (Nova Scotia; Northwest Territories with --jurisdiction=CA-NT,
- * whose index is paginated: about 16 requests, 5 seconds apart). Workflow:
+ * whose index is paginated: about 16 requests, 5 seconds apart; Nunavut with --jurisdiction=CA-NU, one request). Workflow:
  * .github/workflows/ca-provincial-bills-update.yml (scheduled runs do nothing until
  * CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED is 'true').
  *
@@ -137,7 +137,7 @@ async function runUpdate({
       const { bills, rejected, warnings: parseWarnings = [] } = B.normalize(jId, await fetchIndex(jId, { fetchImpl, log, sleep }));
       r.warnings.push(...parseWarnings);
       if (rejected.length) throw new Error(`${rejected.length} problem(s) in the download (${rejected.slice(0, 3).join('; ')}); the source format may have changed`);
-      const { errors, warnings } = B.validate(jId, bills, stored, { today: startedAt.slice(0, 10) });
+      const { errors, warnings } = B.validate(jId, bills, stored, { today: startedAt.slice(0, 10), refresh: !!storedSource });
       r.warnings.push(...warnings);
       if (errors.length) throw new Error(`validation failed: ${errors.slice(0, 8).join('; ')}`);
       ops = B.diff(bills, stored, fields);
