@@ -15,7 +15,7 @@
  */
 export const CA_PROVINCE_OFFICIAL = {
   'CA-ON': { legislature: 'Legislative Assembly of Ontario', bills: 'https://www.ola.org/en/legislative-business/bills/current', news: 'https://news.ontario.ca/en', newsName: 'Ontario Newsroom', hosts: ['ola.org'], billsUpdated: true, billsTerms: 'https://www.ola.org/en/office-assembly/copyright-privacy' },
-  'CA-QC': { legislature: 'Assemblée nationale du Québec', bills: 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/index.html', news: 'https://www.quebec.ca/nouvelles', newsName: 'Québec.ca — Nouvelles', hosts: ['assnat.qc.ca'], billsUpdated: true, billsTerms: 'https://www.assnat.qc.ca/en/propos-site/droits-propriete-intellectuelle.html' },
+  'CA-QC': { legislature: 'National Assembly of Québec', bills: 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/index.html', news: 'https://www.quebec.ca/nouvelles', newsName: 'Québec.ca — Nouvelles', hosts: ['assnat.qc.ca'], billsUpdated: true, billsTerms: 'https://www.assnat.qc.ca/en/propos-site/droits-propriete-intellectuelle.html' },
   'CA-BC': { legislature: 'Legislative Assembly of British Columbia', bills: 'https://www.leg.bc.ca/parliamentary-business/bills-and-legislation', news: 'https://news.gov.bc.ca/', newsName: 'BC Gov News', hosts: ['leg.bc.ca'], billsUpdated: true,
     // Historical session (founder decision 2026-12-17): shown with the bills so it is not read as the current session.
     billsSessionNote: 'These are the bills of the 43rd Parliament’s 2nd Session (February 12 – September 22, 2026), which ended when the Legislature was dissolved. Bills without Royal Assent did not pass. The 44th Parliament has not yet held a session.' },

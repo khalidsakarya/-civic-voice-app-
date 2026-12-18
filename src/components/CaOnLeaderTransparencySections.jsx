@@ -517,6 +517,9 @@ export default function CaOnLeaderTransparencySections({ transparencyRow, loadin
   const summaryCards = !loading && transparencyRow ? buildCaOnTransparencySummaryCards(transparencyRow).filter((c) => isRetainedPremierSection(c.id)) : [];
   // Only sections with official data are listed; with none, the Details heading is not shown (no empty, disabled rows).
   const detailSections = CA_ON_TRANSPARENCY_SECTIONS.filter(({ key }) => isRetainedPremierSection(key) && caOnTransparencySectionLoaded(key, transparencyRow));
+  // Where activity entries may not be reproduced (Quebec), only a link to the Premier's official public agenda is shown.
+  const agendaUrl = typeof transparencyRow?.official_agenda_url === 'string' && /^https:\/\/[^\s<>"]+$/.test(transparencyRow.official_agenda_url) ? transparencyRow.official_agenda_url : null;
+  const showAgendaLink = !loading && agendaUrl && !caOnTransparencySectionLoaded('recent_official_activity', transparencyRow);
 
   return (
     <section className="ca-on-leader-transparency">
@@ -585,6 +588,14 @@ export default function CaOnLeaderTransparencySections({ transparencyRow, loadin
               );
             })}
           </div>
+        </div>
+      )}
+
+      {showAgendaLink && (
+        <div className="mt-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5">
+          <p className="text-xs font-semibold text-gray-900">Recent official activity</p>
+          <p className="text-xs text-gray-600 mt-0.5">The Premier’s public agenda is published on the government’s website and is not reproduced here.</p>
+          {sourceLink(agendaUrl, 'View the Premier’s official agenda')}
         </div>
       )}
     </section>

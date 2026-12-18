@@ -74,7 +74,8 @@ test('plan: new Premier and party, own-words biographies, LG date, 23-member cab
   assert.ok(/Premier of Québec on October 21, 2026/.test(j.leader_bio) && !/Legault|Fréchette|CAQ/.test(j.leader_bio));
   assert.strictEqual(j.deputy_leader_since, '2024-01-25');
   assert.ok(/30th Lieutenant Governor on January 25, 2024/.test(j.deputy_leader_bio) && !/2022/.test(j.deputy_leader_bio));
-  for (const f of ['deputy_leader_name', 'name', 'capital', 'area_km2', 'legislatureName']) assert.ok(!(f in j), `${f} is kept`);
+  for (const f of ['deputy_leader_name', 'name', 'capital', 'area_km2']) assert.ok(!(f in j), `${f} is kept`);
+  assert.strictEqual(j.legislatureName, 'National Assembly of Québec');
   assert.strictEqual(j.cabinet.length, 23);
   assert.strictEqual(new Set(j.cabinet.map((m) => m.name)).size, 23);
   assert.deepStrictEqual(j.cabinet.slice(0, 2).map((m) => [m.name, m.title.split(';')[0]]), [['Paul St-Pierre Plamondon', 'Premier'], ['Catherine Gentilcore', 'Deputy Premier']]);
@@ -86,7 +87,8 @@ test('plan: new Premier and party, own-words biographies, LG date, 23-member cab
   assert.ok(!('email' in t.contact_info.premier_office) && /514-873-3411/.test(t.contact_info.premier_office.note) && /Honoré-Mercier/.test(t.contact_info.premier_office.address));
   assert.strictEqual(t.recent_official_activity, null);
   assert.deepStrictEqual(t.sections_available, ['financial_disclosure', 'stock_holdings']);
-  assert.deepStrictEqual(t.field_sources, { ...SOURCES, recent_official_activity: C.AGENDA_URL });
+  assert.strictEqual(t.official_agenda_url, C.AGENDA_URL);
+  assert.ok(!('field_sources' in t), 'field_sources kept');
   assert.ok(!('salary' in t), 'salary kept');
   for (const [field, value] of [['leader_name', 'Someone Else'], ['deputy_leader_name', 'Someone Else']]) {
     const s = stored();

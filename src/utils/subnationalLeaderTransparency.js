@@ -84,6 +84,7 @@ export function applyLeaderTransparencyFieldsFromFirestore(out, fsRow) {
     'sections_available',
     'sections_unavailable',
     'field_sources',
+    'official_agenda_url',
     'data_completeness_note',
     'regulatory_act',
     'regulatory_body',
