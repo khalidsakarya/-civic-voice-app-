@@ -499,6 +499,65 @@ test('Ontario: read only from a saved official page (never downloaded); stages f
   assert.strictEqual(snapshot(), before);
 });
 
+test('New Brunswick: session list pages and bill timelines, 10 seconds apart; Motion Defeated is defeated; dates from the timeline; a new or closed session stops the run', async () => {
+  const NBB = 'subnational_bills/CA-NB/bills';
+  const LIST = 'https://www.legnb.ca/en/legislation/bills?legsession=36';
+  const opts = (newest = ['36', '61<sup>st</sup> Legislature - 3<sup>rd</sup>&nbsp;Session (2026-)']) => '<select class="form-control" name="legsession" id="LegislativeSessionId"> <option>All Legislative Sessions</option> <option value="' + newest[0] + '"> ' + newest[1] + ' </option> <option value="35"> 61<sup>st</sup> Legislature - 2<sup>nd</sup>&nbsp;Session (2025-2026) </option></select>';
+  const item = (b) => '<article class="list-item bill-list-item"> <a href="/en/legislation/bills/61/3/' + b.n + '/example-act-' + b.n + '"> <div> <span class="bill-number">Bill No. ' + b.n + '</span> </div> <div class="bill-list-item-content"> <span> 61<sup>st</sup> Legislature - 3<sup>rd</sup> Session </span> <header class="bill-list-item-header"> <span class="bill-title">' + b.title + '</span> </header> <div> <ul class="bill-list-item-meta"> <li> <span><i class="far fa-fw fa-calendar"></i>Introduced:</span> <span>' + b.intro + '</span> </li> <li> <span><i class="fas fa-fw fa-tag"></i>Bill Type:</span> <span>Government Bill</span> </li> <li> <span><i class="far fa-fw fa-user"></i>Sponsored by:</span> <span>Hon. Someone</span> </li> <li> <span><i class="fas fa-fw fa-spinner"></i>Status:</span> <span>' + b.status + '</span> </li> </ul> </div> </div> </a> </article>';
+  const listPage = (bills, { newest, pages = 1 } = {}) => '<html><body><form>' + opts(newest) + '</form>' + bills.map(item).join('') + (pages > 1 ? '<a href="?legsession=36&amp;page=2">2</a>' : '') + '</body></html>';
+  const seg = (stage, date, actions) => '<li class="timeline-segment"> <div class="timeline-segment-content"> <div class="timeline-segment-header"> <h4> <a href="/en/house-business/sessions/61/3"> ' + stage + ' </a> </h4> </div> <ul class="timeline-segment-events"> <li class="timeline-segment-event"> <div class="timeline-segment-event-meta"> <div class="timeline-segment-event-date"> <span>' + date + '</span> </div> <div class="timeline-segment-event-actions"> ' + actions.map((a) => '<span class="timeline-segment-event-action green"> ' + a + ' </span>').join(' ') + ' </div> </div> </li> </ul> </div> </li>';
+  const billPage = (segs) => '<html><body><h2>Progression Timeline</h2> <ul id="legislation-timeline"> ' + segs.map((x) => seg(...x)).join(' ') + ' </ul></body></html>';
+  const bills = [
+    { n: 1, title: 'An Act to Perpetuate a Certain Ancient Right', intro: '10/20/2026', status: 'First Reading', segs: [['First Reading', 'October 20, 2026', ['Introduced']]] },
+    { n: 10, title: 'An Act to Amend the Education Act', intro: '10/28/2026', status: 'Royal Assent', segs: [['First Reading', 'October 28, 2026', ['Introduced']], ['Second Reading', 'November 3, 2026', ['Debated', 'Passed']], ['Standing Committee on Economic Policy', 'November 18, 2026', ['Debated', 'Passed']], ['Third Reading', 'November 20, 2026', ['Passed']], ['Royal Assent', 'December 11, 2026', ['Passed']]] },
+    { n: 13, title: 'An Act to Amend the Universit&#xE9; de Moncton Act', intro: '11/3/2026', status: 'Royal Assent', segs: [['First Reading', 'November 3, 2026', ['Introduced']], ['Royal Assent', 'December 11, 2026', ['Passed']]] },
+    { n: 20, title: 'An Act to Amend the Gasoline and Motive Fuel Tax Act', intro: '12/8/2026', status: 'Second Reading (Motion Defeated)', segs: [['First Reading', 'December 8, 2026', ['Introduced']], ['Second Reading', 'December 10, 2026', ['Debated', 'Defeated']]] },
+  ];
+  const site = (list, { newest, page2 = [] } = {}) => {
+    const pages = { [LIST]: listPage(list, { newest, pages: page2.length ? 2 : 1 }), [LIST + '&page=2']: listPage(page2, { newest }) };
+    for (const b of [...list, ...page2]) pages['https://www.legnb.ca/en/legislation/bills/61/3/' + b.n + '/example-act-' + b.n] = billPage(b.segs);
+    return pages;
+  };
+  const gaps = [];
+  const calls = [];
+  const fetchFor = (pages) => async (url) => { calls.push(url); if (!pages[url]) throw new Error('unexpected request ' + url); return { ok: true, status: 200, url, headers: { get: () => null }, text: async () => pages[url] }; };
+  const pages = site(bills.slice(0, 3), { page2: bills.slice(3) });
+  const p = B.normalize('CA-NB', await B.fetchParsed('CA-NB', { fetchText: async (u) => pages[u], sleep: async (ms) => gaps.push(ms) }));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(gaps, [10000, 10000, 10000, 10000, 10000], 'every request after the first waits 10 seconds');
+  assert.deepStrictEqual(['bill-1', 'bill-10', 'bill-13', 'bill-20'].map((k) => p.bills[k].status), ['first_reading', 'royal_assent', 'royal_assent', 'defeated']);
+  assert.deepStrictEqual([p.bills['bill-10'].introduced_date, p.bills['bill-10'].last_action_date, p.bills['bill-10'].bill_number, p.bills['bill-10'].session], ['2026-10-28', '2026-12-11', 'Bill 10', 3]);
+  assert.strictEqual(p.bills['bill-13'].title, 'An Act to Amend the Université de Moncton Act');
+  assert.strictEqual(p.bills['bill-20'].source_url, 'https://www.legnb.ca/en/legislation/bills/61/3/20/example-act-20');
+  assert.ok(!('sponsor' in p.bills['bill-10']));
+  // Disagreements between the list and the bill page are rejected.
+  const bad = (over) => B.normalize('CA-NB', { rows: [{ href: '/en/legislation/bills/61/3/5/x', number: 'Bill No. 5', session: '61st Legislature - 3rd Session', title: 'X Act', introduced: '10/27/2026', status: 'Royal Assent', timeline: [{ stage: 'First Reading', events: [{ date: 'October 27, 2026', actions: ['Introduced'] }] }], ...over }] }).rejected.length;
+  assert.strictEqual(bad({}), 1, 'Royal Assent status without an assent date');
+  assert.strictEqual(bad({ status: 'First Reading', introduced: '10/28/2026' }), 1, 'introduced date differs from First Reading');
+  assert.strictEqual(bad({ status: 'Withdrawn' }), 1, 'unknown status');
+  assert.strictEqual(bad({ status: 'First Reading', href: '/en/legislation/bills/61/2/5/x' }), 1, 'other session');
+  // First import (hash-gated), then a later run with a new session or the session closing stops with nothing written.
+  const sleep = async () => {};
+  const dir = tmp();
+  const check = await run(fakeDb({}), '', { jurisdiction: 'CA-NB', fetchImpl: fetchFor(pages), sleep, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.royal_assent, check.creates], [4, 2, 4]);
+  assert.ok(calls.every((u) => u.startsWith('https://www.legnb.ca/')));
+  const db = fakeDb({});
+  const r = await run(db, '', { jurisdiction: 'CA-NB', fetchImpl: fetchFor(pages), sleep, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  assert.strictEqual(db.store.get(NBB + '/bill-20').status, 'defeated');
+  assert.strictEqual(db.store.get(NBB + '/_source').source_id, 'SRC-NB-001');
+  const snapshot = () => JSON.stringify([...db.store.entries()]);
+  const before = snapshot();
+  for (const newest of [['37', '62<sup>nd</sup> Legislature - 1<sup>st</sup>&nbsp;Session (2027-)'], ['36', '61<sup>st</sup> Legislature - 3<sup>rd</sup>&nbsp;Session (2026-2027)']]) {
+    const stop = await run(db, '', { jurisdiction: 'CA-NB', fetchImpl: fetchFor(site(bills, { newest })), sleep, write: true });
+    assert.strictEqual(stop.status, 'FAILED');
+    assert.match(stop.error, /reviewed decision/);
+  }
+  assert.strictEqual(snapshot(), before);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }

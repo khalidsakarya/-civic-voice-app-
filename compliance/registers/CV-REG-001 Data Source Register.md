@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.32 |
+| **Version** | 0.33 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -672,6 +672,35 @@ to display factual data.
 | **Verification Status** | Needs Review — authorized automated access, machine-readable data and reuse terms are open (CV-ISS-027); first import awaits plan approval |
 | **Manual Review Flag Needed?** | Yes for a different session note (prorogation, a new session or dissolution), a bill link outside the configured session, an incomplete save, a bill disappearing or losing Royal Assent, a changed first reading date (bill-number reuse), a withdrawn or lapsed bill, or an unknown stage |
 | **Notes** | Attribution shown in the app: "Bill titles, numbers, stages and dates from the Legislative Assembly of Ontario. Reproduced for non-commercial use; not an official version." with a link to the copyright terms. |
+
+### New Brunswick Sources — Legislative Assembly bills
+
+| Field | SRC-NB-001 |
+|---|---|
+| **Source ID** | SRC-NB-001 |
+| **Jurisdiction** | New Brunswick |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of New Brunswick — Bills (session list and each bill's Progression Timeline) |
+| **Source Owner** | Legislative Assembly of New Brunswick |
+| **Source URL** | https://www.legnb.ca/en/legislation/bills?legsession=36 (20 bills a page) and each bill's page under https://www.legnb.ca/en/legislation/bills/61/3/ |
+| **Licence / Terms** | https://www.legnb.ca/en/disclaimer — information on the site may be reproduced without charge for educational purposes, private study, research, reporting or a newspaper summary, provided it is accurate and not presented as an official version. Commercial reuse is not addressed. |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-18): bill numbers, titles, stages, stage dates and official links, with the Assembly credited and a not-official notice. Sponsors, bill types and bill texts are not stored. Commercial reuse is open (CV-ISS-028). |
+| **Reporting Period** | 61st Legislature, 3rd Session (opened October 20, 2026; adjourned to March 16, 2027) — 21 bills on 2026-12-18: 16 Royal Assent, 3 at first reading, 2 defeated at second reading. The 2nd Session (about 51 bills) is deferred (founder decision 2026-12-18). |
+| **Update Frequency** | Daily while the House sits |
+| **App Update Frequency** | Optional weekly refresh (workflow step off until CA_NB_BILLS_AUTO_UPDATE_ENABLED is 'true'); first import by hand with the approved plan hash |
+| **Fetch Method** | HTTPS GET of the session's list pages and each bill's page, 10 seconds apart as robots.txt asks (about 23 requests a run; robots.txt disallows nothing). No feed or API is published. |
+| **Machine Readable?** | No — HTML pages, parsed strictly; a list entry and its bill page must agree (introduced date = First Reading date; Royal Assent status = Royal Assent date; a defeated status = a defeated motion) or nothing is written |
+| **Personal Information Risk** | Low — bill titles and stages; sponsor names on the pages are not stored |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage from the list's status ("Second Reading (Motion Defeated)" shown as Defeated). Introduced date = First Reading date and last action = latest dated timeline event, both from the bill's page. |
+| **Display Location in App** | New Brunswick page — Recent Bills and New Laws tabs |
+| **Firestore Collection** | subnational_bills/CA-NB/bills/bill-&lt;n&gt; and subnational_bills/CA-NB/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-18 (check run; nothing stored) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — commercial reuse terms open (CV-ISS-028); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a newer session in the selector or the session closing, a bill link outside the configured session, a list entry and bill page disagreeing, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
+| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Legislative Assembly of New Brunswick (legnb.ca). Factual information only; not an official version." with a link to the disclaimer. |
 ---
 
 ## Attribution Statements
@@ -830,3 +859,4 @@ fetched date for each cycle.
 | 0.30 | 2026-12-17 | Founder / Data Lead | SRC-NL-001 added (House of Assembly of Newfoundland and Labrador, Progress of Bills). Published terms permit excerpting and citing with acknowledgement; commercial use needs the Speaker's written approval. Founder decision: factual legislative metadata only, non-commercial, with attribution and a not-official notice; no Act chapter numbers in v1. Verification status Needs Review; commercial reuse tracked as CV-ISS-024. |
 | 0.31 | 2026-12-17 | Founder / Data Lead | SRC-BC-001 added (Legislative Assembly of British Columbia, Progress of Bills, public JSON feed). Published terms bar reproduction beyond personal use without the Speaker's written consent. Founder decision: factual legislative metadata only, attribution not treated as authorization, no Act chapter numbers; the 43rd Parliament's 2nd Session imported as historical records. Verification status Needs Review; consent tracked as CV-ISS-025. |
 | 0.32 | 2026-12-17 | Founder / Data Lead | SRC-ON-001 added (Legislative Assembly of Ontario, Current bills). ola.org refuses automated requests, so the source is a page saved from a browser (--from-file; no request is made). Published terms permit non-commercial excerpts with credit. Founder decision: factual legislative metadata only; 234 bills of the 44th Parliament, 1st Session; Needs Review (CV-ISS-027). |
+| 0.33 | 2026-12-18 | Founder / Data Lead | SRC-NB-001 added (Legislative Assembly of New Brunswick bills, current 3rd Session only). Factual metadata with attribution and a not-official notice; Needs Review; commercial reuse tracked as CV-ISS-028. |
