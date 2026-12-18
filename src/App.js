@@ -13920,7 +13920,7 @@ function App() {
 
     const partyColors = {
       'PC': 'bg-blue-100 text-blue-800', 'NDP': 'bg-orange-100 text-orange-800',
-      'Liberal': 'bg-red-100 text-red-800', 'CAQ': 'bg-sky-100 text-sky-800',
+      'Liberal': 'bg-red-100 text-red-800', 'CAQ': 'bg-sky-100 text-sky-800', 'PQ': 'bg-sky-100 text-sky-800',
       'UCP': 'bg-blue-100 text-blue-800', 'Sask. Party': 'bg-green-100 text-green-800',
       'Consensus': 'bg-purple-100 text-purple-800',
       'R': 'bg-red-100 text-red-800', 'D': 'bg-blue-100 text-blue-800',
@@ -13994,7 +13994,7 @@ function App() {
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-blue-400 inline-block"></span>PC/UCP: {canadaProvinces.filter(p => ['PC','UCP'].includes(p.partyShort)).length}</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block"></span>NDP: {canadaProvinces.filter(p => p.partyShort === 'NDP').length}</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-400 inline-block"></span>Liberal: {canadaProvinces.filter(p => p.partyShort === 'Liberal').length}</span>
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>CAQ: {canadaProvinces.filter(p => p.partyShort === 'CAQ').length}</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>PQ: {canadaProvinces.filter(p => p.partyShort === 'PQ').length}</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block"></span>Other: {canadaProvinces.filter(p => ['Sask. Party','Consensus','Conservative'].includes(p.partyShort)).length}</span>
               </>
             )}
@@ -14164,7 +14164,7 @@ function App() {
 
     const partyBadge = (p) => ({
       'PC': 'bg-blue-100 text-blue-800', 'NDP': 'bg-orange-100 text-orange-800',
-      'Liberal': 'bg-red-100 text-red-800', 'CAQ': 'bg-sky-100 text-sky-800',
+      'Liberal': 'bg-red-100 text-red-800', 'CAQ': 'bg-sky-100 text-sky-800', 'PQ': 'bg-sky-100 text-sky-800',
       'UCP': 'bg-blue-100 text-blue-800', 'Sask. Party': 'bg-green-100 text-green-800',
       'Consensus': 'bg-purple-100 text-purple-800',
       'R': 'bg-red-100 text-red-800', 'D': 'bg-blue-100 text-blue-800',
@@ -35333,7 +35333,7 @@ function App() {
       'NDP': '#f97316',                   'Liberal': '#dc2626',
       'PC': '#1e40af',                    'Progressive Conservative': '#1e40af',
       'UCP': '#1e40af',                   'Saskatchewan Party': '#16a34a',
-      'Sask. Party': '#16a34a',           'CAQ': '#0284c7',
+      'Sask. Party': '#16a34a',           'CAQ': '#0284c7',  'PQ': '#0284c7',
       'Consensus': '#7c3aed',             'Federal Appointee': '#4f46e5',
       'Crown Representative': '#7c3aed',  'Green': '#16a34a',
       'Independent': '#6b7280',

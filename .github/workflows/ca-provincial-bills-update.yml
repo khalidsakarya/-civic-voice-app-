@@ -1,5 +1,5 @@
 # Daily refresh of provincial / territorial bills in Firestore from the legislature's official bill index:
-# subnational_bills/{CA-NS,CA-NT,CA-NU,CA-NL,CA-BC,CA-NB,CA-AB}/bills/<bill id> and .../bills/_source. Script:
+# subnational_bills/{CA-NS,CA-NT,CA-NU,CA-NL,CA-BC,CA-NB,CA-AB,CA-QC}/bills/<bill id> and .../bills/_source. Script:
 # engine/ca-provincial-bills-update.cjs; source adapter and terms: engine/lib/ca-provincial-bills.cjs.
 #
 # - Nova Scotia only (SRC-NS-001): one request to the Legislature's bill status table per run; individual bill pages are
@@ -18,11 +18,14 @@
 # - Alberta (SRC-AB-001): two requests (Bills by Legislature for the session check, then the session's Assembly
 #   Dashboard). Factual metadata only, with credit and a not-official notice; commercial use needs the Speaker's written
 #   approval and election-period conditions apply (pre-launch item CV-ISS-029). A new session stops the run.
+# - Quebec (SRC-QC-001): two requests 10 seconds apart (the Assemblée nationale's English bills list for the session check
+#   and titles, then the French progress report for stage dates). Factual metadata only, with credit and a not-official
+#   notice; commercial use needs the Assembly's permission (pre-launch item CV-ISS-030). A new session stops the run.
 # - DISABLED BY DEFAULT, per jurisdiction: scheduled runs do nothing for Nova Scotia until the repository variable
 #   CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED is 'true', and for the Northwest Territories until
 #   CA_NT_BILLS_AUTO_UPDATE_ENABLED is 'true', for Nunavut until CA_NU_BILLS_AUTO_UPDATE_ENABLED is 'true', and for Newfoundland and Labrador until
 #   CA_NL_BILLS_AUTO_UPDATE_ENABLED is 'true', and for British Columbia until CA_BC_BILLS_AUTO_UPDATE_ENABLED is 'true', and for New Brunswick until
-#   CA_NB_BILLS_AUTO_UPDATE_ENABLED is 'true', and for Alberta until CA_AB_BILLS_AUTO_UPDATE_ENABLED is 'true'. Turn each on only after that jurisdiction's first import has been verified.
+#   CA_NB_BILLS_AUTO_UPDATE_ENABLED is 'true', and for Alberta until CA_AB_BILLS_AUTO_UPDATE_ENABLED is 'true', and for Quebec until CA_QC_BILLS_AUTO_UPDATE_ENABLED is 'true'. Turn each on only after that jurisdiction's first import has been verified.
 # - Manual runs default to "check" for the chosen jurisdiction: nothing is written.
 # - "write" refreshes after the first import only: bills whose title, stage, date or link changed are written, new bills
 #   are created, and _source records the check. The first import is refused here: it applies the reviewed plan with its
@@ -59,6 +62,7 @@ on:
           - CA-BC
           - CA-NB
           - CA-AB
+          - CA-QC
         default: CA-NS
 
 permissions:
@@ -71,7 +75,7 @@ concurrency:
 jobs:
   update:
     name: Check and refresh provincial bills
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NT_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NU_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NL_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_BC_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NB_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_AB_BILLS_AUTO_UPDATE_ENABLED == 'true')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NT_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NU_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NL_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_BC_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_NB_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_AB_BILLS_AUTO_UPDATE_ENABLED == 'true' || vars.CA_QC_BILLS_AUTO_UPDATE_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15  # New Brunswick alone takes about 4 minutes (10-second crawl delay)
     environment: unemployment-updates
@@ -164,6 +168,13 @@ jobs:
         env:
           FLAGS: ${{ steps.args.outputs.flags }}
         run: node engine/ca-provincial-bills-update.cjs --jurisdiction=CA-AB --report-dir="$REPORT_DIR/CA-AB" $FLAGS
+
+      - name: Run the Quebec bills refresh (validation and project safeguards apply)
+        # Runs even when an earlier step failed; the job still fails in that case.
+        if: ${{ !cancelled() && (github.event_name == 'schedule' && vars.CA_QC_BILLS_AUTO_UPDATE_ENABLED == 'true' || github.event_name == 'workflow_dispatch' && inputs.jurisdiction == 'CA-QC') }}
+        env:
+          FLAGS: ${{ steps.args.outputs.flags }}
+        run: node engine/ca-provincial-bills-update.cjs --jurisdiction=CA-QC --report-dir="$REPORT_DIR/CA-QC" $FLAGS
 
       - name: Publish the job summary
         if: always()
