@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.34 |
+| **Version** | 0.35 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -730,6 +730,35 @@ to display factual data.
 | **Verification Status** | Needs Review — commercial use and election-period conditions open (CV-ISS-029); first import awaits plan approval |
 | **Manual Review Flag Needed?** | Yes for a newer session selected or linked, a bill outside the configured session, a gap in a numbering series, an undated reading, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
 | **Notes** | Attribution shown in the app links to the Assembly's disclaimer. |
+
+### Quebec Sources — Assemblée nationale bills
+
+| Field | SRC-QC-001 |
+|---|---|
+| **Source ID** | SRC-QC-001 |
+| **Jurisdiction** | Quebec |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | Assemblée nationale du Québec — Bills list for the session (English; session check and titles) and "Cheminement des projets de loi" progress report (French; stage dates) |
+| **Source Owner** | Assemblée nationale du Québec |
+| **Source URL** | https://www.assnat.qc.ca/en/travaux-parlementaires/projets-loi/projets-loi-44-1.html and https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/rapport/projets-loi-44-1.html |
+| **Licence / Terms** | https://www.assnat.qc.ca/en/propos-site/droits-propriete-intellectuelle.html — reproduction free of charge if the use is reasonable, fair, non-commercial and non-profit, the content is not modified or altered, it does not harm the honour or reputation of the Assembly or of the persons shown, and the Assemblée nationale du Québec is credited as the source. Content, including bills, may not be used for commercial or promotional purposes without the Assembly's prior permission (renseignements@assnat.qc.ca). The official text prevails over the website. |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-18): bill numbers, the Assembly's own English titles (unmodified), stages, stage dates and official links, with the Assembly credited and a not-official notice. Attribution is not treated as permission for any otherwise restricted use. Sponsors, bill types and Act chapter numbers are not stored. Commercial-use permission is a pre-launch dependency (CV-ISS-030). |
+| **Reporting Period** | 44th Legislature, 1st Session (opened December 1, 2026) — 9 bills on 2026-12-18 (5 government, 4 private members'): 2 Royal Assent (Bills 2 and 3), 7 introduced |
+| **Update Frequency** | Daily while the Assembly sits |
+| **App Update Frequency** | Optional refresh (workflow step off until CA_QC_BILLS_AUTO_UPDATE_ENABLED is 'true'); first import by hand with the approved plan hash |
+| **Fetch Method** | HTTPS GET of two pages, 10 seconds apart. robots.txt does not restrict these pages. RSS feeds exist but are excluded by robots.txt and are not used. |
+| **Machine Readable?** | No — HTML, parsed strictly; the session selector's first entry must be the configured session marked "Current session", the report must show the same session, every bill must appear in both pages, every stage name must be known and dated in date order, or nothing is written |
+| **Personal Information Risk** | Low — bill titles and stages; sponsor names on the report are not stored |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Status = latest stage in the report: Présentation → introduced; consultations and detailed study in committee → committee; Adoption du principe → adoption in principle; Prise en considération du rapport → report stage; Adoption → passed; Sanction → Royal Assent. Introduced date = Présentation date; last action = latest dated sitting. A final committee stage naming a committee that has not sat yet is accepted undated (warning). Bills carried over from an earlier session, withdrawals and any other stage stop the update for review. |
+| **Display Location in App** | Quebec page — Recent Bills and New Laws tabs |
+| **Firestore Collection** | subnational_bills/CA-QC/bills/bill-&lt;n&gt; and subnational_bills/CA-QC/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-18 (check run; nothing stored) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — commercial-use permission open (CV-ISS-030); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a new session, a report showing another session, a bill missing from either page, an unknown or undated stage, stages out of date order, a carried-over bill, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
+| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Assemblée nationale du Québec (assnat.qc.ca). Factual information only; not an official version." with a link to the Assembly's terms. Government information on the Quebec page (Premier, Lieutenant Governor, cabinet) is written in Civic Voice's own words from official facts: quebec.ca prohibits reproduction without authorization, so no quebec.ca text or agenda entries are copied (CV-ISS-030). |
 ---
 
 ## Attribution Statements
@@ -890,3 +919,4 @@ fetched date for each cycle.
 | 0.32 | 2026-12-17 | Founder / Data Lead | SRC-ON-001 added (Legislative Assembly of Ontario, Current bills). ola.org refuses automated requests, so the source is a page saved from a browser (--from-file; no request is made). Published terms permit non-commercial excerpts with credit. Founder decision: factual legislative metadata only; 234 bills of the 44th Parliament, 1st Session; Needs Review (CV-ISS-027). |
 | 0.33 | 2026-12-18 | Founder / Data Lead | SRC-NB-001 added (Legislative Assembly of New Brunswick bills, current 3rd Session only). Factual metadata with attribution and a not-official notice; Needs Review; commercial reuse tracked as CV-ISS-028. |
 | 0.34 | 2026-12-18 | Founder / Data Lead | SRC-AB-001 added (Legislative Assembly of Alberta bills, 31st Legislature 2nd Session; replaces the 2026-05-31 legacy snapshot). Needs Review; commercial use and election-period conditions tracked as CV-ISS-029. |
+| 0.35 | 2026-12-18 | Founder / Data Lead | SRC-QC-001 added (Assemblée nationale du Québec bills, 44th Legislature 1st Session; English list + French progress report). Needs Review; commercial-use permission and quebec.ca reproduction authorization tracked as CV-ISS-030. |

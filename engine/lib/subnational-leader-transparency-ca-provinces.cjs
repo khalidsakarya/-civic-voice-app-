@@ -397,8 +397,8 @@ async function buildLeaderTransparency(jurisdictionId) {
       partial.campaign_finance_error = trim(err.message);
     }
 
-    // Recent activity
-    try {
+    // Recent activity (skipped where copying is not permitted, e.g. Quebec)
+    if (fullCfg.copy_activity !== false) try {
       let activity = await fetchRssActivity(fullCfg);
       if (!activity) activity = await fetchHtmlActivity(fullCfg);
       if (activity?.items?.length) {

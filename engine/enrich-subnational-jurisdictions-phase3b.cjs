@@ -63,7 +63,7 @@ const CA_LEADER_PARTY_SHORT_BY_DOC = {
   'CA-SK': 'Sask. Party',
   // CA-YT: no entry. 'Lib' described the former Liberal premier; a Yukon Party label needs confirming before it is added.
   'CA-ON': 'PC',
-  'CA-QC': 'CAQ',
+  'CA-QC': 'PQ',
 };
 
 /** Curated short labels for UK nation rows in overlay (regions not listed). */
