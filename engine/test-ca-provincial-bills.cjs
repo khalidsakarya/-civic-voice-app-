@@ -451,6 +451,8 @@ test('Ontario: read only from a saved official page (never downloaded); stages f
   const dir = tmp();
   const save = (name, list, note) => { const f = path.join(dir, name); fs.writeFileSync(f, page(list, note), 'utf8'); return f; };
   const p = B.normalize('CA-ON', B.parseFile('CA-ON', page(bills())));
+  // The official HTML leaves rows unclosed (no </tr>), as saved with "HTML only"; both forms parse the same.
+  assert.deepStrictEqual(B.normalize('CA-ON', B.parseFile('CA-ON', page(bills()).replace(/<\/tr>/g, ''))).bills, p.bills);
   assert.deepStrictEqual(p.rejected, []);
   assert.strictEqual(Object.keys(p.bills).length, 234);
   assert.deepStrictEqual([1, 2, 3, 4, 5, 6].map((n) => p.bills['bill-' + n].status), ['first_reading', 'royal_assent', 'defeated', 'committee', 'ruled_out_of_order', 'second_reading']);
