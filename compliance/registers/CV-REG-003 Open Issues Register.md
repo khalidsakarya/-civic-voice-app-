@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-003 |
-| **Version** | 1.10 |
+| **Version** | 1.11 |
 | **Status** | Draft |
 | **Owner** | Founder / Compliance Lead |
 | **Effective Date** | 2026-08-02 |
@@ -117,6 +117,7 @@ This register does **not** track:
 | **CV-ISS-026** | 2026-12-17 | Provinces overview: no Conservative party category | The Canadian provinces overview groups governing parties as PC/UCP, NDP, Liberal, CAQ and Other. After the 2026 British Columbia election the governing party is the Conservative Party of British Columbia, which is neither PC nor UCP; it is temporarily counted under "Other" (founder decision 2026-12-17). | src/App.js (provinces overview tally) | Low | Open | Founder | Before public launch | A proper Conservative category (label and colour) in the overview, with British Columbia counted there | — | — | — | Pre-launch improvement. |
 | **CV-ISS-027** | 2026-12-17 | Ontario bills source: automated access, machine-readable data and reuse terms | SRC-ON-001 (Legislative Assembly of Ontario, Current bills). ola.org refuses automated requests (HTTP 403 from its edge network to any non-browser client), and the Assembly publishes no bills feed or open dataset, so the bills are imported only from the official page saved by a person in a browser (founder decision 2026-12-17). The published terms permit non-commercial excerpts with credit; commercial use, and whether a saved-page import or any automated access is acceptable to the Assembly, are not addressed. An inquiry to the Assembly is drafted, not sent. | CV-REG-001 SRC-ON-001 · https://www.ola.org/en/office-assembly/copyright-privacy | Medium | Open | Founder | Before public launch | A reply from the Legislative Assembly of Ontario on authorized automated access or an official machine-readable source, and on Civic Voice's reuse; register entry updated accordingly | — | — | — | Until resolved: SRC-ON-001 stays Needs Review; refreshes are manual (saved page) and no automatic access to ola.org is introduced without separate approval. |
 | **CV-ISS-028** | 2026-12-18 | New Brunswick bills source: commercial reuse terms | SRC-NB-001 (Legislative Assembly of New Brunswick, Bills). The Assembly's disclaimer permits reproduction without charge for educational purposes, private study, research, reporting or a newspaper summary, if accurate and not presented as official; commercial reuse is not addressed. Only factual metadata is shown, with attribution and a not-official notice (founder decision 2026-12-18). | CV-REG-001 SRC-NB-001 · https://www.legnb.ca/en/disclaimer | Medium | Open | Founder | Before public launch | Written confirmation from the Legislative Assembly of New Brunswick covering Civic Voice's use, or a founder decision recorded after legal review; register entry updated accordingly | — | — | — | Until resolved: SRC-NB-001 stays Needs Review. |
+| **CV-ISS-029** | 2026-12-18 | Alberta bills source: Speaker's commercial-use approval and election-period condition | SRC-AB-001 (Legislative Assembly of Alberta). The Speaker permits personal or public non-commercial use with credit and a not-official notice; use for commercial purposes or financial gain needs the Speaker's prior written approval, and materials may not be used in advertising for political party purposes or during general election or by-election periods. Only factual metadata is shown (founder decision 2026-12-18); attribution is not treated as permission for otherwise restricted use. | CV-REG-001 SRC-AB-001 · https://www.assembly.ab.ca/disclaimer | Medium | Open | Founder | Before public launch | The Speaker's written approval covering Civic Voice's use, and a documented position on display during election and by-election periods; register entry updated accordingly | — | — | — | Until resolved: SRC-AB-001 stays Needs Review. |
 
 ---
 
@@ -210,6 +211,7 @@ A Critical issue may be closed as Risk Accepted only if:
 | 1.8 | 2026-12-17 | Founder / Data Lead | CV-ISS-025 opened: British Columbia bills source, the Speaker's written consent (pre-launch). CV-ISS-026 opened: Conservative category in the provinces overview (pre-launch improvement). |
 | 1.9 | 2026-12-17 | Founder / Data Lead | CV-ISS-027 opened: Ontario bills source — automated access refused by ola.org, no machine-readable source, reuse terms (pre-launch; inquiry drafted). |
 | 1.10 | 2026-12-18 | Founder / Data Lead | CV-ISS-028 opened: New Brunswick bills source — commercial reuse terms not addressed (pre-launch). |
+| 1.11 | 2026-12-18 | Founder / Data Lead | CV-ISS-029 opened: Alberta bills source — Speaker's commercial-use approval and election-period condition (pre-launch). |
 
 ---
 

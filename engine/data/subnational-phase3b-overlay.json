@@ -6,7 +6,8 @@
     "leader_since": "2022-10-11",
     "officialWebsite": "https://www.alberta.ca/premier",
     "legislatureWebsite": "https://www.assembly.ab.ca/",
-    "_sources": "Alberta Premier — alberta.ca; legislature assembly.ab.ca (May 2026)."
+    "_sources": "Alberta Premier — alberta.ca; legislature assembly.ab.ca (May 2026). Premier, party, start date and biography checked 2026-12-18 against alberta.ca/premier (engine/correct-ca-ab-government.cjs).",
+    "_verified_fields": ["leader_name", "leader_party", "leader_since", "leader_bio"]
   },
   "CA-BC": {
     "leader_name": "Lorne Doerkson",

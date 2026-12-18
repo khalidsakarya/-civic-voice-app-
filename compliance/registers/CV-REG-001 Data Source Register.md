@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.33 |
+| **Version** | 0.34 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -701,6 +701,35 @@ to display factual data.
 | **Verification Status** | Needs Review — commercial reuse terms open (CV-ISS-028); first import awaits plan approval |
 | **Manual Review Flag Needed?** | Yes for a newer session in the selector or the session closing, a bill link outside the configured session, a list entry and bill page disagreeing, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
 | **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Legislative Assembly of New Brunswick (legnb.ca). Factual information only; not an official version." with a link to the disclaimer. |
+
+### Alberta Sources — Legislative Assembly bills
+
+| Field | SRC-AB-001 |
+|---|---|
+| **Source ID** | SRC-AB-001 |
+| **Jurisdiction** | Alberta |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of Alberta — Bills by Legislature (session check) and the session's Assembly Dashboard (bill status) |
+| **Source Owner** | Legislative Assembly of Alberta (Legislative Assembly Office) |
+| **Source URL** | https://www.assembly.ab.ca/assembly-business/bills/bills-by-legislature and https://www.assembly.ab.ca/assembly-business/assembly-dashboard?legl=31&session=2&sectionb=d |
+| **Licence / Terms** | https://www.assembly.ab.ca/disclaimer — the Speaker permits personal or public non-commercial use if accuracy is checked, materials are not altered except for length, the Assembly is acknowledged as the source, copies are not presented as official or as affiliated with or endorsed by the Assembly, and materials are not used in advertising for political party purposes or during general election or by-election periods. Commercial use or financial gain needs the Speaker's prior written approval. |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-18): bill numbers, titles (legend markers removed), stages, stage dates and official links, with the Assembly credited and a not-official notice. Attribution is not treated as permission for any otherwise restricted use. Sponsors are not stored (the 2026-05-31 legacy records' sponsors are cleared). The Speaker's commercial-use approval and the election-period condition are pre-launch dependencies (CV-ISS-029). |
+| **Reporting Period** | 31st Legislature, 2nd Session (opened October 23, 2025) — 66 bills on 2026-12-18 (45 government, 19 private members' public, 2 private): 49 Royal Assent, 9 defeated, 2 referred to a standing committee, 1 withdrawn, 5 at first reading |
+| **Update Frequency** | Daily while the House sits |
+| **App Update Frequency** | Optional weekly refresh (workflow step off until CA_AB_BILLS_AUTO_UPDATE_ENABLED is 'true'); first import by hand with the approved plan hash |
+| **Fetch Method** | HTTPS GET of two pages, 5 seconds apart. robots.txt lists only a sitemap. No feed or API is published. |
+| **Machine Readable?** | No — HTML, parsed strictly; every bill must be in the configured session, every dated reading must parse, and each numbering series (1…, 201…, Pr1…) must be complete, or nothing is written |
+| **Personal Information Risk** | Low — bill titles and stages; sponsor names on the page are not stored |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Stage: Royal Assent; defeated; withdrawn; In committee (latest entry a referral to a standing committee); otherwise the furthest reading passed. Introduced date = First Reading date; last action = latest dated reading (coming-into-force entries are not dates). Legend markers "*" and "($)" removed from titles. |
+| **Display Location in App** | Alberta page — Recent Bills and New Laws tabs |
+| **Firestore Collection** | subnational_bills/CA-AB/bills/bill-&lt;n&gt; (bill-pr&lt;n&gt; for private bills; the 46 legacy records keep their ids) and subnational_bills/CA-AB/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-18 (check run; nothing stored) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — commercial use and election-period conditions open (CV-ISS-029); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a newer session selected or linked, a bill outside the configured session, a gap in a numbering series, an undated reading, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
+| **Notes** | Attribution shown in the app links to the Assembly's disclaimer. |
 ---
 
 ## Attribution Statements
@@ -860,3 +889,4 @@ fetched date for each cycle.
 | 0.31 | 2026-12-17 | Founder / Data Lead | SRC-BC-001 added (Legislative Assembly of British Columbia, Progress of Bills, public JSON feed). Published terms bar reproduction beyond personal use without the Speaker's written consent. Founder decision: factual legislative metadata only, attribution not treated as authorization, no Act chapter numbers; the 43rd Parliament's 2nd Session imported as historical records. Verification status Needs Review; consent tracked as CV-ISS-025. |
 | 0.32 | 2026-12-17 | Founder / Data Lead | SRC-ON-001 added (Legislative Assembly of Ontario, Current bills). ola.org refuses automated requests, so the source is a page saved from a browser (--from-file; no request is made). Published terms permit non-commercial excerpts with credit. Founder decision: factual legislative metadata only; 234 bills of the 44th Parliament, 1st Session; Needs Review (CV-ISS-027). |
 | 0.33 | 2026-12-18 | Founder / Data Lead | SRC-NB-001 added (Legislative Assembly of New Brunswick bills, current 3rd Session only). Factual metadata with attribution and a not-official notice; Needs Review; commercial reuse tracked as CV-ISS-028. |
+| 0.34 | 2026-12-18 | Founder / Data Lead | SRC-AB-001 added (Legislative Assembly of Alberta bills, 31st Legislature 2nd Session; replaces the 2026-05-31 legacy snapshot). Needs Review; commercial use and election-period conditions tracked as CV-ISS-029. |

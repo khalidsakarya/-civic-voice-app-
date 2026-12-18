@@ -56,6 +56,15 @@
  * come from the timeline, and the list's introduced date must equal the timeline's First Reading date. Factual metadata
  * only, with attribution and a not-official notice under the Assembly's published disclaimer (founder decision
  * 2026-12-18; Needs Review): no sponsors, no bill types.
+ *
+ * Alberta (SRC-AB-001): two requests to the Legislative Assembly of Alberta. First the "Bills by Legislature" page,
+ * whose selected (newest) session must be "Legislature 31, Session 2" with no later session linked; a new session stops
+ * the update for a reviewed decision. Then the session's Assembly Dashboard, one page listing every bill with its dated
+ * readings (1R, 2R, CW, 3R, RA; "CF" coming-into-force entries are not dates and are ignored). Bill numbers restart
+ * every session (government 1…, private members' 201…, private Pr1…), and each series must be complete. Titles drop the
+ * page's legend markers ("*" amendment passed, "($)" money bill). Sponsors are cleared: the 2026-05-31 legacy records
+ * carried them, and only factual metadata is kept (founder decision 2026-12-18; Needs Review; commercial use needs the
+ * Speaker's written approval).
  */
 'use strict';
 
@@ -177,6 +186,25 @@ const SOURCES = Object.freeze({
     max_bills: 499,
     id_pattern: /^bill-(pr)?\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-AB': Object.freeze({
+    id: 'SRC-AB-001',
+    legislature_name: 'Legislative Assembly of Alberta',
+    index_url: 'https://www.assembly.ab.ca/assembly-business/bills/bills-by-legislature',
+    dashboard_url: 'https://www.assembly.ab.ca/assembly-business/assembly-dashboard?legl=31&session=2&sectionb=d',
+    session_text: 'Legislature 31, Session 2',
+    bill_url: 'https://www.assembly.ab.ca/assembly-business/bills/bill?billinfoid=',
+    request_gap_ms: 5000,
+    fetch_hosts: ['www.assembly.ab.ca'],
+    terms_url: 'https://www.assembly.ab.ca/disclaimer',
+    attribution: 'Bill numbers, titles, stages and dates from the Legislative Assembly of Alberta. Not an official version; not affiliated with or endorsed by the Assembly.',
+    session_label: '31st Legislature, 2nd Session (opened October 23, 2025)',
+    legislature: 31,
+    session: 2,
+    min_bills: 66,
+    max_bills: 400,
+    id_pattern: /^bill-(pr)?\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'sponsor', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
   'CA-NB': Object.freeze({
     id: 'SRC-NB-001',
@@ -702,6 +730,114 @@ function normalizeNb(jId, parsed) {
   return { bills, rejected, warnings };
 }
 
+// Alberta ------------------------------------------------------------------------------------------------------
+const abText = (s) => clean(String(s).replace(/&nbsp;/gi, ' '));
+const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** "Oct 23, 2025 pm" → "2025-10-23"; null when there is no date. */
+function parseAbDate(text) {
+  const m = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4})\b/.exec(abText(text));
+  const mo = m ? SHORT_MONTHS.indexOf(m[1].toLowerCase()) : -1;
+  return mo < 0 ? null : parseLongDate(`${MONTHS[mo]} ${m[2]}, ${m[3]}`);
+}
+
+/** Bills by Legislature: the selected (newest) session and every session linked. */
+function parseAbSessions(html) {
+  const s = String(html);
+  return {
+    selected: abText((/<div class="lao-selected">([\s\S]*?)<\/div>/.exec(s) || [])[1] || ''),
+    linked: [...s.matchAll(/bills-by-legislature\?legl=(\d+)&(?:amp;)?session=(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])]),
+  };
+}
+
+/** The session's Assembly Dashboard: one entry per bill with its readings. */
+function parseAbDashboard(html) {
+  const s = String(html);
+  const start = s.indexOf('id="accordionBill"');
+  if (start < 0) return null;
+  const parts = s.slice(start).split(/<a id="g(\d+)"><\/a>/);
+  const bills = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const b = parts[i + 1];
+    bills.push({
+      billinfoid: parts[i],
+      number: abText((/data-target="#h\d+">([\s\S]*?)<\/a>/.exec(b) || [])[1] || ''),
+      title: abText((/<\/a><\/div>\s*<div>([\s\S]*?)<\/div>/.exec(b) || [])[1] || ''),
+      session: abText((/<div>Legislature<\/div>\s*<div>([\s\S]*?)<\/div>/.exec(b) || [])[1] || ''),
+      events: [...b.matchAll(/<div class="b_entry b_(\w+)">[\s\S]*?<div class="b_date">([\s\S]*?)<\/div>\s*<div class="b_status">([\s\S]*?)<\/div>/g)]
+        .map((m) => ({ reading: m[1], date: abText(m[2]), result: abText(m[3]) })),
+    });
+  }
+  return bills;
+}
+
+async function fetchAb(src, { fetchText, sleep }) {
+  const sessions = parseAbSessions(await fetchText(src.index_url));
+  const later = sessions.linked.filter(([l, n]) => l > src.legislature || (l === src.legislature && n > src.session));
+  if (!sessions.selected.startsWith(`${src.session_text} (`) || later.length) {
+    throw new Error(`the newest session listed is "${sessions.selected || 'none'}"${later.length ? ` and Legislature ${later[0][0]}, Session ${later[0][1]} is linked` : ''}, not "${src.session_text}"; a new session needs a reviewed decision before updating`);
+  }
+  await sleep(src.request_gap_ms);
+  const bills = parseAbDashboard(await fetchText(src.dashboard_url));
+  if (!bills) throw new Error('the Assembly Dashboard has no bills list; the page format may have changed');
+  return { bills };
+}
+
+const AB_READINGS = { '1R': 'first_reading', '2R': 'second_reading', CW: 'committee_of_the_whole', '3R': 'third_reading' };
+
+function normalizeAb(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const series = { '': [], pr: [], pmb: [] };
+  parsed.bills.forEach((r, i) => {
+    const m = /^Bill (Pr)?(\d{1,3})$/.exec(r.number);
+    if (!m || !/^\d{3,7}$/.test(r.billinfoid)) { rejected.push(`bill entry ${i + 1}: number "${r.number}"`); return; }
+    const n = Number(m[2]);
+    const id = `bill-${m[1] ? 'pr' : ''}${n}`;
+    if (r.session !== src.session_text) { rejected.push(`${id}: listed under "${r.session}"`); return; }
+    // The page's legend markers are not part of the title: "*" amendment passed, "($)" money bill.
+    const title = r.title.replace(/\s*\(\$\)/g, '').replace(/\s*\*+$/, '').trim();
+    if (!title || title.length > 400 || /[<>*$]|&[a-z]+;/i.test(title)) { rejected.push(`${id}: title "${r.title}"`); return; }
+    const events = r.events.filter((e) => e.reading !== 'CF');
+    if (!events.length || events[0].reading !== '1R') { rejected.push(`${id}: no First Reading`); return; }
+    if (events.some((e) => !AB_READINGS[e.reading] && e.reading !== 'RA')) { rejected.push(`${id}: unknown stage ${events.find((e) => !AB_READINGS[e.reading] && e.reading !== 'RA').reading}`); return; }
+    const dates = events.map((e) => parseAbDate(e.date));
+    if (dates.some((d) => !d)) { rejected.push(`${id}: undated ${events[dates.indexOf(null)].reading} entry`); return; }
+    const last = events[events.length - 1];
+    let status;
+    if (events.some((e) => e.reading === 'RA')) status = 'royal_assent';
+    else if (events.some((e) => /^defeated\b/i.test(e.result))) status = 'defeated';
+    else if (events.some((e) => /^withdrawn\b/i.test(e.result))) status = 'withdrawn';
+    else if (/\breferred to (the )?Standing Committee\b/i.test(last.result)) status = 'committee';
+    else {
+      const passed = events.filter((e) => /\bpassed\b|\bproceeded with\b/i.test(e.result)).map((e) => e.reading);
+      const furthest = ['3R', 'CW', '2R', '1R'].find((k) => passed.includes(k));
+      if (!furthest) { rejected.push(`${id}: no reading has passed`); return; }
+      status = AB_READINGS[furthest];
+    }
+    if (bills[id]) { rejected.push(`${id}: listed twice`); return; }
+    (m[1] ? series.pr : n >= 201 ? series.pmb : series['']).push(n);
+    bills[id] = {
+      bill_number: `Bill ${m[1] ? 'Pr' : ''}${n}`,
+      title,
+      status,
+      last_action_date: [...dates].sort().pop(),
+      introduced_date: dates[0],
+      sponsor: '',
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: `${src.bill_url}${r.billinfoid}&from=bills`,
+    };
+  });
+  // Every series is numbered from its first number without gaps; a gap means a bill was not read.
+  for (const [name, nums, first] of [['government', series[''], 1], ["private members'", series.pmb, 201], ['private', series.pr, 1]]) {
+    const sorted = [...nums].sort((a, b) => a - b);
+    sorted.forEach((n, k) => { if (n !== first + k) rejected.push(`${name} bills: ${first + k} is missing`); });
+  }
+  return { bills, rejected: [...new Set(rejected)], warnings: [] };
+}
+
 // Ontario ------------------------------------------------------------------------------------------------------
 const ON_STAGES = Object.freeze(['First Reading', 'Second Reading', 'Third Reading', 'Royal Assent']);
 const ON_STATUS = Object.freeze({ 'First Reading': 'first_reading', 'Second Reading': 'second_reading', 'Third Reading': 'third_reading', 'Royal Assent': 'royal_assent' });
@@ -805,6 +941,7 @@ async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => 
   if (jId === 'CA-NL') return fetchNl(src, { fetchText, sleep });
   if (jId === 'CA-BC') return fetchBc(src, { fetchText, sleep });
   if (jId === 'CA-NB') return fetchNb(src, { fetchText, sleep });
+  if (jId === 'CA-AB') return fetchAb(src, { fetchText, sleep });
   return src.parse(await fetchText(src.index_url));
 }
 
@@ -871,6 +1008,7 @@ function normalize(jId, parsed) {
   if (jId === 'CA-BC') return normalizeBc(jId, parsed);
   if (jId === 'CA-ON') return normalizeOn(jId, parsed);
   if (jId === 'CA-NB') return normalizeNb(jId, parsed);
+  if (jId === 'CA-AB') return normalizeAb(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -990,5 +1128,5 @@ const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jur
 
 module.exports = {
   COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, ON_STAGES, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseAbSessions, parseAbDashboard, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

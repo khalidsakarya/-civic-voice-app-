@@ -558,6 +558,63 @@ test('New Brunswick: session list pages and bill timelines, 10 seconds apart; Mo
   assert.strictEqual(snapshot(), before);
 });
 
+test('Alberta: session list then one Assembly Dashboard; statuses (defeated, committee, withdrawn); markers stripped; legacy records updated in place with sponsors cleared and backed up; a new session stops the run', async () => {
+  const ABB = 'subnational_bills/CA-AB/bills';
+  const LIST = 'https://www.assembly.ab.ca/assembly-business/bills/bills-by-legislature';
+  const DASH = 'https://www.assembly.ab.ca/assembly-business/assembly-dashboard?legl=31&session=2&sectionb=d';
+  const list = (selected = 'Legislature 31, Session 2 (2025-2026)', extra = '') => '<div class="lao-menu"><div class="lao-menu-top">' + selected + '</div><div class="lao-menu-content"><div class="lao-selected">' + selected + '</div>' + extra + '<div><a href="/assembly-business/bills/bills-by-legislature?legl=31&session=1#m">Legislature 31, Session 1 (2023-2025)</a></div></div></div>';
+  const entry = ([r, date, result]) => '<div class="b_entry b_' + r + '">\n<div class="b_reading">\n<span class="reading">' + r + '</span>\n</div>\n<div class="b_date"><a href="#">' + date + '</a> pm</div>\n<div class="b_status">' + result + '</div>\n<div class="b_hansard"></div>\n</div>\n';
+  const bill = ([infoid, num, title, events]) => '<a id="g' + infoid + '"></a><div class="bill billgt"><div><div><div class="item billgt"><div><a data-toggle="collapse" data-target="#h' + infoid + '">Bill&nbsp;' + num + '</a></div>           <div>' + title + '</div></div></div></div><div id="h' + infoid + '" class="collapse"><div><div class="details"><div class="detail">\n  <div>Legislature</div>  <div>Legislature 31, Session 2</div></div><div class="detail"><div>Sponsor</div><div>Someone</div></div></div></div><div>' + events.map(entry).join('') + '</div></div>';
+  const RA = [['1R', 'Oct 23, 2025', 'passed'], ['2R', 'Oct 30, 2025', 'passed'], ['CW', 'Nov 4, 2025', 'passed with amendments'], ['3R', 'Nov 6, 2025', 'passed'], ['RA', 'Nov 26, 2025', 'outside of House sitting'], ['CF', 'on proclamation', 'SA 2025 c17']];
+  const bills = [
+    ['12086', '1', 'International Agreements Act*', RA],
+    ['12102', '2', 'Financial Statutes Amendment Act, 2025 (No. 2) ($)*', RA],
+    ['12107', '3', 'Traveller Protection Act', [['1R', 'Dec 1, 2026', 'passed'], ['2R', 'Dec 2, 2026', 'passed on division'], ['CW', 'Dec 3, 2026', 'adjourned']]],
+    ['12092', '201', 'Employment Standards Amendment Act, 2025', [['1R', 'Oct 30, 2025', 'passed'], ['2R', 'Nov 17, 2025', 'defeated on division']]],
+    ['12111', '202', 'Non-Disclosure Agreements Act', [['1R', 'Mar 19, 2026', 'passed'], ['2R', 'Mar 23, 2026', 'referred to Standing Committee on Families and Communities']]],
+    ['12132', '203', 'Pharmacy Statutes Amendment Act, 2026', [['1R', 'May 13, 2026', 'passed'], ['2R', 'Nov 16, 2026', 'withdrawn']]],
+    ['12116', 'Pr1', 'The Ranchmen’s Club Ordinance Amendment Act, 2026', [['1R', 'Mar 26, 2026', 'passed; referred to the Standing Committee on Private Bills'], ['1R', 'Apr 20, 2026', 'reported to Assembly; proceeded with']]],
+    // Enough bills to pass the source's minimum count (the session has 66).
+    ...Array.from({ length: 60 }, (_, k) => [String(13000 + k), String(4 + k), `Example Act ${4 + k}`, [['1R', 'Dec 1, 2026', 'passed']]]),
+  ];
+  const dash = (bs) => '<div class="accordion" id="accordionBill"><a id="anchorbillgt"></a><div class="head">Government Bills</div>' + bs.map(bill).join('') + '</div>';
+  const site = (over = {}) => ({ [LIST]: list(), [DASH]: dash(bills), ...over });
+  const gaps = [];
+  const p = B.normalize('CA-AB', await B.fetchParsed('CA-AB', { fetchText: async (u) => site()[u], sleep: async (ms) => gaps.push(ms) }));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(gaps, [5000]);
+  assert.deepStrictEqual(['bill-1', 'bill-3', 'bill-201', 'bill-202', 'bill-203', 'bill-pr1'].map((k) => p.bills[k].status), ['royal_assent', 'second_reading', 'defeated', 'committee', 'withdrawn', 'first_reading']);
+  assert.deepStrictEqual([p.bills['bill-1'].title, p.bills['bill-2'].title], ['International Agreements Act', 'Financial Statutes Amendment Act, 2025 (No. 2)']);
+  assert.deepStrictEqual([p.bills['bill-1'].introduced_date, p.bills['bill-1'].last_action_date, p.bills['bill-pr1'].bill_number, p.bills['bill-1'].sponsor], ['2025-10-23', '2025-11-26', 'Bill Pr1', '']);
+  assert.strictEqual(p.bills['bill-1'].source_url, 'https://www.assembly.ab.ca/assembly-business/bills/bill?billinfoid=12086&from=bills');
+  // A gap in a numbering series or a bill from another session is rejected.
+  assert.ok(B.normalize('CA-AB', { bills: B.parseAbDashboard(dash(bills.filter((b) => b[1] !== '2'))) }).rejected.some((x) => /2 is missing/.test(x)));
+  assert.ok(B.normalize('CA-AB', { bills: B.parseAbDashboard(dash(bills).replace('Legislature 31, Session 2</div>', 'Legislature 31, Session 1</div>')) }).rejected.length);
+  // First import over the legacy records: updated in place (ids, links and other fields kept), sponsors cleared, backed up.
+  const legacy = { bill_number: 'Bill 201', title: 'Employment Standards Amendment Act, 2025', status: 'in_progress', last_action_date: '2025-11-17', introduced_date: '2025-10-30', session: 2, legislature: 31, sponsor: 'Ellingson', jurisdiction: 'CA-AB', source_url: 'https://www.assembly.ab.ca/assembly-business/bills/bill?billinfoid=12092&from=bills', last_updated: '2026-05-31T20:32:14.148Z' };
+  const db = fakeDb({ [ABB + '/bill-201']: legacy });
+  const backups = [];
+  const fetchFor = (pages) => async (url) => { if (!pages[url]) throw new Error('unexpected request ' + url); return { ok: true, status: 200, url, headers: { get: () => null }, text: async () => pages[url] }; };
+  const dir = tmp();
+  const check = await run(db, '', { jurisdiction: 'CA-AB', fetchImpl: fetchFor(site()), sleep: async () => {}, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [67, 66, 1]);
+  const r = await run(db, '', { jurisdiction: 'CA-AB', fetchImpl: fetchFor(site()), sleep: async () => {}, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256, backupWriter: async (a) => { backups.push(a); return { path: 'backup' }; } });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  const after = db.store.get(ABB + '/bill-201');
+  assert.deepStrictEqual([after.status, after.sponsor, after.source_url, after.introduced_date], ['defeated', '', legacy.source_url, '2025-10-30']);
+  assert.strictEqual(backups.length, 1);
+  assert.strictEqual(backups[0].data.bills['bill-201'].sponsor, 'Ellingson');
+  // A newer session selected or linked stops a later refresh with nothing written.
+  const before = JSON.stringify([...db.store.entries()]);
+  for (const pages of [site({ [LIST]: list('Legislature 31, Session 3 (2026-2027)') }), site({ [LIST]: list(undefined, '<div><a href="/assembly-business/bills/bills-by-legislature?legl=32&session=1#m">Legislature 32, Session 1</a></div>') })]) {
+    const stop = await run(db, '', { jurisdiction: 'CA-AB', fetchImpl: fetchFor(pages), sleep: async () => {}, write: true });
+    assert.strictEqual(stop.status, 'FAILED');
+    assert.match(stop.error, /reviewed decision/);
+  }
+  assert.strictEqual(JSON.stringify([...db.store.entries()]), before);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }
