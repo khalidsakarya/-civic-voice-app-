@@ -56,7 +56,7 @@ const CA_LEADER_PARTY_SHORT_BY_DOC = {
   'CA-AB': 'UCP',
   'CA-BC': 'NDP',
   'CA-MB': 'NDP',
-  'CA-NB': 'Lib',
+  'CA-NB': 'Liberal',
   'CA-NL': 'Lib',
   'CA-NS': 'PC',
   'CA-PE': 'PC',

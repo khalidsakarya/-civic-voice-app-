@@ -2,7 +2,8 @@
  * Refresh of provincial / territorial bills from the official bill index: subnational_bills/{CA-XX}/bills/bill-<n>
  * (existing ids and the fields the app reads), plus one provenance document subnational_bills/{CA-XX}/bills/_source.
  * Source adapters: engine/lib/ca-provincial-bills.cjs (Nova Scotia; Northwest Territories with --jurisdiction=CA-NT,
- * whose index is paginated: about 16 requests, 5 seconds apart; Nunavut with --jurisdiction=CA-NU, one request; Newfoundland and Labrador with --jurisdiction=CA-NL, two requests; British Columbia with --jurisdiction=CA-BC, two JSON requests; Ontario with --jurisdiction=CA-ON, never downloaded:
+ * whose index is paginated: about 16 requests, 5 seconds apart; Nunavut with --jurisdiction=CA-NU, one request; Newfoundland and Labrador with --jurisdiction=CA-NL, two requests; British Columbia with --jurisdiction=CA-BC, two JSON requests; New Brunswick with --jurisdiction=CA-NB, the session's
+ * list pages and each bill's page, 10 seconds apart (about 23 requests); Ontario with --jurisdiction=CA-ON, never downloaded:
  * ola.org refuses automated requests, so it reads the official "Current bills" page saved from a browser, --from-file). Workflow:
  * .github/workflows/ca-provincial-bills-update.yml (scheduled runs do nothing until
  * CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED is 'true').

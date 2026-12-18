@@ -47,6 +47,15 @@
  * order; defeated (latest event a vote that was lost); in committee (latest event names a committee); otherwise the
  * furthest reading. Ids: public bills bill-<n>, private bills bill-pr<n>. Factual metadata only, with attribution, under
  * the Speaker's published permission for non-commercial excerpts (founder decision 2026-12-17; Needs Review): no sponsors.
+ *
+ * New Brunswick (SRC-NB-001): the Legislative Assembly's bills list filtered to the current session (61st Legislature,
+ * 3rd Session; 20 bills a page) and each bill's own page, whose "Progression Timeline" dates every stage. robots.txt
+ * asks for 10 seconds between requests (about 23 requests a run). The session selector's newest entry must be the
+ * configured session with its open-ended label "(2026-)"; a newer session, or the session closing, stops the update
+ * for a reviewed decision. The list's status gives the stage ("Second Reading (Motion Defeated)" is defeated); dates
+ * come from the timeline, and the list's introduced date must equal the timeline's First Reading date. Factual metadata
+ * only, with attribution and a not-official notice under the Assembly's published disclaimer (founder decision
+ * 2026-12-18; Needs Review): no sponsors, no bill types.
  */
 'use strict';
 
@@ -167,6 +176,27 @@ const SOURCES = Object.freeze({
     min_bills: 234,
     max_bills: 499,
     id_pattern: /^bill-(pr)?\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-NB': Object.freeze({
+    id: 'SRC-NB-001',
+    legislature_name: 'Legislative Assembly of New Brunswick',
+    index_url: 'https://www.legnb.ca/en/legislation/bills?legsession=36',
+    session_value: '36',
+    session_option: '61st Legislature - 3rd Session (2026-)',
+    session_text: '61st Legislature - 3rd Session',
+    bill_path: '/en/legislation/bills/61/3/',
+    link_base: 'https://www.legnb.ca',
+    request_gap_ms: 10000,
+    fetch_hosts: ['www.legnb.ca'],
+    terms_url: 'https://www.legnb.ca/en/disclaimer',
+    attribution: 'Bill numbers, titles, stages and dates from the Legislative Assembly of New Brunswick (legnb.ca). Factual information only; not an official version.',
+    session_label: '61st Legislature, 3rd Session (opened October 20, 2026)',
+    legislature: 61,
+    session: 3,
+    min_bills: 1,
+    max_bills: 200,
+    id_pattern: /^bill-\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
   'CA-NU': Object.freeze({
@@ -550,6 +580,128 @@ function normalizeBc(jId, parsed) {
   return { bills, rejected, warnings };
 }
 
+// New Brunswick ------------------------------------------------------------------------------------------------
+const nbText = (s) => clean(String(s).replace(/<sup>/gi, ''));
+
+/** The bills list: the newest session in the selector, the page count and one entry per bill. */
+function parseNbList(html) {
+  const s = String(html);
+  const select = /<select[^>]*id="LegislativeSessionId"[^>]*>([\s\S]*?)<\/select>/i.exec(s);
+  const first = select && /<option value="(\d+)">([\s\S]*?)<\/option>/i.exec(select[1]);
+  const pages = [...s.matchAll(/[?&;]page=(\d+)/g)].map((m) => Number(m[1]));
+  const items = [...s.matchAll(/<article class="list-item bill-list-item">([\s\S]*?)<\/article>/g)].map((m) => {
+    const a = m[1];
+    const meta = Object.fromEntries([...a.matchAll(/<li>\s*<span>(?:<i[^>]*><\/i>)?([^<:]+):<\/span>\s*<span>([\s\S]*?)<\/span>\s*<\/li>/g)].map((x) => [x[1].trim(), nbText(x[2])]));
+    return {
+      href: decode((/<a href="([^"]*)"/.exec(a) || [])[1] || ''),
+      number: nbText((/<span class="bill-number">([\s\S]*?)<\/span>/.exec(a) || [])[1] || ''),
+      session: nbText((/<div class="bill-list-item-content">\s*<span>([\s\S]*?)<\/span>/.exec(a) || [])[1] || ''),
+      title: nbText((/<span class="bill-title">([\s\S]*?)<\/span>/.exec(a) || [])[1] || ''),
+      introduced: meta.Introduced || '',
+      status: meta.Status || '',
+    };
+  });
+  return { newest_session: first ? { value: first[1], label: nbText(first[2]) } : null, last_page: pages.length ? Math.max(...pages) : 1, items };
+}
+
+/** A bill page's "Progression Timeline": one entry per stage with its dated events and their actions. */
+function parseNbTimeline(html) {
+  const s = String(html);
+  const start = s.indexOf('id="legislation-timeline"');
+  if (start < 0) return null;
+  return s.slice(start).split('class="timeline-segment"').slice(1).map((seg) => ({
+    stage: nbText((/<h4>([\s\S]*?)<\/h4>/.exec(seg) || [])[1] || ''),
+    events: [...seg.matchAll(/timeline-segment-event-date">\s*<span>([^<]*)<\/span>[\s\S]*?timeline-segment-event-actions">([\s\S]*?)<\/div>/g)]
+      .map((m) => ({ date: nbText(m[1]), actions: [...m[2].matchAll(/<span[^>]*>([\s\S]*?)<\/span>/g)].map((x) => nbText(x[1])) })),
+  }));
+}
+
+async function fetchNb(src, { fetchText, sleep }) {
+  const first = parseNbList(await fetchText(src.index_url));
+  const newest = first.newest_session;
+  if (!newest || newest.value !== src.session_value || newest.label !== src.session_option) {
+    throw new Error(`the newest session listed is "${newest ? newest.label : 'none'}" (${newest ? newest.value : '-'}), not "${src.session_option}"; a new session or the session closing needs a reviewed decision before updating`);
+  }
+  if (first.last_page > 15) throw new Error(`${first.last_page} list pages for one session is implausible`);
+  const items = [...first.items];
+  for (let p = 2; p <= first.last_page; p += 1) {
+    await sleep(src.request_gap_ms);
+    items.push(...parseNbList(await fetchText(`${src.index_url}&page=${p}`)).items);
+  }
+  const rows = [];
+  for (const it of items) {
+    await sleep(src.request_gap_ms);
+    // Only links inside the configured session are followed.
+    const timeline = it.href.startsWith(src.bill_path) && /^[a-z0-9/-]+$/.test(it.href) ? parseNbTimeline(await fetchText(`${src.link_base}${it.href}`)) : null;
+    rows.push({ ...it, timeline });
+  }
+  return { rows };
+}
+
+/** "12/8/2026" (the list's month/day/year) → "2026-12-08", or null. */
+function parseUsDate(text) {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(text).trim());
+  if (!m) return null;
+  return parseLongDate(`${MONTHS[Number(m[1]) - 1] || 'x'} ${m[2]}, ${m[3]}`);
+}
+
+const NB_STATUS = [
+  [/^Royal Assent$/, 'royal_assent'],
+  [/Defeated/i, 'defeated'],
+  [/^First Reading$/, 'first_reading'],
+  [/^Second Reading$/, 'second_reading'],
+  [/^Third Reading$/, 'third_reading'],
+  [/Committee/i, 'committee'],
+];
+
+function normalizeNb(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const warnings = [];
+  const path = src.bill_path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hrefRe = new RegExp(`^${path}(\\d{1,4})/[a-z0-9-]+$`);
+  parsed.rows.forEach((r, i) => {
+    const where = `bill entry ${i + 1}`;
+    const h = hrefRe.exec(r.href);
+    if (!h) { rejected.push(`${where}: link ${r.href || 'missing'} is not a bill of ${src.session_label}`); return; }
+    const n = Number(h[1]);
+    const id = `bill-${n}`;
+    if (r.number !== `Bill No. ${n}` || r.session !== src.session_text) { rejected.push(`${id}: number or session label does not match its link`); return; }
+    if (!r.title || r.title.length > 400 || /[<>]|&[a-z]+;/i.test(r.title)) { rejected.push(`${id}: title`); return; }
+    const rule = NB_STATUS.find(([re]) => re.test(r.status));
+    if (!rule) { rejected.push(`${id}: unknown status "${r.status}"`); return; }
+    const status = rule[1];
+    if (!r.timeline || !r.timeline.length) { rejected.push(`${id}: no progression timeline on the bill page`); return; }
+    const events = [];
+    for (const seg of r.timeline) {
+      for (const e of seg.events) {
+        const date = parseLongDate(e.date);
+        if (!date) { rejected.push(`${id}: timeline date "${e.date}"`); return; }
+        events.push({ stage: seg.stage, date, actions: e.actions });
+      }
+    }
+    const firstReading = events.filter((e) => e.stage === 'First Reading').map((e) => e.date).sort()[0];
+    if (!firstReading || parseUsDate(r.introduced) !== firstReading) { rejected.push(`${id}: introduced "${r.introduced}" does not match the First Reading date ${firstReading || 'none'}`); return; }
+    const assent = events.some((e) => e.stage === 'Royal Assent');
+    if ((status === 'royal_assent') !== assent) { rejected.push(`${id}: status "${r.status}" and the timeline disagree on Royal Assent`); return; }
+    if (status === 'defeated' && !events.some((e) => e.actions.includes('Defeated'))) { rejected.push(`${id}: status "${r.status}" but no defeat in the timeline`); return; }
+    if (bills[id]) { rejected.push(`${where}: bill ${n} listed twice`); return; }
+    bills[id] = {
+      bill_number: `Bill ${n}`,
+      title: r.title,
+      status,
+      last_action_date: events.map((e) => e.date).sort().pop(),
+      introduced_date: firstReading,
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: `${src.link_base}${r.href}`,
+    };
+  });
+  return { bills, rejected, warnings };
+}
+
 // Ontario ------------------------------------------------------------------------------------------------------
 const ON_STAGES = Object.freeze(['First Reading', 'Second Reading', 'Third Reading', 'Royal Assent']);
 const ON_STATUS = Object.freeze({ 'First Reading': 'first_reading', 'Second Reading': 'second_reading', 'Third Reading': 'third_reading', 'Royal Assent': 'royal_assent' });
@@ -652,6 +804,7 @@ async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => 
   if (jId === 'CA-NT') return fetchNt(src, { fetchText, sleep });
   if (jId === 'CA-NL') return fetchNl(src, { fetchText, sleep });
   if (jId === 'CA-BC') return fetchBc(src, { fetchText, sleep });
+  if (jId === 'CA-NB') return fetchNb(src, { fetchText, sleep });
   return src.parse(await fetchText(src.index_url));
 }
 
@@ -717,6 +870,7 @@ function normalize(jId, parsed) {
   if (jId === 'CA-NL') return normalizeNl(jId, parsed);
   if (jId === 'CA-BC') return normalizeBc(jId, parsed);
   if (jId === 'CA-ON') return normalizeOn(jId, parsed);
+  if (jId === 'CA-NB') return normalizeNb(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -836,5 +990,5 @@ const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jur
 
 module.exports = {
   COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, ON_STAGES, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseOnPage, parseFile, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

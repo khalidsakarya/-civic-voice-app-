@@ -31,7 +31,8 @@
     "leader_since": "2024-11-02",
     "officialWebsite": "https://gnb.ca/en/org/office-of-the-premier.html",
     "legislatureWebsite": "https://www.gnb.ca/legis/",
-    "_sources": "Premier Susan Holt sworn Nov 2 2024 — gnb.ca office of the premier / CBC (May 2026)."
+    "_sources": "Premier Susan Holt sworn Nov 2 2024 — gnb.ca office of the premier / CBC (May 2026). Premier, party and start date checked 2026-12-18 against gnb.ca and legnb.ca (engine/correct-ca-nb-government.cjs).",
+    "_verified_fields": ["leader_name", "leader_party", "leader_since"]
   },
   "CA-NL": {
     "leader_name": "Tony Wakeham",

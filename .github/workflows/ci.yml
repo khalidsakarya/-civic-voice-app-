@@ -84,6 +84,9 @@ jobs:
       # Ontario government information correction: plan, refusals, hash-gated write, backup, read-back, overlay guard (in-memory; no network).
       - name: Ontario government correction
         run: node engine/test-ca-on-government-correction.cjs
+      # New Brunswick government information correction: plan, refusals, hash-gated two-document write, backup, read-back, overlay guard (in-memory; no network).
+      - name: New Brunswick government correction
+        run: node engine/test-ca-nb-government-correction.cjs
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs
