@@ -56,6 +56,29 @@
  * come from the timeline, and the list's introduced date must equal the timeline's First Reading date. Factual metadata
  * only, with attribution and a not-official notice under the Assembly's published disclaimer (founder decision
  * 2026-12-18; Needs Review): no sponsors, no bill types.
+ *
+ * Alberta (SRC-AB-001): two requests to the Legislative Assembly of Alberta. First the "Bills by Legislature" page,
+ * whose selected (newest) session must be "Legislature 31, Session 2" with no later session linked; a new session stops
+ * the update for a reviewed decision. Then the session's Assembly Dashboard, one page listing every bill with its dated
+ * readings (1R, 2R, CW, 3R, RA; "CF" coming-into-force entries are not dates and are ignored). Bill numbers restart
+ * every session (government 1…, private members' 201…, private Pr1…), and each series must be complete. Titles drop the
+ * page's legend markers ("*" amendment passed, "($)" money bill). Sponsors are cleared: the 2026-05-31 legacy records
+ * carried them, and only factual metadata is kept (founder decision 2026-12-18; Needs Review; commercial use needs the
+ * Speaker's written approval).
+ *
+ * Quebec (SRC-QC-001): two requests to the Assemblée nationale du Québec, 10 seconds apart. First the English bills
+ * list for the session (44th Legislature, 1st Session): its session selector's first entry must be the configured
+ * session marked "Current session", and that entry must be the page shown; a new session stops the update for a
+ * reviewed decision. The list gives each bill's number, the Assembly's English title, its stage page and the last stage
+ * completed. Then the French bill-progress report ("Cheminement des projets de loi") for the same session, which dates
+ * every stage of every bill on one page. Every bill must appear in both; the list's last stage completed must be in the
+ * report, followed only by committee sittings still under way; every stage name must be a known one (anything else,
+ * such as a withdrawal, stops the update for review); stages must be dated and in date order (only a final committee
+ * stage naming a committee that has not sat yet may be undated). A bill carried over from an earlier session links to
+ * that session's pages and stops the update for review. The status is the latest stage: introduced, committee
+ * (consultations and detailed study), adoption in principle, report stage, passed, Royal Assent. Factual metadata only, with attribution and a not-official notice under the Assembly's terms
+ * (non-commercial, unmodified, credited; commercial use needs the Assembly's permission; founder decision 2026-12-18;
+ * Needs Review): no sponsors, no bill types, no chapter numbers.
  */
 'use strict';
 
@@ -176,6 +199,47 @@ const SOURCES = Object.freeze({
     min_bills: 234,
     max_bills: 499,
     id_pattern: /^bill-(pr)?\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-AB': Object.freeze({
+    id: 'SRC-AB-001',
+    legislature_name: 'Legislative Assembly of Alberta',
+    index_url: 'https://www.assembly.ab.ca/assembly-business/bills/bills-by-legislature',
+    dashboard_url: 'https://www.assembly.ab.ca/assembly-business/assembly-dashboard?legl=31&session=2&sectionb=d',
+    session_text: 'Legislature 31, Session 2',
+    bill_url: 'https://www.assembly.ab.ca/assembly-business/bills/bill?billinfoid=',
+    request_gap_ms: 5000,
+    fetch_hosts: ['www.assembly.ab.ca'],
+    terms_url: 'https://www.assembly.ab.ca/disclaimer',
+    attribution: 'Bill numbers, titles, stages and dates from the Legislative Assembly of Alberta. Not an official version; not affiliated with or endorsed by the Assembly.',
+    session_label: '31st Legislature, 2nd Session (opened October 23, 2025)',
+    legislature: 31,
+    session: 2,
+    min_bills: 66,
+    max_bills: 400,
+    id_pattern: /^bill-(pr)?\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'sponsor', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-QC': Object.freeze({
+    id: 'SRC-QC-001',
+    legislature_name: 'Assemblée nationale du Québec',
+    index_url: 'https://www.assnat.qc.ca/en/travaux-parlementaires/projets-loi/projets-loi-44-1.html',
+    report_url: 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/rapport/projets-loi-44-1.html',
+    session_option: 'Current session - 44th Legislature, 1st Session (December 1, 2026 - )',
+    report_session_text: '44e législature, 1re session (1 décembre 2026 - )',
+    bill_path: '/en/travaux-parlementaires/projets-loi/projet-loi-',
+    bill_suffix: '-44-1.html',
+    link_base: 'https://www.assnat.qc.ca',
+    request_gap_ms: 10000,
+    fetch_hosts: ['www.assnat.qc.ca'],
+    terms_url: 'https://www.assnat.qc.ca/en/propos-site/droits-propriete-intellectuelle.html',
+    attribution: 'Bill numbers, titles, stages and dates from the Assemblée nationale du Québec (assnat.qc.ca). Factual information only; not an official version.',
+    session_label: '44th Legislature, 1st Session (opened December 1, 2026)',
+    legislature: 44,
+    session: 1,
+    min_bills: 9,
+    max_bills: 400,
+    id_pattern: /^bill-\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
   'CA-NB': Object.freeze({
@@ -702,6 +766,249 @@ function normalizeNb(jId, parsed) {
   return { bills, rejected, warnings };
 }
 
+// Alberta ------------------------------------------------------------------------------------------------------
+const abText = (s) => clean(String(s).replace(/&nbsp;/gi, ' '));
+const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** "Oct 23, 2025 pm" → "2025-10-23"; null when there is no date. */
+function parseAbDate(text) {
+  const m = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4})\b/.exec(abText(text));
+  const mo = m ? SHORT_MONTHS.indexOf(m[1].toLowerCase()) : -1;
+  return mo < 0 ? null : parseLongDate(`${MONTHS[mo]} ${m[2]}, ${m[3]}`);
+}
+
+/** Bills by Legislature: the selected (newest) session and every session linked. */
+function parseAbSessions(html) {
+  const s = String(html);
+  return {
+    selected: abText((/<div class="lao-selected">([\s\S]*?)<\/div>/.exec(s) || [])[1] || ''),
+    linked: [...s.matchAll(/bills-by-legislature\?legl=(\d+)&(?:amp;)?session=(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])]),
+  };
+}
+
+/** The session's Assembly Dashboard: one entry per bill with its readings. */
+function parseAbDashboard(html) {
+  const s = String(html);
+  const start = s.indexOf('id="accordionBill"');
+  if (start < 0) return null;
+  const parts = s.slice(start).split(/<a id="g(\d+)"><\/a>/);
+  const bills = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const b = parts[i + 1];
+    bills.push({
+      billinfoid: parts[i],
+      number: abText((/data-target="#h\d+">([\s\S]*?)<\/a>/.exec(b) || [])[1] || ''),
+      title: abText((/<\/a><\/div>\s*<div>([\s\S]*?)<\/div>/.exec(b) || [])[1] || ''),
+      session: abText((/<div>Legislature<\/div>\s*<div>([\s\S]*?)<\/div>/.exec(b) || [])[1] || ''),
+      events: [...b.matchAll(/<div class="b_entry b_(\w+)">[\s\S]*?<div class="b_date">([\s\S]*?)<\/div>\s*<div class="b_status">([\s\S]*?)<\/div>/g)]
+        .map((m) => ({ reading: m[1], date: abText(m[2]), result: abText(m[3]) })),
+    });
+  }
+  return bills;
+}
+
+async function fetchAb(src, { fetchText, sleep }) {
+  const sessions = parseAbSessions(await fetchText(src.index_url));
+  const later = sessions.linked.filter(([l, n]) => l > src.legislature || (l === src.legislature && n > src.session));
+  if (!sessions.selected.startsWith(`${src.session_text} (`) || later.length) {
+    throw new Error(`the newest session listed is "${sessions.selected || 'none'}"${later.length ? ` and Legislature ${later[0][0]}, Session ${later[0][1]} is linked` : ''}, not "${src.session_text}"; a new session needs a reviewed decision before updating`);
+  }
+  await sleep(src.request_gap_ms);
+  const bills = parseAbDashboard(await fetchText(src.dashboard_url));
+  if (!bills) throw new Error('the Assembly Dashboard has no bills list; the page format may have changed');
+  return { bills };
+}
+
+const AB_READINGS = { '1R': 'first_reading', '2R': 'second_reading', CW: 'committee_of_the_whole', '3R': 'third_reading' };
+
+function normalizeAb(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const series = { '': [], pr: [], pmb: [] };
+  parsed.bills.forEach((r, i) => {
+    const m = /^Bill (Pr)?(\d{1,3})$/.exec(r.number);
+    if (!m || !/^\d{3,7}$/.test(r.billinfoid)) { rejected.push(`bill entry ${i + 1}: number "${r.number}"`); return; }
+    const n = Number(m[2]);
+    const id = `bill-${m[1] ? 'pr' : ''}${n}`;
+    if (r.session !== src.session_text) { rejected.push(`${id}: listed under "${r.session}"`); return; }
+    // The page's legend markers are not part of the title: "*" amendment passed, "($)" money bill.
+    const title = r.title.replace(/\s*\(\$\)/g, '').replace(/\s*\*+$/, '').trim();
+    if (!title || title.length > 400 || /[<>*$]|&[a-z]+;/i.test(title)) { rejected.push(`${id}: title "${r.title}"`); return; }
+    const events = r.events.filter((e) => e.reading !== 'CF');
+    if (!events.length || events[0].reading !== '1R') { rejected.push(`${id}: no First Reading`); return; }
+    if (events.some((e) => !AB_READINGS[e.reading] && e.reading !== 'RA')) { rejected.push(`${id}: unknown stage ${events.find((e) => !AB_READINGS[e.reading] && e.reading !== 'RA').reading}`); return; }
+    const dates = events.map((e) => parseAbDate(e.date));
+    if (dates.some((d) => !d)) { rejected.push(`${id}: undated ${events[dates.indexOf(null)].reading} entry`); return; }
+    const last = events[events.length - 1];
+    let status;
+    if (events.some((e) => e.reading === 'RA')) status = 'royal_assent';
+    else if (events.some((e) => /^defeated\b/i.test(e.result))) status = 'defeated';
+    else if (events.some((e) => /^withdrawn\b/i.test(e.result))) status = 'withdrawn';
+    else if (/\breferred to (the )?Standing Committee\b/i.test(last.result)) status = 'committee';
+    else {
+      const passed = events.filter((e) => /\bpassed\b|\bproceeded with\b/i.test(e.result)).map((e) => e.reading);
+      const furthest = ['3R', 'CW', '2R', '1R'].find((k) => passed.includes(k));
+      if (!furthest) { rejected.push(`${id}: no reading has passed`); return; }
+      status = AB_READINGS[furthest];
+    }
+    if (bills[id]) { rejected.push(`${id}: listed twice`); return; }
+    (m[1] ? series.pr : n >= 201 ? series.pmb : series['']).push(n);
+    bills[id] = {
+      bill_number: `Bill ${m[1] ? 'Pr' : ''}${n}`,
+      title,
+      status,
+      last_action_date: [...dates].sort().pop(),
+      introduced_date: dates[0],
+      sponsor: '',
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: `${src.bill_url}${r.billinfoid}&from=bills`,
+    };
+  });
+  // Every series is numbered from its first number without gaps; a gap means a bill was not read.
+  for (const [name, nums, first] of [['government', series[''], 1], ["private members'", series.pmb, 201], ['private', series.pr, 1]]) {
+    const sorted = [...nums].sort((a, b) => a - b);
+    sorted.forEach((n, k) => { if (n !== first + k) rejected.push(`${name} bills: ${first + k} is missing`); });
+  }
+  return { bills, rejected: [...new Set(rejected)], warnings: [] };
+}
+
+// Quebec -------------------------------------------------------------------------------------------------------
+const FR_MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+/** "3 décembre 2026" / "1er décembre 2026" → "2026-12-03"; null otherwise. */
+function parseFrDate(text) {
+  const m = /^(\d{1,2})(?:er)? ([a-zéû]+) (\d{4})$/.exec(clean(text).toLowerCase());
+  const mo = m ? FR_MONTHS.indexOf(m[2]) : -1;
+  return mo < 0 ? null : parseLongDate(`${MONTHS[mo]} ${m[1]}, ${m[3]}`);
+}
+
+/** Known stage names of the French progress report, in order, with the status each one gives. */
+const QC_STAGES = Object.freeze([
+  ['Présentation', 'introduced'],
+  ['Consultations particulières', 'committee'],
+  ['Consultation générale', 'committee'],
+  ['Dépôt du rapport de commission - Consultation', 'committee'],
+  ['Adoption du principe', 'adoption_in_principle'],
+  ['Étude détaillée en commission', 'committee'],
+  ['Dépôt du rapport de commission - Étude détaillée', 'committee'],
+  ['Dépôt du rapport de commission', 'committee'],
+  ['Prise en considération du rapport de commission', 'report_stage'],
+  ['Adoption', 'passed'],
+  ['Sanction', 'royal_assent'],
+]);
+/** Report rows that are not stages (the Act's chapter and coming into force). */
+const QC_INFO_ROWS = Object.freeze(['Chapitre dans le Recueil annuel des lois du Québec', "Mode d'entrée en vigueur"]);
+
+/** English bills list: the session selector's entries and the bills table (number, title, stage page, last stage). */
+function parseQcList(html) {
+  const s = String(html);
+  const select = /<select[^>]*id="ctl00_ColCentre_ContenuColonneGauche_ddlChoixSession"[^>]*>([\s\S]*?)<\/select>/.exec(s);
+  const options = select ? [...select[1].matchAll(/<option([^>]*)>([\s\S]*?)<\/option>/g)].map((m) => ({
+    value: decode((/value="([^"]*)"/.exec(m[1]) || [])[1] || ''), selected: /\bselected\b/.test(m[1]), label: clean(m[2]),
+  })) : [];
+  const start = s.indexOf('id="tblListeProjetLoi"');
+  const body = start < 0 ? null : s.slice(s.indexOf('<tbody>', start), s.indexOf('</tbody>', start));
+  const rows = body === null ? null : body.split('<tr>').slice(1).map((r) => {
+    const td = [...r.matchAll(/<td>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
+    return {
+      number: clean(td[0] || ''),
+      title: clean((/<span style="display:none;">([\s\S]*?)<\/span>/.exec(td[1] || '') || [])[1] || ''),
+      href: decode((/<a href='(\/en\/[^']*)'/.exec(td[1] || '') || [])[1] || ''),
+      last_stage: clean(td[3] || ''),
+    };
+  });
+  return { options, rows };
+}
+
+/** French progress report: the session shown and, per bill, its number and dated stages. */
+function parseQcReport(html) {
+  const s = String(html);
+  const start = s.indexOf('id="listeProjetLoi"');
+  if (start < 0) return null;
+  const heading = clean(s.slice(0, start)).match(/cheminement des projets de loi présentés à l'Assemblée nationale du Québec (.*?\)) Choisir une autre session/i);
+  const bills = s.slice(start).split('<tr style="width:100%;">').slice(1).map((b) => ({
+    number: clean((/N&deg;([^<]*)</.exec(b) || [])[1] || ''),
+    stages: [...b.matchAll(/<th[^>]*scope="row">([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/g)]
+      .map((m) => ({ name: clean(m[1]).replace(/(\s*:)+$/, ''), value: clean(m[2]) })),
+  }));
+  return { session: heading ? heading[1].replace(/\s+/g, ' ').replace(/(\d+) (e|re) /g, '$1$2 ') : '', bills };
+}
+
+async function fetchQc(src, { fetchText, sleep }) {
+  const list = parseQcList(await fetchText(src.index_url));
+  const first = list.options[0];
+  const shown = list.options.find((o) => o.selected);
+  if (!first || first.label !== src.session_option || first.value !== src.index_url || !shown || shown.value !== src.index_url) {
+    throw new Error(`the newest session listed is "${first ? first.label : 'none'}", not "${src.session_option}"; a new session needs a reviewed decision before updating`);
+  }
+  if (!list.rows) throw new Error('the bills list has no bills table; the page format may have changed');
+  await sleep(src.request_gap_ms);
+  const report = parseQcReport(await fetchText(src.report_url));
+  if (!report) throw new Error('the progress report has no bills list; the page format may have changed');
+  if (report.session !== src.report_session_text) throw new Error(`the progress report shows "${report.session || 'no session'}", not "${src.report_session_text}"`);
+  return { rows: list.rows, report: report.bills };
+}
+
+function normalizeQc(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const rejected = [];
+  const stageNames = QC_STAGES.map(([n]) => n);
+  const warnings = [];
+  const report = new Map();
+  for (const b of parsed.report) {
+    if (!/^\d{1,4}$/.test(b.number) || report.has(b.number)) { rejected.push(`progress report: bill number "${b.number}"`); continue; }
+    report.set(b.number, b);
+  }
+  parsed.rows.forEach((r, i) => {
+    if (!/^\d{1,4}$/.test(r.number)) { rejected.push(`bill entry ${i + 1}: number "${r.number}"`); return; }
+    const n = Number(r.number);
+    const id = `bill-${n}`;
+    if (r.href !== `${src.bill_path}${n}${src.bill_suffix}`) { rejected.push(`${id}: link ${r.href || 'missing'} is not a bill of ${src.session_label}`); return; }
+    if (!r.title || r.title.length > 400 || /[<>]|&[a-z]+;/i.test(r.title)) { rejected.push(`${id}: title`); return; }
+    const rep = report.get(r.number);
+    if (!rep) { rejected.push(`${id}: not in the progress report`); return; }
+    report.delete(r.number);
+    const stages = rep.stages.filter((st) => !QC_INFO_ROWS.includes(st.name));
+    const unknown = stages.find((st) => !stageNames.includes(st.name));
+    if (unknown) { rejected.push(`${id}: unknown stage "${unknown.name}"`); return; }
+    if (!stages.length || stages[0].name !== 'Présentation') { rejected.push(`${id}: no Présentation (introduction) date`); return; }
+    const dates = [];
+    let previous = '';
+    for (const [j, st] of stages.entries()) {
+      // A stage cell holds one or more sittings ("3 décembre 2026", "Commission des institutions le 10 juin 2026").
+      const found = [...st.value.matchAll(/\b\d{1,2}(?:er)? [a-zéû]+ \d{4}\b/gi)].map((m) => parseFrDate(m[0]));
+      // A bill sent to a committee that has not sat on it yet: the committee is named with no date ("Commission … le").
+      const pending = !found.length && j === stages.length - 1 && QC_STAGES[stageNames.indexOf(st.name)][1] === 'committee' && /^Commission [^0-9]+ le$/.test(st.value);
+      if (pending) { warnings.push(`${id}: ${st.name} not yet dated (${st.value})`); continue; }
+      if (!found.length || found.includes(null)) { rejected.push(`${id}: ${st.name} has no valid date ("${st.value.slice(0, 60)}")`); return; }
+      // The report lists stages as they happened; their order varies (consultations may follow adoption in principle).
+      if (found[0] < previous) { rejected.push(`${id}: ${st.name} (${found[0]}) is dated before the stage listed above it`); return; }
+      previous = found[0];
+      dates.push(...found);
+    }
+    const last = stages[stages.length - 1].name;
+    // The list gives the last stage completed; a committee still sitting appears in the report after it.
+    const done = stages.findIndex((st) => st.name === r.last_stage);
+    if (done < 0 || stages.slice(done + 1).some((st) => QC_STAGES[stageNames.indexOf(st.name)][1] !== 'committee')) { rejected.push(`${id}: the list's last stage "${r.last_stage}" does not match the report (last "${last}")`); return; }
+    if (bills[id]) { rejected.push(`${id}: listed twice`); return; }
+    bills[id] = {
+      bill_number: `Bill ${n}`,
+      title: r.title,
+      status: QC_STAGES[stageNames.indexOf(last)][1],
+      last_action_date: [...dates].sort().pop(),
+      introduced_date: dates[0],
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: `${src.link_base}${r.href}`,
+    };
+  });
+  for (const num of report.keys()) rejected.push(`bill-${num}: in the progress report but not in the bills list`);
+  return { bills, rejected: [...new Set(rejected)], warnings };
+}
+
 // Ontario ------------------------------------------------------------------------------------------------------
 const ON_STAGES = Object.freeze(['First Reading', 'Second Reading', 'Third Reading', 'Royal Assent']);
 const ON_STATUS = Object.freeze({ 'First Reading': 'first_reading', 'Second Reading': 'second_reading', 'Third Reading': 'third_reading', 'Royal Assent': 'royal_assent' });
@@ -805,6 +1112,8 @@ async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => 
   if (jId === 'CA-NL') return fetchNl(src, { fetchText, sleep });
   if (jId === 'CA-BC') return fetchBc(src, { fetchText, sleep });
   if (jId === 'CA-NB') return fetchNb(src, { fetchText, sleep });
+  if (jId === 'CA-AB') return fetchAb(src, { fetchText, sleep });
+  if (jId === 'CA-QC') return fetchQc(src, { fetchText, sleep });
   return src.parse(await fetchText(src.index_url));
 }
 
@@ -871,6 +1180,8 @@ function normalize(jId, parsed) {
   if (jId === 'CA-BC') return normalizeBc(jId, parsed);
   if (jId === 'CA-ON') return normalizeOn(jId, parsed);
   if (jId === 'CA-NB') return normalizeNb(jId, parsed);
+  if (jId === 'CA-AB') return normalizeAb(jId, parsed);
+  if (jId === 'CA-QC') return normalizeQc(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -990,5 +1301,5 @@ const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jur
 
 module.exports = {
   COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, ON_STAGES, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseAbSessions, parseAbDashboard, parseQcList, parseQcReport, parseFrDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

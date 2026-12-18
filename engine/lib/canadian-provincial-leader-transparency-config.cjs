@@ -86,7 +86,10 @@ const BASE = Object.freeze({
       salary: 'https://www.tresor.gouv.qc.ca/documents-rapport/renseignements-sur-les-remunerations-des-hauts-responsables-de-letat/',
       salary_ckan: 'https://www.donneesquebec.ca/recherche/api/3/action/package_search?q=remuneration+hauts+responsables',
     },
-    leader_match: /fr[ée]chette|premier|premi[eè]re-ministre/i,
+    leader_match: /st-pierre plamondon|plamondon|premier|premi[eè]re?-ministre/i,
+    // Gouvernement du Québec material may not be reproduced without authorization (quebec.ca/en/copyright): no activity
+    // entries are copied; the Premier's public agenda is linked instead (founder decision 2026-12-18; CV-ISS-030).
+    copy_activity: false,
     blocked_notes: ['CCEI portal may require manual browser access from some networks.'],
   },
   'CA-NB': {

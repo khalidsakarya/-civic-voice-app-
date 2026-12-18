@@ -558,6 +558,137 @@ test('New Brunswick: session list pages and bill timelines, 10 seconds apart; Mo
   assert.strictEqual(snapshot(), before);
 });
 
+test('Alberta: session list then one Assembly Dashboard; statuses (defeated, committee, withdrawn); markers stripped; legacy records updated in place with sponsors cleared and backed up; a new session stops the run', async () => {
+  const ABB = 'subnational_bills/CA-AB/bills';
+  const LIST = 'https://www.assembly.ab.ca/assembly-business/bills/bills-by-legislature';
+  const DASH = 'https://www.assembly.ab.ca/assembly-business/assembly-dashboard?legl=31&session=2&sectionb=d';
+  const list = (selected = 'Legislature 31, Session 2 (2025-2026)', extra = '') => '<div class="lao-menu"><div class="lao-menu-top">' + selected + '</div><div class="lao-menu-content"><div class="lao-selected">' + selected + '</div>' + extra + '<div><a href="/assembly-business/bills/bills-by-legislature?legl=31&session=1#m">Legislature 31, Session 1 (2023-2025)</a></div></div></div>';
+  const entry = ([r, date, result]) => '<div class="b_entry b_' + r + '">\n<div class="b_reading">\n<span class="reading">' + r + '</span>\n</div>\n<div class="b_date"><a href="#">' + date + '</a> pm</div>\n<div class="b_status">' + result + '</div>\n<div class="b_hansard"></div>\n</div>\n';
+  const bill = ([infoid, num, title, events]) => '<a id="g' + infoid + '"></a><div class="bill billgt"><div><div><div class="item billgt"><div><a data-toggle="collapse" data-target="#h' + infoid + '">Bill&nbsp;' + num + '</a></div>           <div>' + title + '</div></div></div></div><div id="h' + infoid + '" class="collapse"><div><div class="details"><div class="detail">\n  <div>Legislature</div>  <div>Legislature 31, Session 2</div></div><div class="detail"><div>Sponsor</div><div>Someone</div></div></div></div><div>' + events.map(entry).join('') + '</div></div>';
+  const RA = [['1R', 'Oct 23, 2025', 'passed'], ['2R', 'Oct 30, 2025', 'passed'], ['CW', 'Nov 4, 2025', 'passed with amendments'], ['3R', 'Nov 6, 2025', 'passed'], ['RA', 'Nov 26, 2025', 'outside of House sitting'], ['CF', 'on proclamation', 'SA 2025 c17']];
+  const bills = [
+    ['12086', '1', 'International Agreements Act*', RA],
+    ['12102', '2', 'Financial Statutes Amendment Act, 2025 (No. 2) ($)*', RA],
+    ['12107', '3', 'Traveller Protection Act', [['1R', 'Dec 1, 2026', 'passed'], ['2R', 'Dec 2, 2026', 'passed on division'], ['CW', 'Dec 3, 2026', 'adjourned']]],
+    ['12092', '201', 'Employment Standards Amendment Act, 2025', [['1R', 'Oct 30, 2025', 'passed'], ['2R', 'Nov 17, 2025', 'defeated on division']]],
+    ['12111', '202', 'Non-Disclosure Agreements Act', [['1R', 'Mar 19, 2026', 'passed'], ['2R', 'Mar 23, 2026', 'referred to Standing Committee on Families and Communities']]],
+    ['12132', '203', 'Pharmacy Statutes Amendment Act, 2026', [['1R', 'May 13, 2026', 'passed'], ['2R', 'Nov 16, 2026', 'withdrawn']]],
+    ['12116', 'Pr1', 'The Ranchmen’s Club Ordinance Amendment Act, 2026', [['1R', 'Mar 26, 2026', 'passed; referred to the Standing Committee on Private Bills'], ['1R', 'Apr 20, 2026', 'reported to Assembly; proceeded with']]],
+    // Enough bills to pass the source's minimum count (the session has 66).
+    ...Array.from({ length: 60 }, (_, k) => [String(13000 + k), String(4 + k), `Example Act ${4 + k}`, [['1R', 'Dec 1, 2026', 'passed']]]),
+  ];
+  const dash = (bs) => '<div class="accordion" id="accordionBill"><a id="anchorbillgt"></a><div class="head">Government Bills</div>' + bs.map(bill).join('') + '</div>';
+  const site = (over = {}) => ({ [LIST]: list(), [DASH]: dash(bills), ...over });
+  const gaps = [];
+  const p = B.normalize('CA-AB', await B.fetchParsed('CA-AB', { fetchText: async (u) => site()[u], sleep: async (ms) => gaps.push(ms) }));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(gaps, [5000]);
+  assert.deepStrictEqual(['bill-1', 'bill-3', 'bill-201', 'bill-202', 'bill-203', 'bill-pr1'].map((k) => p.bills[k].status), ['royal_assent', 'second_reading', 'defeated', 'committee', 'withdrawn', 'first_reading']);
+  assert.deepStrictEqual([p.bills['bill-1'].title, p.bills['bill-2'].title], ['International Agreements Act', 'Financial Statutes Amendment Act, 2025 (No. 2)']);
+  assert.deepStrictEqual([p.bills['bill-1'].introduced_date, p.bills['bill-1'].last_action_date, p.bills['bill-pr1'].bill_number, p.bills['bill-1'].sponsor], ['2025-10-23', '2025-11-26', 'Bill Pr1', '']);
+  assert.strictEqual(p.bills['bill-1'].source_url, 'https://www.assembly.ab.ca/assembly-business/bills/bill?billinfoid=12086&from=bills');
+  // A gap in a numbering series or a bill from another session is rejected.
+  assert.ok(B.normalize('CA-AB', { bills: B.parseAbDashboard(dash(bills.filter((b) => b[1] !== '2'))) }).rejected.some((x) => /2 is missing/.test(x)));
+  assert.ok(B.normalize('CA-AB', { bills: B.parseAbDashboard(dash(bills).replace('Legislature 31, Session 2</div>', 'Legislature 31, Session 1</div>')) }).rejected.length);
+  // First import over the legacy records: updated in place (ids, links and other fields kept), sponsors cleared, backed up.
+  const legacy = { bill_number: 'Bill 201', title: 'Employment Standards Amendment Act, 2025', status: 'in_progress', last_action_date: '2025-11-17', introduced_date: '2025-10-30', session: 2, legislature: 31, sponsor: 'Ellingson', jurisdiction: 'CA-AB', source_url: 'https://www.assembly.ab.ca/assembly-business/bills/bill?billinfoid=12092&from=bills', last_updated: '2026-05-31T20:32:14.148Z' };
+  const db = fakeDb({ [ABB + '/bill-201']: legacy });
+  const backups = [];
+  const fetchFor = (pages) => async (url) => { if (!pages[url]) throw new Error('unexpected request ' + url); return { ok: true, status: 200, url, headers: { get: () => null }, text: async () => pages[url] }; };
+  const dir = tmp();
+  const check = await run(db, '', { jurisdiction: 'CA-AB', fetchImpl: fetchFor(site()), sleep: async () => {}, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [67, 66, 1]);
+  const r = await run(db, '', { jurisdiction: 'CA-AB', fetchImpl: fetchFor(site()), sleep: async () => {}, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256, backupWriter: async (a) => { backups.push(a); return { path: 'backup' }; } });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  const after = db.store.get(ABB + '/bill-201');
+  assert.deepStrictEqual([after.status, after.sponsor, after.source_url, after.introduced_date], ['defeated', '', legacy.source_url, '2025-10-30']);
+  assert.strictEqual(backups.length, 1);
+  assert.strictEqual(backups[0].data.bills['bill-201'].sponsor, 'Ellingson');
+  // A newer session selected or linked stops a later refresh with nothing written.
+  const before = JSON.stringify([...db.store.entries()]);
+  for (const pages of [site({ [LIST]: list('Legislature 31, Session 3 (2026-2027)') }), site({ [LIST]: list(undefined, '<div><a href="/assembly-business/bills/bills-by-legislature?legl=32&session=1#m">Legislature 32, Session 1</a></div>') })]) {
+    const stop = await run(db, '', { jurisdiction: 'CA-AB', fetchImpl: fetchFor(pages), sleep: async () => {}, write: true });
+    assert.strictEqual(stop.status, 'FAILED');
+    assert.match(stop.error, /reviewed decision/);
+  }
+  assert.strictEqual(JSON.stringify([...db.store.entries()]), before);
+});
+
+test('Quebec: English list (session check) then the French progress report; statuses from dated stages; committee still sitting; unknown stage, missing bill, carried-over bill and a new session stop the run', async () => {
+  const QCB = 'subnational_bills/CA-QC/bills';
+  const LIST = 'https://www.assnat.qc.ca/en/travaux-parlementaires/projets-loi/projets-loi-44-1.html';
+  const REPORT = 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/rapport/projets-loi-44-1.html';
+  const CURRENT = 'Current session - 44th Legislature, 1st Session (December 1, 2026 - )';
+  const list = (rows, first = [LIST, CURRENT]) => '<select name="x" id="ctl00_ColCentre_ContenuColonneGauche_ddlChoixSession"> <option value="' + first[0] + '" title="t">' + first[1] + '</option> <option selected="selected" value="' + LIST + '" title="t">' + CURRENT + '</option> <option value="https://www.assnat.qc.ca/en/travaux-parlementaires/projets-loi/projets-loi-43-3.html">43rd Legislature, 3rd Session (May 5, 2026 - August 27, 2026)</option> </select>'
+    + '<table id="tblListeProjetLoi" class="tableTriable"><thead><tr><th>No.</th></tr></thead> <tbody> ' + rows.map(([n, title, last, sess = '44-1']) => '<tr> <td> ' + n + ' </td> <td> <span style="display:none;">' + title + '</span> <p class="lienAssocie"><a href=\'https://www.assnat.qc.ca/Media/Process.aspx?x\'>' + title + ' (PDF)</a></p> <ul class="ListeLien"> <li><a href=\'/en/travaux-parlementaires/projets-loi/projet-loi-' + n + '-' + sess + '.html\'> Stages in the consideration of Bill ' + n + '</a></li></ul> </td> <td> Government bills </td> <td> ' + last + ' </td> <td> </td> <td> </td> </tr> ').join('') + '</tbody> </table>';
+  const report = (bills, session = '44<sup>e</sup> législature, 1<sup>re</sup> session (1 décembre 2026 - )') => '<h1>Cheminement des projets de loi</h1><p>Cheminement des projets de loi présentés à l\'Assemblée nationale du Québec</p><p>' + session + '</p><p>Choisir une autre session : </p>'
+    + '<table style="width:100%;" id="listeProjetLoi"><tbody>' + bills.map(([n, stages]) => '<tr style="width:100%;"><th><div><div style="width:50px;float:left;">N&deg;' + n + '</div><div>Loi</div></div><div><b>Type :</b> Public du gouvernement </div><table><caption>&Eacute;tapes</caption>' + stages.map(([name, value]) => '<tr> <th style="width:200px;" scope="row">' + name + ' : </th> <td style="background-color:#FFFFFF;"> ' + value + ' </td> </tr>').join('') + '</table></th></tr>').join('') + '</tbody></table>';
+  const RA = [['Présentation', '24 octobre 2025 (à la majorité des voix)'], ['Adoption du principe', '24 octobre 2025'], ['Étude détaillée en commission', '24 octobre 2025 (en commission plénière)'], ['Prise en considération du rapport de commission', '24 octobre 2025 (Cette étape a été franchie le 25 octobre 2025)'], ['Adoption', '24 octobre 2025 (Cette étape a été franchie le 25 octobre 2025 (Vote: Pour 63, Contre 27, Abstention 0))'], ['Sanction', '25 octobre 2025'], ['Chapitre dans le Recueil annuel des lois du Québec :', '2025, chapitre 25'], ["Mode d'entrée en vigueur", 'le 25 octobre 2025']];
+  const rows = [
+    ['2', 'An Act to extend the limitation on lessors’ right of eviction', 'Sanction'],
+    ['1', 'An Act respecting indemnities', 'Présentation'],
+    ['4', 'An Act respecting sovereignty', 'Adoption du principe'],
+    ['5', 'An Act respecting vacations', 'Présentation'],
+    ['6', 'An Act respecting mines', 'Adoption'],
+    ['7', 'An Act respecting forests', 'Prise en considération du rapport de commission'],
+    ['190', 'Parliamentary Budget Officer Act', 'Présentation'],
+    ['200', 'An Act respecting Ville de Québec', 'Dépôt du rapport de commission'],
+    ['201', 'An Act respecting a private company', 'Présentation'],
+  ];
+  const stages = {
+    2: RA,
+    1: [['Présentation', '3 décembre 2026']],
+    // Adoption in principle completed; detailed study still sitting (the list's last stage completed lags behind).
+    4: [['Présentation', '1er décembre 2026'], ['Adoption du principe', '9 décembre 2026'], ['Consultations particulières', 'Commission des institutions le 10 décembre 2026, le 11 décembre 2026'], ['Étude détaillée en commission', 'Commission des institutions le 15 décembre 2026']],
+    5: [['Présentation', '11 décembre 2026']],
+    6: [['Présentation', '2 décembre 2026'], ['Adoption du principe', '3 décembre 2026'], ['Étude détaillée en commission', '4 décembre 2026 (en commission plénière)'], ['Prise en considération du rapport de commission', '8 décembre 2026'], ['Adoption', '9 décembre 2026']],
+    7: [['Présentation', '2 décembre 2026'], ['Adoption du principe', '3 décembre 2026'], ['Étude détaillée en commission', 'Commission des finances publiques le 4 décembre 2026'], ['Prise en considération du rapport de commission', '10 décembre 2026']],
+    190: [['Présentation', '4 décembre 2026 (Vote : Pour 122, Contre 0, Abstention 2)']],
+    // A private bill goes to committee before adoption in principle.
+    200: [['Présentation', '2 décembre 2026'], ['Étude détaillée en commission', 'Commission de l\'économie et du travail le 8 décembre 2026'], ['Dépôt du rapport de commission', '9 décembre 2026 (amendements)']],
+    // Sent to a committee that has not sat yet: named with no date.
+    201: [['Présentation', '9 décembre 2026'], ['Étude détaillée en commission', 'Commission de l\'aménagement du territoire le']],
+  };
+  const rep = (over = {}) => Object.entries({ ...stages, ...over }).map(([n, s]) => [n, s]);
+  const site = (over = {}) => ({ [LIST]: list(rows), [REPORT]: report(rep()), ...over });
+  const gaps = [];
+  const p = B.normalize('CA-QC', await B.fetchParsed('CA-QC', { fetchText: async (u) => site()[u], sleep: async (ms) => gaps.push(ms) }));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(gaps, [10000]);
+  assert.deepStrictEqual(['bill-2', 'bill-1', 'bill-4', 'bill-6', 'bill-7', 'bill-200', 'bill-201'].map((k) => p.bills[k].status), ['royal_assent', 'introduced', 'committee', 'passed', 'report_stage', 'committee', 'committee']);
+  assert.deepStrictEqual([p.bills['bill-2'].introduced_date, p.bills['bill-2'].last_action_date, p.bills['bill-4'].introduced_date, p.bills['bill-4'].last_action_date, p.bills['bill-201'].last_action_date], ['2025-10-24', '2025-10-25', '2026-12-01', '2026-12-15', '2026-12-09']);
+  assert.deepStrictEqual([p.bills['bill-2'].title, p.bills['bill-2'].bill_number, p.bills['bill-2'].source_url], ['An Act to extend the limitation on lessors’ right of eviction', 'Bill 2', 'https://www.assnat.qc.ca/en/travaux-parlementaires/projets-loi/projet-loi-2-44-1.html']);
+  assert.ok(!('sponsor' in p.bills['bill-2']));
+  assert.ok(p.warnings.some((w) => /bill-201: .*not yet dated/.test(w)));
+  // Unknown stage, a bill missing from the report, a disagreeing last stage, a carried-over bill and stages out of date order are rejected.
+  const bad = (listRows, over) => B.normalize('CA-QC', { rows: B.parseQcList(list(listRows)).rows, report: B.parseQcReport(report(rep(over))).bills }).rejected;
+  assert.ok(bad(rows, { 5: [['Présentation', '11 décembre 2026'], ['Retrait', '12 décembre 2026']] }).some((x) => /bill-5: unknown stage "Retrait"/.test(x)));
+  assert.ok(bad([...rows, ['8', 'An Act', 'Présentation']], {}).some((x) => /bill-8: not in the progress report/.test(x)));
+  assert.ok(bad(rows.map((r) => (r[0] === '1' ? ['1', r[1], 'Sanction'] : r)), {}).some((x) => /bill-1: the list's last stage/.test(x)));
+  assert.ok(bad(rows.map((r) => (r[0] === '5' ? [...r, '43-2'] : r)), {}).some((x) => /bill-5: link .*43-2/.test(x)));
+  assert.ok(bad(rows, { 6: [['Présentation', '9 décembre 2026'], ['Adoption du principe', '3 décembre 2026']] }).length);
+  assert.ok(bad(rows, { 1: [['Présentation', 'date inconnue']] }).some((x) => /bill-1: Présentation has no valid date/.test(x)));
+  // Check mode, then the approved first import; a new session in the list or the report stops a refresh with nothing written.
+  const db = fakeDb({});
+  const fetchFor = (pages) => async (url) => { if (!pages[url]) throw new Error('unexpected request ' + url); return { ok: true, status: 200, url, headers: { get: () => null }, text: async () => pages[url] }; };
+  const dir = tmp();
+  const check = await run(db, '', { jurisdiction: 'CA-QC', fetchImpl: fetchFor(site()), sleep: async () => {}, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [9, 9, 0]);
+  const r = await run(db, '', { jurisdiction: 'CA-QC', fetchImpl: fetchFor(site()), sleep: async () => {}, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  assert.strictEqual(db.store.get(QCB + '/bill-2').status, 'royal_assent');
+  const before = JSON.stringify([...db.store.entries()]);
+  const NEW = 'https://www.assnat.qc.ca/en/travaux-parlementaires/projets-loi/projets-loi-44-2.html';
+  for (const pages of [site({ [LIST]: list(rows, [NEW, 'Current session - 44th Legislature, 2nd Session (March 2, 2027 - )']) }), site({ [REPORT]: report(rep(), '44<sup>e</sup> législature, 2<sup>e</sup> session (2 mars 2027 - )') })]) {
+    const stop = await run(db, '', { jurisdiction: 'CA-QC', fetchImpl: fetchFor(pages), sleep: async () => {}, write: true });
+    assert.strictEqual(stop.status, 'FAILED');
+    assert.match(stop.error, /reviewed decision|progress report shows/);
+  }
+  assert.strictEqual(JSON.stringify([...db.store.entries()]), before);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }

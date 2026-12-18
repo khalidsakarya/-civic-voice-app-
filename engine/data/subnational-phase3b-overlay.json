@@ -6,7 +6,8 @@
     "leader_since": "2022-10-11",
     "officialWebsite": "https://www.alberta.ca/premier",
     "legislatureWebsite": "https://www.assembly.ab.ca/",
-    "_sources": "Alberta Premier — alberta.ca; legislature assembly.ab.ca (May 2026)."
+    "_sources": "Alberta Premier — alberta.ca; legislature assembly.ab.ca (May 2026). Premier, party, start date and biography checked 2026-12-18 against alberta.ca/premier (engine/correct-ca-ab-government.cjs).",
+    "_verified_fields": ["leader_name", "leader_party", "leader_since", "leader_bio"]
   },
   "CA-BC": {
     "leader_name": "Lorne Doerkson",
@@ -607,11 +608,17 @@
     "_sources": "Governor roster & inauguration dates: Ballotpedia List of current governors (US); legislature URLs: official state legislative portals."
   },
   "CA-QC": {
-    "leader_name": "Christine Fréchette",
-    "leader_party": "Coalition Avenir Québec",
-    "leader_since": "2026-04-15",
+    "leader_name": "Paul St-Pierre Plamondon",
+    "leader_party": "Parti québécois",
+    "leader_since": "2026-10-21",
     "officialWebsite": "https://www.premier-ministre.gouv.qc.ca/",
     "legislatureWebsite": "https://www.assnat.qc.ca/",
-    "_sources": "Premier Christine Fréchette sworn 2026-04-15 per CBC/CTV April 2026 coverage; confirm live at premier-ministre.gouv.qc.ca before write."
+    "_sources": "Premier, party, start date and biography checked 2026-12-18 against the Assemblée nationale (assnat.qc.ca/en/deputes/st-pierre-plamondon-paul-19289/index.html: Premier since October 21, 2026; engine/correct-ca-qc-government.cjs). Biography written in Civic Voice’s own words from official facts.",
+    "_verified_fields": [
+      "leader_name",
+      "leader_party",
+      "leader_since",
+      "leader_bio"
+    ]
   }
 }
