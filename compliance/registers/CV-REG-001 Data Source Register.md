@@ -819,7 +819,7 @@ to display factual data.
 | **Last Verified Date** | Not yet verified |
 | **Verification Status** | Needs Review — non-commercial terms (CV-ISS-032); first import awaits plan approval |
 | **Manual Review Flag Needed?** | Yes for a new session, a changed page or column format, an unknown entry, a private bill, a bill missing from either file, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
-| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Legislative Assembly of Manitoba. Reproduced for non-commercial use; not an official version." with a link to the Assembly's copyright statement. |
+| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Legislative Assembly of Manitoba. Reproduced for non-commercial use; not an official version." with a link to the Assembly's copyright statement. Showing that notice does not settle whether the non-commercial permission applies to Civic Voice (CV-ISS-032). Government information on the Manitoba page comes from pages saved by hand (Premier, Assembly cabinet list and MLA list with party standings) and the Lieutenant Governor's site (manitobalg.ca: biography and installation address; its robots.txt is empty). Biographies are written in Civic Voice's own words; cabinet titles are reproduced as published. |
 
 ## Attribution Statements
 
