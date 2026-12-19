@@ -51,12 +51,13 @@ function fakeDb(initial) {
 const quiet = () => {};
 const args = (extra = {}) => ({ write: false, expectSha: null, backupDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cv-sk-fix-')), ...extra });
 
-test('plan: Lieutenant Governor McIntyre (start date left empty, former LG removed), 33/26/2 standings with seat chart fields, every portfolio from the official cabinet page (same 18 people, order and roles kept, Martens not added), population, official name; Premier and contacts untouched; refusals', () => {
+test('plan: Lieutenant Governor McIntyre (installed 2025-01-31, own-words biography from her official page, former LG removed), 33/26/2 standings with seat chart fields, every portfolio from the official cabinet page (same 18 people, order and roles kept, Martens not added), population, official name; Premier and contacts untouched; refusals', () => {
   const { ops, problems } = C.buildPlan(stored());
   assert.deepStrictEqual(problems, []);
   const j = Object.fromEntries(ops.map((o) => [o.field, o.to]));
-  assert.deepStrictEqual([j.deputy_leader_name, j.deputy_leader_since], ['Bernadette McIntyre', null]);
-  assert.ok(/Bernadette McIntyre/.test(j.deputy_leader_bio) && !/Mirasty|2019/.test(j.deputy_leader_bio));
+  assert.deepStrictEqual([j.deputy_leader_name, j.deputy_leader_since, j.deputy_leader_source_url], ['Bernadette McIntyre', '2025-01-31', 'https://www.ltgov.sk.ca/her-honour-bernadette-mcintyre']);
+  assert.ok(/Bernadette McIntyre/.test(j.deputy_leader_bio) && /24th Lieutenant Governor/.test(j.deputy_leader_bio) && /January 31, 2025/.test(j.deputy_leader_bio));
+  assert.ok(!/Mirasty|2019|Rich|Lisa|Shawn/.test(j.deputy_leader_bio), 'no former LG, no family members');
   for (const f of ['leader_name', 'leader_party', 'leader_party_short', 'leader_since', 'leader_bio', 'name', 'capital', 'area_km2', 'deputy_leader_title']) assert.ok(!(f in j), `${f} is kept`);
   assert.deepStrictEqual(j.cabinet, CABINET.map((m) => ({ ...m, title: C.CABINET_TITLES[m.name] })));
   assert.strictEqual(j.cabinet.length, 18);

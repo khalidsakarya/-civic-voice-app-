@@ -15,14 +15,13 @@
  * official cabinet page (names and roles are kept; only titles change).
  *
  * saskatchewan.ca and ltgov.sk.ca exclude AI agents in robots.txt and are never requested (CV-ISS-031); the founder saved
- * the pages below from a browser on 2026-12-18. The saved Lieutenant Governor page is the site's home page, which names
- * her but gives no installation date, so her start date is left empty (the former Lieutenant Governor's "2019" is
- * removed) until her biography page is saved and reviewed.
+ * the pages below from a browser on 2026-12-18. The Lieutenant Governor's biography is written in Civic Voice's own words
+ * from the facts on her official biography page; family members are not named.
  *
  * Sources (checked 2026-12-18):
  *   Lieutenant    https://www.legassembly.sk.ca/mlas/ — "Hon. Bernadette McIntyre, Lieutenant Governor".
- *   Governor      https://www.ltgov.sk.ca (saved 2026-12-18, SHA-256 bc248c4b…e7ae9b9f9) — "Her Honour the Honourable
- *                 Bernadette McIntyre".
+ *   Governor      https://www.ltgov.sk.ca/her-honour-bernadette-mcintyre (saved 2026-12-18, SHA-256 6cc9d3ba…aab8a57f) —
+ *                 installed as Saskatchewan's 24th Lieutenant Governor on January 31, 2025; career and volunteer facts.
  *   Standings     https://www.legassembly.sk.ca/mlas/ — Seats in the Legislature: Government Caucus 33, Opposition Caucus
  *                 26, Independent 2 (Racquel Hilbert, Betty Nippi-Albright), total 61, none vacant. Government Caucus is
  *                 the Saskatchewan Party, Opposition Caucus the New Democratic Party (Hansard speaker index, 30th
@@ -47,6 +46,7 @@ const JUR = { collection: 'subnational_jurisdictions', id: 'CA-SK' };
 const DOCS = [JUR];
 const key = (d) => `${d.collection}/${d.id}`;
 const MLAS_URL = 'https://www.legassembly.sk.ca/mlas/';
+const LG_BIO_URL = 'https://www.ltgov.sk.ca/her-honour-bernadette-mcintyre';
 /** Portfolios exactly as published on the official cabinet page (saved 2026-12-18), keyed by name. */
 const CABINET_TITLES = Object.freeze({
   'Scott Moe': 'Premier of Saskatchewan, President of the Executive Council, Minister of Intergovernmental Affairs',
@@ -89,9 +89,9 @@ const SEATS = {
 
 const JUR_FIELDS = {
   deputy_leader_name: 'Bernadette McIntyre',
-  deputy_leader_since: null,
-  deputy_leader_bio: 'Bernadette McIntyre is the Lieutenant Governor of Saskatchewan, the King’s representative in the province.',
-  deputy_leader_source_url: MLAS_URL,
+  deputy_leader_since: '2025-01-31',
+  deputy_leader_bio: 'Bernadette McIntyre was installed as Saskatchewan’s 24th Lieutenant Governor, the King’s representative in the province, on January 31, 2025. Raised in Bethune and a graduate of the University of Regina in economics and business administration, she was chief executive of the Wascana Centre Authority, held senior management roles at Saskatchewan Government Insurance, and worked as a consultant before her appointment. A longtime volunteer and curling organizer, she was the first woman to lead the Saskatchewan Curling Association and was inducted into the Saskatchewan Sports Hall of Fame as a builder in 2023.',
+  deputy_leader_source_url: LG_BIO_URL,
   population: 1281014,
   population_display: '1.3M',
   population_source: 'Statistics Canada, Table 17-10-0009-01, population estimate for October 1, 2026',
