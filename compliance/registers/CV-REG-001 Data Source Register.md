@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.35 |
+| **Version** | 0.36 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -761,6 +761,35 @@ to display factual data.
 | **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the National Assembly of Québec (assnat.qc.ca). Factual information only; not an official version." with a link to the Assembly's terms. Government information on the Quebec page (Premier, Lieutenant Governor, cabinet) is written in Civic Voice's own words from official facts: quebec.ca prohibits reproduction without authorization, so no quebec.ca text or agenda entries are copied; the Premier's page links to the official public agenda instead (CV-ISS-030). The legislature is named "National Assembly of Québec" in the app. |
 ---
 
+### Saskatchewan Sources — Legislative Assembly bills
+
+| Field | SRC-SK-001 |
+|---|---|
+| **Source ID** | SRC-SK-001 |
+| **Jurisdiction** | Saskatchewan |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of Saskatchewan — Bills page (current "Progress of Bills" link) and the Progress of Bills PDF for the session |
+| **Source Owner** | Legislative Assembly of Saskatchewan |
+| **Source URL** | https://www.legassembly.sk.ca/legislative-business/bills/ (the PDF is linked there under "Current Bills before the Assembly") |
+| **Licence / Terms** | None published: the site shows a copyright notice and a privacy statement, but no reuse terms. |
+| **Licence Status** | **Factual legislative metadata only** (founder decision 2026-12-18): bill numbers, the Assembly's English titles, stages, stage dates and links to each bill's PDF, with the Assembly credited and a not-official notice. Members' names, Royal Recommendation dates, committee names and coming-into-force codes are not stored. Reuse terms are a pre-launch dependency (CV-ISS-031). |
+| **Reporting Period** | 30th Legislature, 3rd Session — 38 bills in the PDF dated December 10, 2026 (27 government, 11 private members', no private bills): 7 Royal Assent (Bills 62, 65, 66, 68, 69, 70, 87), 31 at first reading |
+| **Update Frequency** | After each sitting day (the PDF is replaced) |
+| **App Update Frequency** | Optional refresh (workflow step off until CA_SK_BILLS_AUTO_UPDATE_ENABLED is 'true'); first import by hand with the approved plan hash |
+| **Fetch Method** | HTTPS GET of the Bills page, then the PDF, 10 seconds apart. legassembly.sk.ca has no robots.txt. saskatchewan.ca and the Lieutenant Governor's site are never requested (their robots.txt excludes AI agents); information from them comes only from pages saved by hand. |
+| **Machine Readable?** | No — PDF, read by text position; every page must carry the configured session heading and the expected column headings, and the newest previous session on the Bills page must be the configured one, or nothing is written |
+| **Personal Information Risk** | Low — bill titles and stages; members' names in the PDF are not stored |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Each date is placed under the column heading it sits beneath. Status = furthest dated stage: Royal Assent → royal_assent; 3rd Reading → third_reading; committee report or amendment date → report_stage; a committee named → committee; 2nd Reading → second_reading; otherwise first_reading. Introduced date = 1st Reading; last action = latest stage date. A bilingual bill's French title (after " / ") is dropped. An unknown entry, a date in the first committee column, stages out of order, a gap in the numbering, a private bill or a bill without its own link in the PDF stops the update for review. |
+| **Display Location in App** | Saskatchewan page — Recent Bills and New Laws tabs |
+| **Firestore Collection** | subnational_bills/CA-SK/bills/bill-&lt;n&gt; and subnational_bills/CA-SK/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-18 (check run; nothing stored) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — no published reuse terms (CV-ISS-031); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a new session, a changed page or column format, an unknown entry, a private bill, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
+| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Legislative Assembly of Saskatchewan (legassembly.sk.ca). Factual information only; not an official version." |
+
 ## Attribution Statements
 
 The following attribution statements are the approved formats for sources in this
@@ -920,3 +949,4 @@ fetched date for each cycle.
 | 0.33 | 2026-12-18 | Founder / Data Lead | SRC-NB-001 added (Legislative Assembly of New Brunswick bills, current 3rd Session only). Factual metadata with attribution and a not-official notice; Needs Review; commercial reuse tracked as CV-ISS-028. |
 | 0.34 | 2026-12-18 | Founder / Data Lead | SRC-AB-001 added (Legislative Assembly of Alberta bills, 31st Legislature 2nd Session; replaces the 2026-05-31 legacy snapshot). Needs Review; commercial use and election-period conditions tracked as CV-ISS-029. |
 | 0.35 | 2026-12-18 | Founder / Data Lead | SRC-QC-001 added (Assemblée nationale du Québec bills, 44th Legislature 1st Session; English list + French progress report). Needs Review; commercial-use permission and quebec.ca reproduction authorization tracked as CV-ISS-030. |
+| 0.36 | 2026-12-18 | Founder / Data Lead | SRC-SK-001 added (Legislative Assembly of Saskatchewan bills, 30th Legislature 3rd Session; Progress of Bills PDF). Needs Review; no published reuse terms (CV-ISS-031). |

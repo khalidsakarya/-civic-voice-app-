@@ -689,6 +689,111 @@ test('Quebec: English list (session check) then the French progress report; stat
   assert.strictEqual(JSON.stringify([...db.store.entries()]), before);
 });
 
+// A minimal PDF (Helvetica, WinAnsi) with text at given positions and link annotations, for the Saskatchewan adapter.
+function makePdf(pages, links = []) {
+  const esc = (x) => String(x).replace(/[\\()]/g, (c) => '\\' + c).replace(/’/g, '\\222');
+  const objs = [];
+  const add = (body) => { objs.push(body); return objs.length; };
+  const catalog = add(null);
+  const pagesId = add(null);
+  const font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const annots = links.map((u) => add('<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /Border [0 0 0] /A << /S /URI /URI (' + u + ') >> >>'));
+  const kids = pages.map((items, k) => {
+    const stream = items.map(([x, y, str]) => 'BT /F1 8 Tf ' + x + ' ' + y + ' Td (' + esc(str) + ') Tj ET').join('\n');
+    const content = add('<< /Length ' + Buffer.byteLength(stream, 'latin1') + ' >>\nstream\n' + stream + '\nendstream');
+    return add('<< /Type /Page /Parent ' + pagesId + ' 0 R /MediaBox [0 0 792 612] /Resources << /Font << /F1 ' + font + ' 0 R >> >> /Contents ' + content + ' 0 R' + (k === 0 && annots.length ? ' /Annots [' + annots.map((a) => a + ' 0 R').join(' ') + ']' : '') + ' >>');
+  });
+  objs[catalog - 1] = '<< /Type /Catalog /Pages ' + pagesId + ' 0 R >>';
+  objs[pagesId - 1] = '<< /Type /Pages /Kids [' + kids.map((k) => k + ' 0 R').join(' ') + '] /Count ' + kids.length + ' >>';
+  let out = '%PDF-1.4\n';
+  const offsets = objs.map((body, i) => { const o = Buffer.byteLength(out, 'latin1'); out += (i + 1) + ' 0 obj\n' + body + '\nendobj\n'; return o; });
+  const xref = Buffer.byteLength(out, 'latin1');
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + offsets.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  out += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root ' + catalog + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return Buffer.from(out, 'latin1');
+}
+
+test('Saskatchewan: Bills page then the Progress of Bills PDF read by column; statuses from dated stages; split dates, bilingual and wrapped titles; unknown entries, gaps, missing links, private bills, changed headings and a new session stop the run', async () => {
+  const SKB = 'subnational_bills/CA-SK/bills';
+  const PAGE = 'https://www.legassembly.sk.ca/legislative-business/bills/';
+  const PDF = 'https://www.legassembly.sk.ca/media/abc123/progress-of-bills.pdf';
+  const LINK = (n) => 'https://docs.legassembly.sk.ca/legdocs/Bills/30L3S/Bill30-' + n + '.pdf';
+  const billsPage = (previous = '2nd Session 30th Legislature') => '<div class="navigation insert"> <br /> <h3>Current Bills before the Assembly:</h3> <h3> <a href="/media/abc123/progress-of-bills.pdf"> Progress of Bills </a> </h3> <h3> <a href="/media/def/alpha-list-of-bills.pdf"> Alphabetical List of Bills </a> </h3> <br /> <h3>Progress of Bills charts from previous sessions of the Legislature:</h3> <h3><a href="/media/x/progress-of-bills.pdf">' + previous + '</a></h3> <p>2025-2026</p></div>';
+  const HEAD = [[24, 339, 'No.'], [54, 339, 'EN'], [77, 339, '*'], [150, 339, 'Title'], [242, 339, 'Member'], [298, 339, 'Reading'], [363, 339, 'Rec.'], [412, 339, 'Comm.'], [464, 339, 'Reading'], [521, 339, 'Comm.'], [578, 339, 'Date'], [625, 339, 'Reading'], [682, 339, 'Assent'], [728, 339, 'Force On'],
+    [309, 349, '1st'], [359, 349, 'Royal'], [472, 349, '2nd'], [572, 349, 'Amend'], [634, 349, '3rd'], [683, 349, 'Royal'], [723, 349, 'Comes Into']];
+  const X = { first_reading: 293, royal_recommendation: 349, first_committee: 412, second_reading: 457, committee: 530, committee_report: 512, amendment: 564, third_reading: 619, royal_assent: 681, force: 739 };
+  // rows: [n, titleLines, member, { column: text | [text, dy] }]
+  const page = (rows, { heading = ['30th Legislature', '3rd Session'], section = 'Government Bills', head = HEAD, of = '1 of 1' } = {}) => {
+    const items = [[107, 542, heading[0]], [250, 542, heading[1]], [77, 565, 'Progress of Bills'], [17, 370, section], ...head, [546, 21, 'Page ' + of], [19, 21, 'December 10, 2026']];
+    rows.forEach(([n, title, member, cells], k) => {
+      const y = 320 - k * 30;
+      items.push([27, y, String(n)], [77, y, '*'], [237, y, member]);
+      title.forEach((line, j) => items.push([88, y - j * 10, line]));
+      for (const [col, v] of Object.entries(cells)) { const [text, dy = 0] = Array.isArray(v) ? v : [v]; items.push([X[col], y + dy, text]); }
+    });
+    return items;
+  };
+  const RA = { first_reading: 'Oct 29, 2026', second_reading: 'Dec 01, 2026', committee: 'IAJ', committee_report: ['Dec 07, 2026', -9], third_reading: 'Dec 08, 2026', royal_assent: 'Dec 09,', force: 'A-SE' };
+  const gov = [
+    [61, ['The Statute Law Amendment Act, 2026'], 'McLeod, Tim', RA],
+    [62, ['The Enforcement of Maintenance', 'Orders Amendment Act, 2026 / Loi', 'modificative de 2026'], 'McLeod, Tim', { first_reading: 'Nov 04, 2026', royal_recommendation: 'Nov 09, 2026' }],
+    [63, ['The Workers’ Compensation Amendment', 'Act, 2026'], 'Cheveldayoff, Ken', { first_reading: 'Nov 10, 2026', second_reading: 'Nov 20, 2026', committee: 'HUS' }],
+    [64, ['The Coroners Amendment Act, 2026'], 'McLeod, Tim', { first_reading: 'Nov 03, 2026', second_reading: 'Nov 18, 2026' }],
+    [65, ['The Mineral Resources Act'], 'Beaudry, Chris', { first_reading: 'Nov 17, 2026', second_reading: 'Nov 18, 2026', committee: 'ECO', committee_report: ['Dec 01, 2026', -9], amendment: 'Dec 02, 2026' }],
+    [66, ['The Appropriation Act, 2026 (No. 2)'], 'Reiter, Jim', { first_reading: 'Dec 08, 2026', second_reading: 'Dec 08, 2026', third_reading: 'Dec 08, 2026' }],
+  ];
+  const pmb = [[631, ['The Rent Control Act, 2026'], 'Sarauer, Nicole', { first_reading: 'Nov 02, 2026' }]];
+  // Royal Assent dates are printed over two lines ("Dec 09," above "2026").
+  const yearFor = (rows) => rows.flatMap(([, , , c], k) => (c.royal_assent === 'Dec 09,' ? [[687, 320 - k * 30 - 9, '2026']] : []));
+  const pdfOf = (govRows, pmbRows = pmb, opts = {}, links = [...govRows, ...pmbRows].map((r) => LINK(r[0]))) => makePdf([
+    [...page(govRows, { of: '1 of 2', ...opts }), ...yearFor(govRows)],
+    page(pmbRows, { section: "Private Members' Public Bills", of: '2 of 2', ...opts }),
+  ], links);
+  const site = (pdf = pdfOf(gov), html = billsPage()) => ({ [PAGE]: html, [PDF]: pdf });
+  const gaps = [];
+  const fetchText = (pages) => async (u, o = {}) => { if (!pages[u]) throw new Error('unexpected ' + u); assert.strictEqual(o.expect === 'pdf', u === PDF); return pages[u]; };
+  const p = B.normalize('CA-SK', await B.fetchParsed('CA-SK', { fetchText: fetchText(site()), sleep: async (ms) => gaps.push(ms) }));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(gaps, [10000]);
+  assert.deepStrictEqual(Object.keys(p.bills).map((k) => [k, p.bills[k].status]), [['bill-61', 'royal_assent'], ['bill-62', 'first_reading'], ['bill-63', 'committee'], ['bill-64', 'second_reading'], ['bill-65', 'report_stage'], ['bill-66', 'third_reading'], ['bill-631', 'first_reading']]);
+  assert.deepStrictEqual([p.bills['bill-61'].introduced_date, p.bills['bill-61'].last_action_date, p.bills['bill-62'].last_action_date, p.bills['bill-65'].last_action_date], ['2026-10-29', '2026-12-09', '2026-11-04', '2026-12-02']);
+  assert.deepStrictEqual([p.bills['bill-62'].title, p.bills['bill-63'].title, p.bills['bill-631'].title], ['The Enforcement of Maintenance Orders Amendment Act, 2026', 'The Workers’ Compensation Amendment Act, 2026', 'The Rent Control Act, 2026']);
+  assert.deepStrictEqual([p.bills['bill-61'].bill_number, p.bills['bill-61'].source_url, p.bills['bill-61'].legislature, p.bills['bill-61'].session], ['Bill 61', LINK(61), 30, 3]);
+  assert.ok(!('sponsor' in p.bills['bill-61']));
+  // Each of these stops the update.
+  const bad = async (pdf, html) => B.normalize('CA-SK', await B.fetchParsed('CA-SK', { fetchText: fetchText(site(pdf, html)), sleep: async () => {} })).rejected;
+  const withCells = (n, cells) => gov.map((r) => (r[0] === n ? [r[0], r[1], r[2], cells] : r));
+  assert.ok((await bad(pdfOf(withCells(64, { first_reading: 'Nov 03, 2026', third_reading: 'Withdrawn' })))).some((x) => /bill-64: third_reading entry "Withdrawn" is not a date/.test(x)));
+  assert.ok((await bad(pdfOf(withCells(64, { first_reading: 'Nov 03, 2026', first_committee: 'Nov 04, 2026' })))).some((x) => /bill-64: an entry under the first committee column/.test(x)));
+  assert.ok((await bad(pdfOf(withCells(64, { first_reading: 'Nov 03, 2026', second_reading: 'Nov 01, 2026' })))).some((x) => /bill-64: stage dates out of order/.test(x)));
+  assert.ok((await bad(pdfOf(withCells(64, { first_reading: 'Nov 03, 2026', committee: 'XYZ' })))).some((x) => /bill-64: committee entry "XYZ"/.test(x)));
+  assert.ok((await bad(pdfOf(gov.filter((r) => r[0] !== 63)))).some((x) => /government bills: 63 is missing/.test(x)));
+  assert.ok((await bad(pdfOf(gov, pmb, {}, [LINK(61), LINK(62), LINK(63), LINK(64), LINK(65), LINK(631)]))).some((x) => /bill-66: no link/.test(x)));
+  assert.ok((await bad(makePdf([page([[901, ['The Private Act'], 'Doe, Jo', { first_reading: 'Nov 02, 2026' }]], { section: 'Private Bills' })], [LINK(901)]))).some((x) => /private bills need a reviewed decision/.test(x)));
+  assert.ok((await bad(pdfOf(gov, pmb, { heading: ['30th Legislature', '4th Session'] }))).some((x) => /is not headed "30th Legislature 3rd Session"/.test(x)));
+  assert.ok((await bad(pdfOf(gov, pmb, { head: HEAD.filter((h) => h[2] !== 'Rec.') }))).some((x) => /column headings changed/.test(x)));
+  // Check mode then the approved first import (38 bills: the configured minimum); a new session stops a later run with nothing written.
+  const many = Array.from({ length: 19 }, (_, k) => [61 + k, ['The Test Act ' + (61 + k)], 'McLeod, Tim', { first_reading: 'Nov 02, 2026' }]);
+  const manyPmb = Array.from({ length: 19 }, (_, k) => [631 + k, ['The Member Act ' + (631 + k)], 'Beck, Carla', { first_reading: 'Nov 02, 2026' }]);
+  const big = makePdf([page(many.slice(0, 10), { of: '1 of 4' }), page(many.slice(10), { of: '2 of 4' }), page(manyPmb.slice(0, 10), { section: "Private Members' Public Bills", of: '3 of 4' }), page(manyPmb.slice(10), { section: "Private Members' Public Bills", of: '4 of 4' })], [...many, ...manyPmb].map((r) => LINK(r[0])));
+  const db = fakeDb({});
+  const fetchFor = (pages) => async (url) => { if (!pages[url]) throw new Error('unexpected request ' + url); const v = pages[url]; return { ok: true, status: 200, url, headers: { get: () => null }, text: async () => String(v), arrayBuffer: async () => v.buffer.slice(v.byteOffset, v.byteOffset + v.length) }; };
+  const dir = tmp();
+  const check = await run(db, '', { jurisdiction: 'CA-SK', fetchImpl: fetchFor(site(big)), sleep: async () => {}, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates], [38, 38, 0]);
+  const r = await run(db, '', { jurisdiction: 'CA-SK', fetchImpl: fetchFor(site(big)), sleep: async () => {}, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  assert.strictEqual(db.store.get(SKB + '/bill-631').title, 'The Member Act 631');
+  const before = JSON.stringify([...db.store.entries()]);
+  const stop = await run(db, '', { jurisdiction: 'CA-SK', fetchImpl: fetchFor(site(big, billsPage('3rd Session 30th Legislature'))), sleep: async () => {}, write: true });
+  assert.strictEqual(stop.status, 'FAILED');
+  assert.match(stop.error, /reviewed decision/);
+  const notPdf = await run(db, '', { jurisdiction: 'CA-SK', fetchImpl: fetchFor(site(Buffer.from('<html>moved</html>'))), sleep: async () => {}, write: true });
+  assert.match(notPdf.error || '', /not a PDF/);
+  assert.strictEqual(JSON.stringify([...db.store.entries()]), before);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }

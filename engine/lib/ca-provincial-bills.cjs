@@ -79,6 +79,18 @@
  * (consultations and detailed study), adoption in principle, report stage, passed, Royal Assent. Factual metadata only, with attribution and a not-official notice under the Assembly's terms
  * (non-commercial, unmodified, credited; commercial use needs the Assembly's permission; founder decision 2026-12-18;
  * Needs Review): no sponsors, no bill types, no chapter numbers.
+ *
+ * Saskatchewan (SRC-SK-001): two requests to the Legislative Assembly of Saskatchewan, 10 seconds apart. First the
+ * Bills page: the link under "Current Bills before the Assembly" to the Progress of Bills PDF, and the newest session in
+ * the list of previous sessions (a new session stops the update for review). Then the PDF itself, read by position: each
+ * date is placed in the column whose heading it sits under (1st Reading, Royal Recommendation, committee, 2nd Reading,
+ * committee report, amendment, 3rd Reading, Royal Assent). Every page must carry the configured session heading and the
+ * expected column headings; an unknown entry, a missing date, stages out of order, a gap in the numbering, a private bill
+ * or a bill without its own link in the PDF stops the update. The Royal Recommendation date and the coming-into-force
+ * code are read but not stored. Each bill links to its PDF on docs.legassembly.sk.ca (never fetched). Titles are the
+ * English title (a bilingual bill's French title after " / " is dropped). Factual metadata only, with attribution and a
+ * not-official notice: the Assembly publishes no reuse terms (register entry Needs Review). saskatchewan.ca is never
+ * requested (its robots.txt excludes AI agents).
  */
 'use strict';
 
@@ -238,6 +250,25 @@ const SOURCES = Object.freeze({
     legislature: 44,
     session: 1,
     min_bills: 9,
+    max_bills: 400,
+    id_pattern: /^bill-\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
+  'CA-SK': Object.freeze({
+    id: 'SRC-SK-001',
+    legislature_name: 'Legislative Assembly of Saskatchewan',
+    index_url: 'https://www.legassembly.sk.ca/legislative-business/bills/',
+    session_heading: '30th Legislature 3rd Session',
+    previous_session_text: '2nd Session 30th Legislature',
+    bill_pdf_base: 'https://docs.legassembly.sk.ca/legdocs/Bills/30L3S/Bill30-',
+    request_gap_ms: 10000,
+    fetch_hosts: ['www.legassembly.sk.ca'],
+    terms_url: null,
+    attribution: 'Bill numbers, titles, stages and dates from the Legislative Assembly of Saskatchewan (legassembly.sk.ca). Factual information only; not an official version.',
+    session_label: '30th Legislature, 3rd Session',
+    legislature: 30,
+    session: 3,
+    min_bills: 38,
     max_bills: 400,
     id_pattern: /^bill-\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
@@ -1009,6 +1040,187 @@ function normalizeQc(jId, parsed) {
   return { bills, rejected: [...new Set(rejected)], warnings };
 }
 
+// Saskatchewan -------------------------------------------------------------------------------------------------
+const skText = (s) => decode(String(s).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+/** Bills page: the current Progress of Bills link and the newest previous session listed. */
+function parseSkBillsPage(html) {
+  const s = String(html);
+  const cur = s.indexOf('Current Bills before the Assembly');
+  const prev = s.indexOf('Progress of Bills charts from previous sessions');
+  if (cur < 0 || prev < cur) return null;
+  const link = /<a href="([^"]+\.pdf)"[^>]*>\s*Progress of Bills\s*<\/a>/i.exec(s.slice(cur, prev));
+  const first = /<a href="[^"]+\.pdf"[^>]*>([\s\S]*?)<\/a>/i.exec(s.slice(prev));
+  return { pdf: link ? link[1] : null, previous: first ? skText(first[1]) : '' };
+}
+
+/** Text items of each PDF page with their positions (pdf-parse, already a dependency). */
+async function readSkPdf(buffer) {
+  const pdf = require('pdf-parse/lib/pdf-parse.js');
+  const pages = [];
+  // pdf.js reads the whole underlying memory of the buffer, so it gets its own copy (small Buffers share a pool).
+  await pdf(new Uint8Array(buffer), {
+    pagerender: async (pg) => {
+      const tc = await pg.getTextContent();
+      pages.push(tc.items.map((i) => ({ s: String(i.str).replace(/\s+/g, ' ').trim(), x: i.transform[4], y: i.transform[5], w: i.width })).filter((i) => i.s));
+      return '';
+    },
+  });
+  const text = Buffer.from(buffer).toString('latin1');
+  const links = [...text.matchAll(/\/URI ?\((https:\/\/docs\.legassembly\.sk\.ca\/[^)\s]+\.pdf)\)/g)].map((m) => m[1]);
+  return { pages, links };
+}
+
+async function fetchSk(src, { fetchText, sleep }) {
+  const page = parseSkBillsPage(await fetchText(src.index_url));
+  if (!page || !page.pdf) throw new Error('the Bills page has no current Progress of Bills link; the page format may have changed');
+  if (page.previous !== src.previous_session_text) throw new Error(`the newest previous session listed is "${page.previous || 'none'}", not "${src.previous_session_text}"; a new session needs a reviewed decision before updating`);
+  const url = new URL(page.pdf, src.index_url).toString();
+  await sleep(src.request_gap_ms);
+  return readSkPdf(await fetchText(url, { expect: 'pdf' }));
+}
+
+// The committee named after 2nd Reading and its report date share the second "Comm." column; the first "Comm." column
+// (a referral after 1st Reading) has not been used this session and stops the update if a date appears in it.
+const SK_COLUMNS = ['first_reading', 'royal_recommendation', 'first_committee', 'second_reading', 'committee_report', 'amendment', 'third_reading', 'royal_assent', 'force'];
+const SK_HEADINGS = [/^Reading$/, /^Rec\.$/, /^Comm\.$/, /^Reading$/, /^Comm\.$/, /^Date$/, /^(3rd )?Reading$/, /^Assent$/, /^Force On$/];
+const SK_SECTIONS = { 'Government Bills': 'government', "Private Members' Public Bills": 'members', 'Private Bills': 'private' };
+const SK_COMMITTEES = new Set(['CF', 'CW', 'CCA', 'ECO', 'HOS', 'HUS', 'IAJ', 'PBC', 'PAC']);
+const SK_DATE = /^([A-Z][a-z]{2}) (\d{2}), (\d{4})$/;
+function parseSkDate(text) {
+  const m = SK_DATE.exec(text);
+  const mo = m ? SHORT_MONTHS.indexOf(m[1].toLowerCase()) : -1;
+  return mo < 0 ? null : parseLongDate(`${MONTHS[mo]} ${Number(m[2])}, ${m[3]}`);
+}
+
+/** Rows of every page: number, section, English title and the entries under each column heading. */
+function skRows(pdf, src) {
+  const rows = [];
+  const problems = [];
+  pdf.pages.forEach((items, p) => {
+    const where = `page ${p + 1}`;
+    const no = items.find((i) => i.s === 'No.');
+    const top = items.filter((i) => !no || i.y > no.y + 15).map((i) => i.s).join(' ').replace(/\s+/g, ' ');
+    if (!top.includes(src.session_heading)) { problems.push(`${where} is not headed "${src.session_heading}"`); return; }
+    if (!no) { problems.push(`${where} has no table heading`); return; }
+    const section = Object.keys(SK_SECTIONS).find((k) => items.some((i) => i.s === k && i.y > no.y));
+    if (!section) { problems.push(`${where} names no known section`); return; }
+    const member = items.find((i) => i.s === 'Member' && Math.abs(i.y - no.y) <= 12);
+    const star = items.find((i) => i.s === '*' && Math.abs(i.y - no.y) <= 12);
+    const headings = member ? items.filter((i) => Math.abs(i.y - no.y) <= 2 && i.x > member.x + 20).sort((a, b) => a.x - b.x) : [];
+    if (!member || headings.length !== SK_HEADINGS.length || headings.some((h, k) => !SK_HEADINGS[k].test(h.s))) { problems.push(`${where}: the column headings changed (${headings.map((h) => h.s).join(', ')})`); return; }
+    const centres = headings.map((h) => h.x + h.w / 2);
+    const firstCol = headings[0].x - 8;
+    const footer = items.filter((i) => /^Page \d+ of \d+$/.test(i.s)).map((i) => i.y)[0];
+    const nums = items.filter((i) => /^\d{1,4}$/.test(i.s) && i.x < no.x + 25 && i.y < no.y - 5 && (footer === undefined || i.y > footer + 5)).sort((a, b) => b.y - a.y);
+    nums.forEach((n, k) => {
+      const low = k + 1 < nums.length ? nums[k + 1].y + 3 : (footer === undefined ? -1 : footer + 5);
+      const band = items.filter((i) => i.y <= n.y + 3 && i.y > low && i !== n).sort((a, b) => b.y - a.y || a.x - b.x);
+      // Title lines are left-aligned in their column (after the EN and * markers, before the member's name); pieces of
+      // one line that touch (a word split around an apostrophe) are joined without a space.
+      const inTitle = band.filter((i) => i.x > (star ? star.x + 4 : no.x + 55) && i.x < member.x - 10);
+      const left = Math.min(...inTitle.map((i) => i.x));
+      const lines = [];
+      for (const i of inTitle.sort((a, b) => b.y - a.y || a.x - b.x)) {
+        const line = lines.find((l) => Math.abs(l.y - i.y) <= 2);
+        if (line) line.items.push(i); else lines.push({ y: i.y, items: [i] });
+      }
+      const title = lines.filter((l) => Math.abs(Math.min(...l.items.map((i) => i.x)) - left) <= 4).map((l) => {
+        // Only the run of touching pieces from the column's left edge (the member's name is further right). The PDF
+        // drops the space after a closing apostrophe: "Employees’" + "Pension" → "Employees’ Pension".
+        const run = [];
+        for (const i of l.items.sort((a, b) => a.x - b.x)) { if (run.length && i.x - (run[run.length - 1].x + run[run.length - 1].w) > 4) break; if (run.length || Math.abs(i.x - left) <= 4) run.push(i); }
+        return run.reduce((acc, i, k) => {
+          const prev = run[k - 1];
+          const space = k && (i.x - (prev.x + prev.w) > 1.5 || (/’$/.test(prev.s) && /^[A-Z(]/.test(i.s)));
+          return acc + (space ? ' ' : '') + i.s;
+        }, '');
+      }).join(' ');
+      const cells = Object.fromEntries([...SK_COLUMNS, 'committee'].map((c) => [c, []]));
+      const used = new Set();
+      for (const i of band.filter((t) => t.x >= firstCol)) {
+        if (used.has(i)) continue;
+        let s = i.s;
+        let x = i.x + i.w / 2;
+        if (/^[A-Z][a-z]{2} \d{2},$/.test(s)) {
+          // A date split over two lines ("Dec 09," above "2026").
+          const year = band.find((t) => !used.has(t) && /^\d{4}$/.test(t.s) && t.y < i.y && i.y - t.y < 16 && Math.abs(t.x - i.x) < 14);
+          if (year) { used.add(year); s = `${s} ${year.s}`; x = i.x + i.w / 2; }
+        }
+        let col = 0;
+        centres.forEach((c, k2) => { if (Math.abs(c - x) < Math.abs(centres[col] - x)) col = k2; });
+        if (Math.abs(centres[col] - x) > 28) { problems.push(`${where}, bill ${n.s}: "${s}" is not under a column heading`); continue; }
+        if (/^[A-Z]{2,4}$/.test(s) && /committee/.test(SK_COLUMNS[col])) cells.committee.push(s);
+        else cells[SK_COLUMNS[col]].push(s);
+      }
+      rows.push({ number: n.s, section: SK_SECTIONS[section], title, cells });
+    });
+  });
+  return { rows, problems };
+}
+
+function normalizeSk(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const { rows, problems } = skRows(parsed, src);
+  const rejected = [...problems];
+  const series = { government: [], members: [] };
+  const STAGES = ['first_reading', 'second_reading', 'committee_report', 'amendment', 'third_reading', 'royal_assent'];
+  for (const r of rows) {
+    const n = Number(r.number);
+    const id = `bill-${n}`;
+    if (r.section === 'private') { rejected.push(`${id}: private bills need a reviewed decision before they are imported`); continue; }
+    const title = r.title.split(' / ')[0].replace(/\s+/g, ' ').trim();
+    if (!title || title.length > 400 || /[<>]|&[a-z]+;/i.test(title) || !/^The /.test(title)) { rejected.push(`${id}: title "${r.title}"`); continue; }
+    const dates = {};
+    let bad = false;
+    if (r.cells.committee.length > 1 || r.cells.committee.some((x) => !SK_COMMITTEES.has(x))) { rejected.push(`${id}: committee entry "${r.cells.committee.join(' ')}"`); continue; }
+    for (const c of SK_COLUMNS) {
+      const v = r.cells[c];
+      if (c === 'force') { if (v.some((x) => !/^[A-Z]{1,2}(-[A-Z]{1,2})?$/.test(x))) { rejected.push(`${id}: coming-into-force entry "${v.join(' ')}"`); bad = true; } continue; }
+      if (c === 'first_committee') { if (v.length) { rejected.push(`${id}: an entry under the first committee column ("${v.join(' ')}") needs a reviewed decision`); bad = true; } continue; }
+      if (v.length > 1) { rejected.push(`${id}: two entries under ${c}`); bad = true; continue; }
+      if (v.length) {
+        const d = parseSkDate(v[0]);
+        if (!d) { rejected.push(`${id}: ${c} entry "${v[0]}" is not a date`); bad = true; continue; }
+        dates[c] = d;
+      }
+    }
+    if (bad) continue;
+    if (!dates.first_reading) { rejected.push(`${id}: no First Reading date`); continue; }
+    const done = STAGES.filter((s) => dates[s]);
+    if (done.some((s, k) => k > 0 && dates[s] < dates[done[k - 1]])) { rejected.push(`${id}: stage dates out of order`); continue; }
+    if ((dates.royal_assent && !dates.third_reading) || (dates.third_reading && !dates.second_reading) || ((dates.committee_report || r.cells.committee.length) && !dates.second_reading)) { rejected.push(`${id}: a stage is dated without the stage before it`); continue; }
+    let status = 'first_reading';
+    if (dates.royal_assent) status = 'royal_assent';
+    else if (dates.third_reading) status = 'third_reading';
+    else if (dates.committee_report || dates.amendment) status = 'report_stage';
+    else if (r.cells.committee.length) status = 'committee';
+    else if (dates.second_reading) status = 'second_reading';
+    const link = `${src.bill_pdf_base}${n}.pdf`;
+    if (!parsed.links.includes(link)) { rejected.push(`${id}: no link to ${link} in the PDF`); continue; }
+    if (bills[id]) { rejected.push(`${id}: listed twice`); continue; }
+    series[r.section].push(n);
+    bills[id] = {
+      bill_number: `Bill ${n}`,
+      title,
+      status,
+      last_action_date: done.map((s) => dates[s]).sort().pop(),
+      introduced_date: dates.first_reading,
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: link,
+    };
+  }
+  // Each series is numbered without gaps (Saskatchewan numbers bills through the whole Legislature).
+  for (const [name, nums] of [['government', series.government], ["private members'", series.members]]) {
+    const sorted = [...nums].sort((a, b) => a - b);
+    sorted.forEach((v, k) => { if (k && v !== sorted[k - 1] + 1) rejected.push(`${name} bills: ${sorted[k - 1] + 1} is missing`); });
+  }
+  return { bills, rejected: [...new Set(rejected)], warnings: [] };
+}
+
 // Ontario ------------------------------------------------------------------------------------------------------
 const ON_STAGES = Object.freeze(['First Reading', 'Second Reading', 'Third Reading', 'Royal Assent']);
 const ON_STATUS = Object.freeze({ 'First Reading': 'first_reading', 'Second Reading': 'second_reading', 'Third Reading': 'third_reading', 'Royal Assent': 'royal_assent' });
@@ -1114,6 +1326,7 @@ async function fetchParsed(jId, { fetchText, sleep = (ms) => new Promise((r) => 
   if (jId === 'CA-NB') return fetchNb(src, { fetchText, sleep });
   if (jId === 'CA-AB') return fetchAb(src, { fetchText, sleep });
   if (jId === 'CA-QC') return fetchQc(src, { fetchText, sleep });
+  if (jId === 'CA-SK') return fetchSk(src, { fetchText, sleep });
   return src.parse(await fetchText(src.index_url));
 }
 
@@ -1182,6 +1395,7 @@ function normalize(jId, parsed) {
   if (jId === 'CA-NB') return normalizeNb(jId, parsed);
   if (jId === 'CA-AB') return normalizeAb(jId, parsed);
   if (jId === 'CA-QC') return normalizeQc(jId, parsed);
+  if (jId === 'CA-SK') return normalizeSk(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -1301,5 +1515,5 @@ const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jur
 
 module.exports = {
   COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, ON_STAGES, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseAbSessions, parseAbDashboard, parseQcList, parseQcReport, parseFrDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseAbSessions, parseAbDashboard, parseQcList, parseQcReport, parseFrDate, parseSkBillsPage, readSkPdf, parseSkDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

@@ -529,7 +529,7 @@ async function fetchText(url, { hosts, expect, body, fetchImpl = globalThis.fetc
       let current = url;
       let res;
       for (let hop = 0; ; hop += 1) {
-        const headers = { 'user-agent': 'civic-voice-canada data refresh', accept: expect === 'json' ? 'application/vnd.api+json, application/json' : 'application/atom+xml, application/rss+xml, application/xml, text/xml' };
+        const headers = { 'user-agent': 'civic-voice-canada data refresh', accept: expect === 'json' ? 'application/vnd.api+json, application/json' : expect === 'pdf' ? 'application/pdf' : 'application/atom+xml, application/rss+xml, application/xml, text/xml' };
         // A JSON body (a read-only query such as the BC Legislature's session list) is sent as a POST; otherwise GET.
         const init = body === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) };
         res = await fetchImpl(current, { ...init, signal: ac.signal, redirect: 'manual' });
@@ -542,6 +542,13 @@ async function fetchText(url, { hosts, expect, body, fetchImpl = globalThis.fetc
       }
       if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.retryable = res.status === 429 || res.status >= 500; throw e; }
       if (res.url && !allowed(String(res.url))) { const e = new Error(`answered from ${res.url}`); e.retryable = false; throw e; }
+      if (expect === 'pdf') {
+        // A PDF (Saskatchewan's Progress of Bills) is returned as bytes.
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > p.maxBytes) { const e = new Error(`response larger than ${p.maxBytes} bytes`); e.retryable = false; throw e; }
+        if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') { const e = new Error('response is not a PDF'); e.retryable = false; throw e; }
+        return buf;
+      }
       const text = await res.text();
       if (Buffer.byteLength(text) > p.maxBytes) { const e = new Error(`response larger than ${p.maxBytes} bytes`); e.retryable = false; throw e; }
       const head = text.trimStart().slice(0, 1);
