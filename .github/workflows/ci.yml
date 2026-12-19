@@ -97,6 +97,10 @@ jobs:
         run: node engine/test-ca-sk-government-correction.cjs
       - name: Manitoba government correction
         run: node engine/test-ca-mb-government-correction.cjs
+      - name: Prince Edward Island government correction
+        run: node engine/test-ca-pe-government-correction.cjs
+      - name: Yukon government correction
+        run: node engine/test-ca-yt-government-correction.cjs
       # Deterministic LEGISinfo pipeline: normalisation, validation, read-only comparison, guarded writer (fixtures and fakes; no network).
       - name: LEGISinfo pipeline
         run: node engine/test-legisinfo.cjs
