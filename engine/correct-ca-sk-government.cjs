@@ -1,9 +1,9 @@
 /**
- * One-time correction of Saskatchewan's government information, checked by hand against official sources the project
- * may read (the Legislative Assembly of Saskatchewan and Statistics Canada):
+ * One-time correction of Saskatchewan's government information, checked by hand against official sources (the
+ * Legislative Assembly of Saskatchewan, Statistics Canada, and pages saved by hand from saskatchewan.ca and ltgov.sk.ca):
  *   subnational_jurisdictions/CA-SK   Lieutenant Governor (Bernadette McIntyre), verified Assembly standings (seat chart
- *                                     fields and seat summary), the missing cabinet member (Jamie Martens, Provincial
- *                                     Secretary), population, the legislature's official name, review flags.
+ *                                     fields and seat summary), every minister's portfolio as published, population, the
+ *                                     legislature's official name, review flags.
  *
  *   node engine/correct-ca-sk-government.cjs                       dry run: prints every change and the plan SHA-256
  *   node engine/correct-ca-sk-government.cjs --write --expect-plan-sha256=<hash> [--backup-dir=<dir>]
@@ -11,23 +11,26 @@
  * The write re-reads the document in a transaction and applies the changes only when they still produce exactly the
  * approved plan; a local backup is saved first and the result is read back. Fields not listed below are never touched.
  * Refuses to run unless the stored Premier is Scott Moe, the stored Lieutenant Governor is Russell Mirasty (before) or
- * Bernadette McIntyre (after), and the stored seat total is 61.
+ * Bernadette McIntyre (after), the stored seat total is 61, and the stored cabinet has exactly the 18 people on the
+ * official cabinet page (names and roles are kept; only titles change).
  *
- * saskatchewan.ca and ltgov.sk.ca exclude AI agents in robots.txt and are never requested (CV-ISS-031). Until pages
- * saved from them by hand are reviewed, the Lieutenant Governor's start date is left empty (the former Lieutenant
- * Governor's "2019" is removed) and the other ministers' portfolios are left as stored.
+ * saskatchewan.ca and ltgov.sk.ca exclude AI agents in robots.txt and are never requested (CV-ISS-031); the founder saved
+ * the pages below from a browser on 2026-12-18. The saved Lieutenant Governor page is the site's home page, which names
+ * her but gives no installation date, so her start date is left empty (the former Lieutenant Governor's "2019" is
+ * removed) until her biography page is saved and reviewed.
  *
  * Sources (checked 2026-12-18):
  *   Lieutenant    https://www.legassembly.sk.ca/mlas/ — "Hon. Bernadette McIntyre, Lieutenant Governor".
- *   Governor
+ *   Governor      https://www.ltgov.sk.ca (saved 2026-12-18, SHA-256 bc248c4b…e7ae9b9f9) — "Her Honour the Honourable
+ *                 Bernadette McIntyre".
  *   Standings     https://www.legassembly.sk.ca/mlas/ — Seats in the Legislature: Government Caucus 33, Opposition Caucus
  *                 26, Independent 2 (Racquel Hilbert, Betty Nippi-Albright), total 61, none vacant. Government Caucus is
  *                 the Saskatchewan Party, Opposition Caucus the New Democratic Party (Hansard speaker index, 30th
  *                 Legislature).
- *   Cabinet       https://www.legassembly.sk.ca/media/i0mfyimz/seatingplan.pdf — 19 ministers including the Premier
- *                 (Hon. members on the government side, the Speaker excepted); Jamie Martens is the one not stored.
- *                 https://www.legassembly.sk.ca/mlas/member-details?first=Jamie&last=Martens — "She serves as Provincial
- *                 Secretary."
+ *   Cabinet       https://www.saskatchewan.ca/government/government-structure/cabinet (saved 2026-12-18, SHA-256
+ *                 ba204f44…7e3f1b157e) — 18 members with their portfolios, the same 18 people as stored. Jamie Martens
+ *                 (Provincial Secretary, shown with the Hon. members on the Assembly seating plan) is not on the cabinet
+ *                 page and is not added.
  *   Population    Statistics Canada, Table 17-10-0009-01, Saskatchewan, October 1, 2026: 1,281,014.
  *   Contacts      https://www.legassembly.sk.ca/mlas/member-details?first=Scott&last=Moe — Room 226, 306-787-9433,
  *                 Premier@gov.sk.ca: the stored Premier's office contacts already match (not changed).
@@ -44,7 +47,27 @@ const JUR = { collection: 'subnational_jurisdictions', id: 'CA-SK' };
 const DOCS = [JUR];
 const key = (d) => `${d.collection}/${d.id}`;
 const MLAS_URL = 'https://www.legassembly.sk.ca/mlas/';
-const MARTENS = { name: 'Jamie Martens', role: 'minister', title: 'Provincial Secretary' };
+/** Portfolios exactly as published on the official cabinet page (saved 2026-12-18), keyed by name. */
+const CABINET_TITLES = Object.freeze({
+  'Scott Moe': 'Premier of Saskatchewan, President of the Executive Council, Minister of Intergovernmental Affairs',
+  'Jim Reiter': 'Deputy Premier and Minister of Finance',
+  'David Marit': 'Minister of Agriculture, Minister responsible for Saskatchewan Crop Insurance Corporation, Minister responsible for Saskatchewan Water Security Agency',
+  'Jeremy Harrison': 'Minister of Crown Investments Corporation and all of its commercial Crown Corporations, Minister responsible for the Public Service Commission, and Minister responsible for Lotteries and Gaming Saskatchewan Corporation',
+  'Lori Carr': 'Minister of Mental Health and Addictions, Seniors and Rural and Remote Health',
+  'Everett Hindley': 'Minister of Education',
+  'Jeremy Cockrill': 'Minister of Health',
+  'Tim McLeod': 'Minister of Justice and Attorney General, and Minister responsible for the Firearms Secretariat',
+  'Terry Jenson': 'Minister of Social Services',
+  'Ken Cheveldayoff': "Minister of Advanced Education, Minister of Labour Relations and Workplace Safety, and Minister responsible for the Saskatchewan Workers' Compensation Board",
+  'Warren Kaeding': 'Minister of Trade and Export Development, Minister responsible for Innovation and Minister responsible for Saskatchewan Liquor Gaming Authority',
+  'Alana Ross': 'Minister of Parks, Culture and Sport, Minister responsible for the Status of Women, Minister responsible for Tourism Saskatchewan and Minister responsible for Francophone Affairs',
+  'Eric Schmalz': 'Minister of Government Relations, Minister of Immigration and Career Training, Minister responsible for First Nations, Métis and Northern Affairs, Minister responsible for the Provincial Capital Commission',
+  'Chris Beaudry': 'Minister of Energy and Resources',
+  'Kim Gartner': 'Minister of Highways',
+  'Darlene Rowden': 'Minister of Environment',
+  'Michael Weger': 'Minister of Community Safety, Minister responsible for the Saskatchewan Public Safety Agency',
+  'Sean Wilson': 'Minister of SaskBuilds and Procurement, Minister responsible for the Global Transportation Hub Authority',
+});
 
 /** Verified Assembly standings (seat chart). */
 const BREAKDOWN = [
@@ -98,11 +121,16 @@ function buildPlan(docs) {
   if (!['Russell Mirasty', 'Bernadette McIntyre'].includes(j.deputy_leader_name)) problems.push(`${key(JUR)}: deputy_leader_name is ${JSON.stringify(j.deputy_leader_name)}`);
   if (!j.legislature_seats || j.legislature_seats.total !== 61) problems.push(`${key(JUR)}: legislature_seats.total is not 61`);
   if (!Array.isArray(j.cabinet)) problems.push(`${key(JUR)}: cabinet is not a list`);
+  else {
+    const stored = j.cabinet.map((m) => m && m.name).sort();
+    const official = Object.keys(CABINET_TITLES).sort();
+    if (!sameJson(stored, official)) problems.push(`${key(JUR)}: stored cabinet members differ from the official cabinet page`);
+  }
   if (problems.length) return { ops, problems };
 
   const set = (field, to) => { if (!sameJson(j[field], to)) ops.push({ doc: key(JUR), field, from: j[field] === undefined ? null : j[field], to }); };
   for (const [field, to] of Object.entries(JUR_FIELDS)) set(field, to);
-  if (!j.cabinet.some((m) => m && m.name === MARTENS.name)) set('cabinet', [...j.cabinet, MARTENS]);
+  set('cabinet', j.cabinet.map((m) => ({ ...m, title: CABINET_TITLES[m.name] })));
   if (Array.isArray(j.needs_manual_review)) set('needs_manual_review', j.needs_manual_review.filter((k) => !CLEARED_REVIEW_FLAGS.includes(k)));
   return { ops, problems };
 }
@@ -183,4 +211,4 @@ if (require.main === module) {
   })().catch((e) => { console.error(`FAILED: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { VERIFIED_ON, JUR_FIELDS, MARTENS, CLEARED_REVIEW_FLAGS, buildPlan, planSha256, parseArgs, run };
+module.exports = { VERIFIED_ON, JUR_FIELDS, CABINET_TITLES, CLEARED_REVIEW_FLAGS, buildPlan, planSha256, parseArgs, run };
