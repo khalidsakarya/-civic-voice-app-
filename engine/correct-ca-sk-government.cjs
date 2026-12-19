@@ -1,0 +1,186 @@
+/**
+ * One-time correction of Saskatchewan's government information, checked by hand against official sources the project
+ * may read (the Legislative Assembly of Saskatchewan and Statistics Canada):
+ *   subnational_jurisdictions/CA-SK   Lieutenant Governor (Bernadette McIntyre), verified Assembly standings (seat chart
+ *                                     fields and seat summary), the missing cabinet member (Jamie Martens, Provincial
+ *                                     Secretary), population, the legislature's official name, review flags.
+ *
+ *   node engine/correct-ca-sk-government.cjs                       dry run: prints every change and the plan SHA-256
+ *   node engine/correct-ca-sk-government.cjs --write --expect-plan-sha256=<hash> [--backup-dir=<dir>]
+ *
+ * The write re-reads the document in a transaction and applies the changes only when they still produce exactly the
+ * approved plan; a local backup is saved first and the result is read back. Fields not listed below are never touched.
+ * Refuses to run unless the stored Premier is Scott Moe, the stored Lieutenant Governor is Russell Mirasty (before) or
+ * Bernadette McIntyre (after), and the stored seat total is 61.
+ *
+ * saskatchewan.ca and ltgov.sk.ca exclude AI agents in robots.txt and are never requested (CV-ISS-031). Until pages
+ * saved from them by hand are reviewed, the Lieutenant Governor's start date is left empty (the former Lieutenant
+ * Governor's "2019" is removed) and the other ministers' portfolios are left as stored.
+ *
+ * Sources (checked 2026-12-18):
+ *   Lieutenant    https://www.legassembly.sk.ca/mlas/ — "Hon. Bernadette McIntyre, Lieutenant Governor".
+ *   Governor
+ *   Standings     https://www.legassembly.sk.ca/mlas/ — Seats in the Legislature: Government Caucus 33, Opposition Caucus
+ *                 26, Independent 2 (Racquel Hilbert, Betty Nippi-Albright), total 61, none vacant. Government Caucus is
+ *                 the Saskatchewan Party, Opposition Caucus the New Democratic Party (Hansard speaker index, 30th
+ *                 Legislature).
+ *   Cabinet       https://www.legassembly.sk.ca/media/i0mfyimz/seatingplan.pdf — 19 ministers including the Premier
+ *                 (Hon. members on the government side, the Speaker excepted); Jamie Martens is the one not stored.
+ *                 https://www.legassembly.sk.ca/mlas/member-details?first=Jamie&last=Martens — "She serves as Provincial
+ *                 Secretary."
+ *   Population    Statistics Canada, Table 17-10-0009-01, Saskatchewan, October 1, 2026: 1,281,014.
+ *   Contacts      https://www.legassembly.sk.ca/mlas/member-details?first=Scott&last=Moe — Room 226, 306-787-9433,
+ *                 Premier@gov.sk.ca: the stored Premier's office contacts already match (not changed).
+ */
+'use strict';
+
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const VERIFIED_ON = '2026-12-18';
+const JUR = { collection: 'subnational_jurisdictions', id: 'CA-SK' };
+const DOCS = [JUR];
+const key = (d) => `${d.collection}/${d.id}`;
+const MLAS_URL = 'https://www.legassembly.sk.ca/mlas/';
+const MARTENS = { name: 'Jamie Martens', role: 'minister', title: 'Provincial Secretary' };
+
+/** Verified Assembly standings (seat chart). */
+const BREAKDOWN = [
+  { name: 'Sask. Party', seats: 33, color: '#007c34' },
+  { name: 'NDP', seats: 26, color: '#f37021' },
+  { name: 'Independent', seats: 2, color: '#6B7280' },
+];
+const SEATS = {
+  total: 61,
+  vacant: 0,
+  source_url: MLAS_URL,
+  fetched_at: `${VERIFIED_ON}T12:00:00.000Z`,
+  parties: [
+    { name: 'Saskatchewan Party', short: 'Sask Party', seats: 33, governing: true },
+    { name: 'New Democratic Party', short: 'NDP', seats: 26, governing: false },
+    { name: 'Independent', short: 'Ind.', seats: 2, governing: false },
+  ],
+};
+
+const JUR_FIELDS = {
+  deputy_leader_name: 'Bernadette McIntyre',
+  deputy_leader_since: null,
+  deputy_leader_bio: 'Bernadette McIntyre is the Lieutenant Governor of Saskatchewan, the King’s representative in the province.',
+  deputy_leader_source_url: MLAS_URL,
+  population: 1281014,
+  population_display: '1.3M',
+  population_source: 'Statistics Canada, Table 17-10-0009-01, population estimate for October 1, 2026',
+  population_source_url: 'https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000901',
+  legislature_party_breakdown: BREAKDOWN,
+  legislature_total_seats: 61,
+  legislature_source_url: MLAS_URL,
+  legislature_last_updated: VERIFIED_ON,
+  legislature_seats: SEATS,
+  legislatureName: 'Legislative Assembly of Saskatchewan',
+};
+/** Review flags cleared: the population is verified above. */
+const CLEARED_REVIEW_FLAGS = ['population'];
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * @param {Record<string, object|null>} docs current data by "collection/id" (null when missing)
+ * @returns {{ ops: Array<{doc,field,from,to}>, problems: string[] }}
+ */
+function buildPlan(docs) {
+  const ops = [];
+  const problems = [];
+  const j = docs[key(JUR)];
+  if (!j) return { ops, problems: [`${key(JUR)}: document not found`] };
+  if (j.leader_name !== 'Scott Moe') problems.push(`${key(JUR)}: leader_name is ${JSON.stringify(j.leader_name)}, expected "Scott Moe"`);
+  if (!['Russell Mirasty', 'Bernadette McIntyre'].includes(j.deputy_leader_name)) problems.push(`${key(JUR)}: deputy_leader_name is ${JSON.stringify(j.deputy_leader_name)}`);
+  if (!j.legislature_seats || j.legislature_seats.total !== 61) problems.push(`${key(JUR)}: legislature_seats.total is not 61`);
+  if (!Array.isArray(j.cabinet)) problems.push(`${key(JUR)}: cabinet is not a list`);
+  if (problems.length) return { ops, problems };
+
+  const set = (field, to) => { if (!sameJson(j[field], to)) ops.push({ doc: key(JUR), field, from: j[field] === undefined ? null : j[field], to }); };
+  for (const [field, to] of Object.entries(JUR_FIELDS)) set(field, to);
+  if (!j.cabinet.some((m) => m && m.name === MARTENS.name)) set('cabinet', [...j.cabinet, MARTENS]);
+  if (Array.isArray(j.needs_manual_review)) set('needs_manual_review', j.needs_manual_review.filter((k) => !CLEARED_REVIEW_FLAGS.includes(k)));
+  return { ops, problems };
+}
+
+const planSha256 = (ops) => crypto.createHash('sha256').update(JSON.stringify(ops)).digest('hex');
+
+function parseArgs(argv) {
+  const known = /^--(write|expect-plan-sha256=[0-9a-f]{64}|backup-dir=.+)$/;
+  const bad = argv.filter((a) => !known.test(a));
+  if (bad.length) throw new Error(`unsupported argument(s): ${bad.join(' ')}`);
+  const val = (k) => (argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null;
+  return { write: argv.includes('--write'), expectSha: val('expect-plan-sha256'), backupDir: val('backup-dir') || path.join(os.homedir(), 'civic-voice-backups') };
+}
+
+async function readDocs(getter) {
+  const docs = {};
+  for (const d of DOCS) {
+    const snap = await getter(d);
+    docs[key(d)] = snap.exists ? snap.data() : null;
+  }
+  return docs;
+}
+
+function printPlan(plan, sha, log) {
+  log(`\nProposed changes (${plan.ops.length}):`);
+  const show = (v) => { const s = JSON.stringify(v); return s && s.length > 160 ? `${s.slice(0, 160)}…` : s; };
+  for (const op of plan.ops) log(`  ${op.doc}  ${op.field}: ${show(op.from)} → ${show(op.to)}`);
+  for (const p of plan.problems) log(`  PROBLEM: ${p}`);
+  log(`\nplan SHA-256: ${sha}`);
+}
+
+async function run({ args, db, verifyProject, log = console.log, now = new Date() }) {
+  await verifyProject();
+  const ref = (d) => db.collection(d.collection).doc(d.id);
+  const before = await readDocs((d) => ref(d).get());
+  const plan = buildPlan(before);
+  const sha = planSha256(plan.ops);
+  log(`[correct-ca-sk-government] Mode: ${args.write ? 'WRITE' : 'DRY RUN (no writes)'}`);
+  printPlan(plan, sha, log);
+  if (plan.problems.length) throw new Error('problems found; nothing written');
+  if (!plan.ops.length) { log('Nothing to change.'); return { written: false, sha, ops: [] }; }
+  if (!args.write) { log(`Dry run only. To apply exactly these changes: --write --expect-plan-sha256=${sha}`); return { written: false, sha, ops: plan.ops }; }
+  if (args.expectSha !== sha) throw new Error('--expect-plan-sha256 does not match the current plan; nothing written');
+
+  fs.mkdirSync(args.backupDir, { recursive: true });
+  const backup = path.join(args.backupDir, `ca-sk-government-before-${now.toISOString().replace(/[:.]/g, '-')}.json`);
+  fs.writeFileSync(backup, `${JSON.stringify({ saved_at: now.toISOString(), plan_sha256: sha, documents: before }, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  log(`Backup of the document: ${backup}`);
+
+  await db.runTransaction(async (tx) => {
+    const fresh = await readDocs((d) => tx.get(ref(d)));
+    const again = buildPlan(fresh);
+    if (again.problems.length || planSha256(again.ops) !== sha) throw new Error('documents changed since the plan was made; nothing written');
+    for (const d of DOCS) {
+      const u = {};
+      for (const op of again.ops) if (op.doc === key(d)) u[op.field] = op.to;
+      if (Object.keys(u).length) tx.update(ref(d), u);
+    }
+  });
+
+  const after = await readDocs((d) => ref(d).get());
+  const remaining = buildPlan(after);
+  const untouched = DOCS.every((d) => Object.keys(before[key(d)]).every((k) => plan.ops.some((o) => o.doc === key(d) && o.field === k) || sameJson(before[key(d)][k], after[key(d)][k])));
+  log(`Read-back: ${remaining.ops.length === 0 && !remaining.problems.length ? 'all changes present' : 'MISMATCH'}; other fields ${untouched ? 'unchanged' : 'CHANGED'}`);
+  if (remaining.ops.length || remaining.problems.length || !untouched) throw new Error('read-back verification failed — compare with the backup');
+  return { written: true, sha, ops: plan.ops, backup };
+}
+
+if (require.main === module) {
+  (async () => {
+    const args = parseArgs(process.argv.slice(2));
+    const { tryGetFirestore } = require('./firebase-admin-init.cjs');
+    const db = tryGetFirestore();
+    if (!db) throw new Error('no Firebase credentials');
+    const { verifyFirestoreProject } = require('./lib/firestore-project-guard.cjs');
+    await run({ args, db, verifyProject: verifyFirestoreProject });
+    await db.terminate();
+  })().catch((e) => { console.error(`FAILED: ${e.message}`); process.exit(1); });
+}
+
+module.exports = { VERIFIED_ON, JUR_FIELDS, MARTENS, CLEARED_REVIEW_FLAGS, buildPlan, planSha256, parseArgs, run };

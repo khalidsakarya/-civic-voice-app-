@@ -1,0 +1,98 @@
+/**
+ * Tests for Saskatchewan's government information correction (engine/correct-ca-sk-government.cjs): the plan, the
+ * refusals, and the hash-gated write with backup and read-back. In-memory database only: zero Firestore, zero network.
+ *
+ *   node engine/test-ca-sk-government-correction.cjs
+ */
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const C = require('./correct-ca-sk-government.cjs');
+
+let passed = 0;
+let failed = 0;
+const queue = [];
+const test = (name, fn) => queue.push({ name, fn });
+
+const J = 'subnational_jurisdictions/CA-SK';
+const CABINET = [{ name: 'Scott Moe', role: 'premier', title: 'Premier' }, { name: 'Jim Reiter', role: 'minister', title: 'Deputy Premier; Minister of Finance' }];
+// Fields of the stored document as read on 2026-12-18 (long values shortened).
+const stored = () => ({
+  [J]: {
+    name: 'Saskatchewan', capital: 'Regina', leader_name: 'Scott Moe', leader_party: 'Saskatchewan Party', leader_party_short: 'Sask. Party', leader_since: '2018-02-02',
+    deputy_leader_name: 'Russell Mirasty', deputy_leader_title: 'Lieutenant Governor', deputy_leader_since: '2019',
+    deputy_leader_bio: 'Russell Mirasty was appointed Lieutenant Governor of Saskatchewan in 2019 …',
+    legislatureName: 'Saskatchewan Legislative Assembly', cabinet: CABINET,
+    population: 1220553, population_display: '1.2M', needs_manual_review: ['leader_party', 'leader_since', 'population'], area_km2: 651036,
+    legislature_seats: { total: 61, vacant: 0, parties: [{ short: 'Sask Party', seats: 34, governing: true }, { short: 'NDP', seats: 27 }] },
+  },
+});
+
+function fakeDb(initial) {
+  const store = JSON.parse(JSON.stringify(initial));
+  let writes = 0;
+  const snap = (p) => ({ exists: p in store, data: () => JSON.parse(JSON.stringify(store[p])) });
+  const ref = (c, id) => ({ path: `${c}/${id}`, get: async () => snap(`${c}/${id}`) });
+  return {
+    store, writes: () => writes,
+    collection: (c) => ({ doc: (id) => ref(c, id) }),
+    runTransaction: async (fn) => {
+      const pending = [];
+      await fn({ get: async (r) => snap(r.path), update: (r, u) => pending.push([r.path, u]) });
+      for (const [p, u] of pending) { Object.assign(store[p], u); writes += 1; }
+    },
+  };
+}
+const quiet = () => {};
+const args = (extra = {}) => ({ write: false, expectSha: null, backupDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cv-sk-fix-')), ...extra });
+
+test('plan: Lieutenant Governor McIntyre (start date left empty, former LG removed), 33/26/2 standings with seat chart fields, Martens added and other ministers kept, population, official name; Premier and contacts untouched; refusals', () => {
+  const { ops, problems } = C.buildPlan(stored());
+  assert.deepStrictEqual(problems, []);
+  const j = Object.fromEntries(ops.map((o) => [o.field, o.to]));
+  assert.deepStrictEqual([j.deputy_leader_name, j.deputy_leader_since], ['Bernadette McIntyre', null]);
+  assert.ok(/Bernadette McIntyre/.test(j.deputy_leader_bio) && !/Mirasty|2019/.test(j.deputy_leader_bio));
+  for (const f of ['leader_name', 'leader_party', 'leader_party_short', 'leader_since', 'leader_bio', 'name', 'capital', 'area_km2', 'deputy_leader_title']) assert.ok(!(f in j), `${f} is kept`);
+  assert.deepStrictEqual(j.cabinet, [...CABINET, { name: 'Jamie Martens', role: 'minister', title: 'Provincial Secretary' }]);
+  assert.strictEqual(j.population, 1281014);
+  assert.deepStrictEqual(j.legislature_party_breakdown.map((p) => [p.name, p.seats]), [['Sask. Party', 33], ['NDP', 26], ['Independent', 2]]);
+  assert.deepStrictEqual([j.legislature_total_seats, j.legislature_seats.total, j.legislature_seats.vacant, j.legislature_seats.parties.reduce((a, p) => a + p.seats, 0)], [61, 61, 0, 61]);
+  assert.strictEqual(j.legislatureName, 'Legislative Assembly of Saskatchewan');
+  assert.deepStrictEqual(j.needs_manual_review, ['leader_party', 'leader_since']);
+  for (const [field, value] of [['leader_name', 'Someone Else'], ['deputy_leader_name', 'Someone Else']]) {
+    const s = stored();
+    s[J][field] = value;
+    assert.strictEqual(C.buildPlan(s).problems.length, 1, field);
+  }
+  const s = stored();
+  s[J].legislature_seats.total = 58;
+  assert.strictEqual(C.buildPlan(s).problems.length, 1, 'seat total');
+});
+
+test('dry run writes nothing; a wrong hash writes nothing; the approved hash writes, backs up, reads back; a rerun has nothing to do (Martens is not added twice)', async () => {
+  const db = fakeDb(stored());
+  const dry = await C.run({ args: args(), db, verifyProject: async () => {}, log: quiet });
+  assert.strictEqual(db.writes(), 0);
+  await assert.rejects(C.run({ args: args({ write: true, expectSha: '0'.repeat(64) }), db, verifyProject: async () => {}, log: quiet }), /does not match/);
+  assert.strictEqual(db.writes(), 0);
+  const res = await C.run({ args: args({ write: true, expectSha: dry.sha }), db, verifyProject: async () => {}, log: quiet });
+  assert.strictEqual(res.written, true);
+  assert.strictEqual(db.writes(), 1);
+  const backup = JSON.parse(fs.readFileSync(res.backup, 'utf8'));
+  assert.strictEqual(backup.documents[J].deputy_leader_name, 'Russell Mirasty');
+  assert.deepStrictEqual([db.store[J].deputy_leader_name, db.store[J].leader_name, db.store[J].area_km2, db.store[J].cabinet.length], ['Bernadette McIntyre', 'Scott Moe', 651036, 3]);
+  const again = await C.run({ args: args(), db, verifyProject: async () => {}, log: quiet });
+  assert.strictEqual(again.ops.length, 0);
+});
+
+(async () => {
+  for (const { name, fn } of queue) {
+    try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }
+  }
+  console.log(`\n${passed} passed, ${failed} failed (zero network, zero Firestore)`);
+  process.exit(failed ? 1 : 0);
+})();
