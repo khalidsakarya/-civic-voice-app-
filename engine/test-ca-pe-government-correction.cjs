@@ -53,13 +53,15 @@ function fakeDb(initial) {
 const quiet = () => {};
 const args = (extra = {}) => ({ write: false, expectSha: null, backupDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cv-pe-fix-')), ...extra });
 
-test('plan: Lieutenant Governor Wassim Salamoun since 2024-10-17, Premier biography in own words (no family) and contact, 18/4/4/1 standings with seat chart fields, population, official name, review flags cleared, office contact as published; Premier, start date and other fields untouched; refusals', () => {
+test('plan: Lieutenant Governor Wassim Salamoun (2024, exact date and cabinet flagged for review, no whole-government verification date), Premier biography in own words (no family) and contact, 18/4/4/1 standings with seat chart fields, population, official name, review flags cleared, office contact as published; Premier, start date and other fields untouched; refusals', () => {
   const { ops, problems } = C.buildPlan(stored());
   assert.deepStrictEqual(problems, []);
   const j = Object.fromEntries(ops.filter((o) => o.doc === J).map((o) => [o.field, o.to]));
   const t = Object.fromEntries(ops.filter((o) => o.doc === T).map((o) => [o.field, o.to]));
   assert.ok(/February 9, 2026/.test(j.leader_bio) && !/\d(st|nd|rd|th) Premier/.test(j.leader_bio), 'no unverified ordinal');
-  assert.deepStrictEqual([j.deputy_leader_name, j.deputy_leader_since, j.deputy_leader_source_url], ['Wassim Salamoun', '2024-10-17', 'https://www.lgpei.ca/']);
+  assert.deepStrictEqual([j.deputy_leader_name, j.deputy_leader_since, j.deputy_leader_source_url], ['Wassim Salamoun', '2024', 'https://www.lgpei.ca/']);
+  assert.ok(!/October 17/.test(j.deputy_leader_bio), 'unconfirmed installation date not used');
+  assert.ok(!('government_info_verified_at' in j), 'no whole-government verification date while the cabinet is unverified');
   assert.ok(!('cabinet' in j), 'cabinet unchanged until an official cabinet page is saved');
   assert.ok(!/wife|Kelly|sons|Brodie|Ronan/.test(j.leader_bio), 'no family members');
   assert.strictEqual(j.leader_office_contact, '902-368-4400 · premier@gov.pe.ca');
@@ -68,7 +70,7 @@ test('plan: Lieutenant Governor Wassim Salamoun since 2024-10-17, Premier biogra
   assert.deepStrictEqual(j.legislature_party_breakdown.map((p) => [p.name, p.seats]), [['PC', 18], ['Liberal', 4], ['Green', 4], ['Independent', 1]]);
   assert.deepStrictEqual([j.legislature_total_seats, j.legislature_seats.total, j.legislature_seats.parties.reduce((a, p) => a + p.seats, 0)], [27, 27, 27]);
   assert.strictEqual(j.legislatureName, 'Legislative Assembly of Prince Edward Island');
-  assert.deepStrictEqual(j.needs_manual_review, []);
+  assert.deepStrictEqual(j.needs_manual_review, ['cabinet', 'deputy_leader_since']);
   assert.strictEqual(t.contact_info.premier_office.address, 'Office of the Premier, 5th Floor South, Shaw Building, 95 Rochford Street, PO Box 2000, Charlottetown, PE C1A 7N8');
   for (const [field, value] of [['leader_name', 'Someone Else'], ['leader_since', '2025-02-21'], ['deputy_leader_name', 'Someone Else']]) {
     const s = stored();
