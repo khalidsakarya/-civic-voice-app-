@@ -794,6 +794,93 @@ test('Saskatchewan: Bills page then the Progress of Bills PDF read by column; st
   assert.strictEqual(JSON.stringify([...db.store.entries()]), before);
 });
 
+test('Manitoba: never downloaded; the saved bills page and the saved Status of Bills PDF must agree bill for bill; titles and links from the page, stages from the PDF columns; the formal bill is skipped; unknown entries, a different session, changed headings, private bills and mismatched files stop the run', async () => {
+  const MBB = 'subnational_bills/CA-MB/bills';
+  const listPage = (rows, { session = '43 - 4', heading = 'Fourth Session, Forty-third Legislature' } = {}) => '<html><body><p>Current Session:</p><p>' + session + ' (2026- )</p><h2>' + heading + '</h2><table>'
+    + '<tr><td>1</td><td>Hon. Mr. Kinew</td><td>An Act respecting the Administration of Oaths of Office &mdash; FORMAL BILL (not printed)</td></tr>'
+    + rows.map(([n, title]) => { const b = 'b' + String(n).padStart(3, '0'); return '<tr><td>' + n + '</td><td>Hon. Member</td><td>' + title + '</td><td><a href="' + b + 'e.php">PDF</a> <a href="pdf/' + b + '.pdf">PDF</a></td><td>&nbsp;</td></tr>'; }).join('') + '</table></body></html>';
+  const X = { first_reading: 305, second_reading: 365, committee: 410, amended: 482, report_stage: 531, third_reading: 581, royal_assent: 644, in_effect: 703 };
+  const HEAD = [[63, 493, 'Bill'], [155, 493, 'Title'], [242, 493, 'Sponsor'], [410, 493, 'Committee/'], [482, 493, 'Amended'], [531, 493, 'Report'], [581, 493, 'Concurrence'], [644, 493, 'Royal'], [703, 493, 'In'],
+    [63, 483, 'No.'], [305, 483, 'Reading'], [365, 483, 'Reading'], [410, 483, 'Reported'], [644, 483, 'Assent'], [703, 483, 'Effect']];
+  // sections: [[heading, rows]]; rows: [n, { column: text | [text lines] }]
+  const pdfPage = (sections, { first = true, head = HEAD, updated = 'December 3, 2026', heading = 'FOURTH SESSION, FORTY-THIRD LEGISLATURE, 2026-2027' } = {}) => {
+    const items = [...(first ? [[272, 579, 'LEGISLATIVE ASSEMBLY OF MANITOBA'], [240, 551, heading]] : []), ...head, [36, 33, 'Bill Status 2026-27 - Last updated: ' + updated], [716, 33, 'Page 1']];
+    let y = 449;
+    for (const [sec, rows] of sections) {
+      if (sec) { items.push([350, y, sec]); y -= 25; }
+      for (const [n, cells] of rows) {
+        items.push([63, y, String(n)], [94, y, 'Title of ' + n + '/French title'], [242, y, 'Hon. Member']);
+        for (const [col, v] of Object.entries(cells)) [].concat(v).forEach((line, j) => items.push([X[col], y - j * 9, line]));
+        y -= 37;
+      }
+    }
+    return items;
+  };
+  const GOV = 'GOVERNMENT BILLS';
+  const PMB = "PRIVATE MEMBERS' - PUBLIC BILLS";
+  const formal = [1, { first_reading: 'Nov. 17, 2026', committee: ['FORMAL BILL', '(not printed)'] }];
+  const gov = [
+    [2, { first_reading: 'Nov. 19, 2026', second_reading: ['Nov. 26,', '2026'], committee: ['Agriculture and', 'Food', 'Dec. 3, 2026'], amended: 'No' }],
+    [3, { first_reading: 'Nov. 19, 2026' }],
+    [4, { first_reading: 'Nov. 19, 2026', second_reading: ['Dec 1,', '2026'] }],
+    [5, { first_reading: 'Nov. 30, 2026', second_reading: 'Dec. 2, 2026', committee: ['Social and', 'Economic Development'] }],
+    [6, { first_reading: 'Nov. 20, 2026', second_reading: 'Nov. 24, 2026', committee: ['Justice', 'Nov. 27, 2026'], amended: 'Yes', report_stage: 'Nov. 30, 2026', third_reading: 'Dec. 1, 2026', royal_assent: 'Dec. 3, 2026', in_effect: 'RA' }],
+  ];
+  const pmb = [[200, { first_reading: 'Nov. 19, 2026' }], [204, { first_reading: 'Nov. 19, 2026' }]];
+  const titles = (rows) => rows.map(([n]) => [n, n === 204 ? 'The Criminal Trespassers Act and Amendments to The Occupiers&#39; Liability Act' : 'The Test Act ' + n]);
+  const files = (govRows = gov, pmbRows = pmb, { list = titles([...govRows, ...pmbRows]), listOpts, pdfOpts, page2 = {} } = {}) => [
+    { name: 'bills.html', buffer: Buffer.from(listPage(list, listOpts)) },
+    { name: 'billstatus.pdf', buffer: makePdf([pdfPage([[GOV, [formal, ...govRows]]], pdfOpts), pdfPage([[PMB, pmbRows]], { first: false, ...pdfOpts, ...page2 })]) },
+  ];
+  const p = B.normalize('CA-MB', await B.parseFile('CA-MB', files()));
+  assert.deepStrictEqual(p.rejected, []);
+  assert.deepStrictEqual(p.warnings, ['Status of Bills last updated 2026-12-03']);
+  assert.deepStrictEqual(Object.keys(p.bills).map((k) => [k, p.bills[k].status, p.bills[k].introduced_date, p.bills[k].last_action_date]), [
+    ['bill-2', 'report_stage', '2026-11-19', '2026-12-03'], ['bill-3', 'first_reading', '2026-11-19', '2026-11-19'], ['bill-4', 'second_reading', '2026-11-19', '2026-12-01'],
+    ['bill-5', 'committee', '2026-11-30', '2026-12-02'], ['bill-6', 'royal_assent', '2026-11-20', '2026-12-03'], ['bill-200', 'first_reading', '2026-11-19', '2026-11-19'], ['bill-204', 'first_reading', '2026-11-19', '2026-11-19']]);
+  assert.deepStrictEqual([p.bills['bill-204'].title, p.bills['bill-204'].source_url, p.bills['bill-2'].bill_number, p.bills['bill-2'].legislature, p.bills['bill-2'].session], ["The Criminal Trespassers Act and Amendments to The Occupiers' Liability Act", 'https://web2.gov.mb.ca/bills/43-4/b204e.php', 'Bill 2', 43, 4]);
+  assert.ok(!('sponsor' in p.bills['bill-2']) && !p.bills['bill-1']);
+  // Each of these stops the update.
+  const bad = async (f) => B.normalize('CA-MB', await B.parseFile('CA-MB', f)).rejected;
+  const withCells = (n, cells) => gov.map((r) => (r[0] === n ? [n, cells] : r));
+  assert.ok((await bad(files(withCells(3, { first_reading: 'Nov. 19, 2026', third_reading: 'Withdrawn' })))).some((x) => /bill-3: third_reading entry "Withdrawn" is not a date/.test(x)));
+  assert.ok((await bad(files(withCells(3, { first_reading: 'Nov. 19, 2026', second_reading: 'Nov. 2, 2026' })))).some((x) => /bill-3: stage dates out of order/.test(x)));
+  assert.ok((await bad(files(withCells(3, { first_reading: 'Nov. 19, 2026', amended: 'Maybe' })))).some((x) => /bill-3: amended entry "Maybe"/.test(x)));
+  assert.ok((await bad(files(withCells(3, { first_reading: 'Nov. 19, 2026', committee: 'Justice' })))).some((x) => /bill-3: a stage is dated without the stage before it/.test(x)));
+  assert.ok((await bad(files(gov, pmb, { list: titles([...gov, ...pmb]).filter(([n]) => n !== 4) }))).some((x) => /bill-4 is in the PDF but not on the saved bills page/.test(x)));
+  assert.ok((await bad(files(gov, pmb, { list: [...titles([...gov, ...pmb]), [205, 'The Other Act']] }))).some((x) => /bill-205 is on the saved bills page but not in the PDF/.test(x)));
+  assert.ok((await bad(files(gov, pmb, { listOpts: { session: '43 - 5' } }))).some((x) => /saved bills page is not the Fourth Session/.test(x)));
+  assert.ok((await bad(files(gov, pmb, { pdfOpts: { heading: 'FIFTH SESSION, FORTY-THIRD LEGISLATURE' } }))).some((x) => /page 1 is not headed/.test(x)));
+  assert.ok((await bad(files(gov, pmb, { pdfOpts: { head: HEAD.filter((h) => h[2] !== 'Concurrence') } }))).some((x) => /column headings changed/.test(x)));
+  assert.ok((await bad(files(gov, pmb, { page2: { updated: 'December 10, 2026' } }))).some((x) => /different "Last updated" dates/.test(x)));
+  const priv = files(gov, pmb);
+  priv[1].buffer = makePdf([pdfPage([[GOV, [formal, ...gov]]]), pdfPage([[PMB, pmb], ["PRIVATE MEMBERS' - PRIVATE BILLS", [[300, { first_reading: 'Nov. 19, 2026' }]]]], { first: false })]);
+  priv[0].buffer = Buffer.from(listPage([...titles([...gov, ...pmb]), [300, 'The Private Act']]));
+  assert.ok((await bad(priv)).some((x) => /bill-300: private bills need a reviewed decision/.test(x)));
+  await assert.rejects(B.parseFile('CA-MB', files().slice(0, 1)), /two saved files/);
+  await assert.rejects(B.parseFile('CA-MB', [files()[0], files()[0]]), /one saved web page and one PDF/);
+  // Never downloaded; --from-file is given twice. Check mode then the approved first import (33 bills: the configured minimum), no request made.
+  await assert.rejects(B.fetchParsed('CA-MB', { fetchText: async () => '' }), /never downloaded/);
+  assert.throws(() => U.parseArgs(['--jurisdiction=CA-MB']), /--from-file/);
+  assert.throws(() => U.parseArgs(['--jurisdiction=CA-MB', '--from-file=a.html']), /needs --from-file 2 times/);
+  assert.throws(() => U.parseArgs(['--jurisdiction=CA-ON', '--from-file=a.html', '--from-file=b.html']), /needs --from-file once/);
+  assert.strictEqual(U.parseArgs(['--jurisdiction=CA-MB', '--from-file=a.html', '--from-file=b.pdf']).fromFile.length, 2);
+  const many = Array.from({ length: 33 }, (_, k) => [200 + k, { first_reading: 'Nov. 19, 2026' }]);
+  const dir = tmp();
+  const big = [{ name: 'bills.html', buffer: Buffer.from(listPage(titles(many))) }, { name: 'billstatus.pdf', buffer: makePdf([pdfPage([[GOV, [formal]], [PMB, many.slice(0, 5)]]), ...[5, 15, 25].map((k) => pdfPage([[null, many.slice(k, k + 10)]], { first: false }))]) }];
+  const [htmlFile, pdfFile] = big.map((f) => { const out = path.join(dir, f.name); fs.writeFileSync(out, f.buffer); return out; });
+  const noFetch = async () => { throw new Error('no request expected'); };
+  const db = fakeDb({});
+  const check = await run(db, '', { jurisdiction: 'CA-MB', fromFile: [htmlFile, pdfFile], fetchImpl: noFetch, reportDir: dir });
+  assert.strictEqual(check.status, 'DRY_RUN', check.error);
+  assert.deepStrictEqual([check.bills, check.creates, check.updates, check.written], [33, 33, 0, 0]);
+  const plan = JSON.parse(fs.readFileSync(path.join(dir, 'provincial-bills-proposed.json'), 'utf8'));
+  assert.deepStrictEqual(plan.input_files.map((f) => [f.name, /^[0-9a-f]{64}$/.test(f.sha256)]), [['bills.html', true], ['billstatus.pdf', true]]);
+  const r = await run(db, '', { jurisdiction: 'CA-MB', fetchImpl: noFetch, write: true, plan: path.join(dir, 'provincial-bills-proposed.json'), approvedSha256: check.plan_sha256 });
+  assert.strictEqual(r.status, 'IMPORTED', r.error);
+  assert.deepStrictEqual([db.store.get(MBB + '/bill-232').source_url, db.store.get(MBB + '/_source').source_id], ['https://web2.gov.mb.ca/bills/43-4/b232e.php', 'SRC-MB-001']);
+});
+
 (async () => {
   for (const { name, fn } of queue) {
     try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (e) { failed += 1; console.log(`  ✗ ${name}\n    ${e.stack}`); }

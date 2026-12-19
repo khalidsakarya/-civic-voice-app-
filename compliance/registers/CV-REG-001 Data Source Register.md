@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document ID** | CV-REG-001 |
-| **Version** | 0.36 |
+| **Version** | 0.37 |
 | **Status** | Draft |
 | **Owner** | Founder / Data Lead |
 | **Effective Date** | TBD — pending review |
@@ -790,6 +790,37 @@ to display factual data.
 | **Manual Review Flag Needed?** | Yes for a new session, a changed page or column format, an unknown entry, a private bill, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
 | **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Legislative Assembly of Saskatchewan (legassembly.sk.ca). Factual information only; not an official version." |
 
+---
+
+### Manitoba Sources — Legislative Assembly bills (saved by hand)
+
+| Field | SRC-MB-001 |
+|---|---|
+| **Source ID** | SRC-MB-001 |
+| **Jurisdiction** | Manitoba |
+| **Level** | Provincial |
+| **Data Category** | Provincial bills and laws (bill stages) |
+| **Source Name** | Legislative Assembly of Manitoba — the session's bills page and the Status of Bills PDF, both saved from a browser by the founder |
+| **Source Owner** | Legislative Assembly of Manitoba |
+| **Source URL** | https://web2.gov.mb.ca/bills/43-4/index.php and https://www.gov.mb.ca/legislature/business/billstatus.pdf |
+| **Licence / Terms** | https://www.gov.mb.ca/legislature/copyright.html — download, reproduce, display or distribute for non-commercial use only; material may not be altered (except for length) and the source must be acknowledged; any other use needs the Speaker's written permission. |
+| **Licence Status** | **Needs Review** — whether Civic Voice's use is non-commercial is a founder decision (CV-ISS-032). Only bill numbers, English titles, stages, stage dates and links to each bill's page are stored, with the Assembly credited and a not-official notice. Members' names, committee names and French titles are not stored. |
+| **Reporting Period** | 43rd Legislature, 4th Session (opened November 17, 2026) — saved 2026-12-18; the PDF reads "Last updated: December 3, 2026". 34 bills listed: the formal Bill 1 (not printed) is not imported; 33 imported (6 government, 27 private members', no private bills): 2 reported from committee (Bills 2, 6), 1 at second reading (Bill 207), 30 at first reading. Bills 202 and 203 appear in neither file. |
+| **Update Frequency** | The PDF is replaced as bills advance |
+| **App Update Frequency** | Manual only: no workflow step. A refresh means the founder saves both pages again and runs check mode with them. |
+| **Fetch Method** | Never downloaded. www.gov.mb.ca excludes AI agents in robots.txt; web2.gov.mb.ca is treated the same way. The updater reads the two saved files (--from-file twice) and records each file's SHA-256 in the plan and report. |
+| **Machine Readable?** | No — HTML list and a PDF read by text position; the page must show the configured session, page 1 of the PDF the configured session heading, every page the expected column headings and one "Last updated" date, or nothing is written |
+| **Personal Information Risk** | Low — bill titles and stages; sponsors' names are not stored |
+| **Public Figure / Official Data?** | Official legislative records |
+| **Transformation Performed** | Titles and links from the saved bills page; stage dates from the PDF, each placed under the column heading it sits beneath. Status = furthest stage: Royal Assent → royal_assent; Concurrence and 3rd Reading → third_reading; report stage amendment or a committee report date → report_stage; a committee named → committee; 2nd Reading → second_reading; otherwise first_reading. The two files must list exactly the same bills. An unknown entry, stages out of order, a private bill or a bill without its page link stops the update for review. |
+| **Display Location in App** | Manitoba page — Recent Bills and New Laws tabs |
+| **Firestore Collection** | subnational_bills/CA-MB/bills/bill-&lt;n&gt; and subnational_bills/CA-MB/bills/_source (provenance; never listed) |
+| **Last Fetched Date** | 2026-12-18 (pages saved by hand) |
+| **Last Verified Date** | Not yet verified |
+| **Verification Status** | Needs Review — non-commercial terms (CV-ISS-032); first import awaits plan approval |
+| **Manual Review Flag Needed?** | Yes for a new session, a changed page or column format, an unknown entry, a private bill, a bill missing from either file, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
+| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Legislative Assembly of Manitoba. Reproduced for non-commercial use; not an official version." with a link to the Assembly's copyright statement. Showing that notice does not settle whether the non-commercial permission applies to Civic Voice (CV-ISS-032). Government information on the Manitoba page comes from pages saved by hand (Premier, Assembly cabinet list and MLA list with party standings) and the Lieutenant Governor's site (manitobalg.ca: biography and installation address; its robots.txt is empty). Biographies are written in Civic Voice's own words; cabinet titles are reproduced as published. |
+
 ## Attribution Statements
 
 The following attribution statements are the approved formats for sources in this
@@ -950,3 +981,4 @@ fetched date for each cycle.
 | 0.34 | 2026-12-18 | Founder / Data Lead | SRC-AB-001 added (Legislative Assembly of Alberta bills, 31st Legislature 2nd Session; replaces the 2026-05-31 legacy snapshot). Needs Review; commercial use and election-period conditions tracked as CV-ISS-029. |
 | 0.35 | 2026-12-18 | Founder / Data Lead | SRC-QC-001 added (Assemblée nationale du Québec bills, 44th Legislature 1st Session; English list + French progress report). Needs Review; commercial-use permission and quebec.ca reproduction authorization tracked as CV-ISS-030. |
 | 0.36 | 2026-12-18 | Founder / Data Lead | SRC-SK-001 added (Legislative Assembly of Saskatchewan bills, 30th Legislature 3rd Session; Progress of Bills PDF). Needs Review; no published reuse terms (CV-ISS-031). |
+| 0.37 | 2026-12-19 | Founder / Data Lead | SRC-MB-001 added (Legislative Assembly of Manitoba bills, 43rd Legislature 4th Session; pages saved by hand, never downloaded). Needs Review; non-commercial terms (CV-ISS-032). |

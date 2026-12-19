@@ -273,6 +273,30 @@ const SOURCES = Object.freeze({
     id_pattern: /^bill-\d+$/,
     managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
   }),
+  'CA-MB': Object.freeze({
+    id: 'SRC-MB-001',
+    legislature_name: 'Legislative Assembly of Manitoba',
+    // Never downloaded: www.gov.mb.ca excludes AI agents in robots.txt, and web2.gov.mb.ca is treated the same way
+    // (CV-ISS-032). The updater reads two files saved from a browser (--from-file twice): the session's bills page and
+    // the Status of Bills PDF.
+    manual_file: true,
+    manual_file_count: 2,
+    index_url: 'https://web2.gov.mb.ca/bills/43-4/index.php',
+    status_pdf_url: 'https://www.gov.mb.ca/legislature/business/billstatus.pdf',
+    list_heading: 'Fourth Session, Forty-third Legislature',
+    list_session: '43 - 4',
+    pdf_heading: 'FOURTHSESSION,FORTY-THIRDLEGISLATURE',
+    bill_page_base: 'https://web2.gov.mb.ca/bills/43-4/',
+    terms_url: 'https://www.gov.mb.ca/legislature/copyright.html',
+    attribution: 'Bill numbers, titles, stages and dates from the Legislative Assembly of Manitoba. Reproduced for non-commercial use; not an official version.',
+    session_label: '43rd Legislature, 4th Session (opened November 17, 2026)',
+    legislature: 43,
+    session: 4,
+    min_bills: 33,
+    max_bills: 400,
+    id_pattern: /^bill-\d+$/,
+    managed_fields: Object.freeze(['bill_number', 'title', 'status', 'last_action_date', 'introduced_date', 'jurisdiction', 'legislature', 'session', 'source_url']),
+  }),
   'CA-NB': Object.freeze({
     id: 'SRC-NB-001',
     legislature_name: 'Legislative Assembly of New Brunswick',
@@ -1221,6 +1245,174 @@ function normalizeSk(jId, parsed) {
   return { bills, rejected: [...new Set(rejected)], warnings: [] };
 }
 
+// Manitoba -----------------------------------------------------------------------------------------------------
+/** Largest saved file accepted (the bills page is about 25 KB, the Status of Bills PDF about 200 KB). */
+const MB_MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/** The session's saved bills page: heading, session, and per bill its number, English title and page link. */
+function parseMbList(html, src) {
+  const s = String(html);
+  const text = clean(s);
+  const heading = text.includes(src.list_heading);
+  const current = new RegExp(`Current Session:\\s*${src.list_session.replace(/ /g, '\\s*')}\\b`).test(text);
+  const rows = [];
+  for (const tr of s.split(/<tr[^>]*>/i).slice(1)) {
+    const cells = tr.split(/<td[^>]*>/i).slice(1).map(clean);
+    if (!/^\d{1,4}$/.test(cells[0] || '')) continue;
+    const links = [...tr.matchAll(/href="([^"]+)"/gi)].map((m) => m[1]);
+    rows.push({ number: Number(cells[0]), title: (cells[2] || '').replace(/\s*[—–]\s*/g, ' — '), links });
+  }
+  return { heading, current, rows };
+}
+
+const MB_COLUMNS = ['first_reading', 'second_reading', 'committee', 'amended', 'report_stage', 'third_reading', 'royal_assent', 'in_effect'];
+// Heading words that mark where each column starts (the two "Reading" words sit on the "No." line).
+const MB_HEADINGS = ['Reading', 'Reading', 'Committee/', 'Amended', 'Report', 'Concurrence', 'Royal', 'In'];
+const MB_SECTIONS = { GOVERNMENTBILLS: 'government', "PRIVATEMEMBERS'-PUBLICBILLS": 'members', "PRIVATEMEMBERS'-PRIVATEBILLS": 'private' };
+const squash = (t) => t.replace(/\s+/g, '').replace(/[’‘]/g, "'").replace(/[–—]/g, '-').toUpperCase();
+/** "Nov. 19, 2026", "Dec 1, 2026", "Sept. 4, 2026" → ISO date; null otherwise. */
+function parseMbDate(text) {
+  const m = /^([A-Z][a-z]{2})[a-z]?\.? (\d{1,2}), (\d{4})$/.exec(String(text).replace(/\s+/g, ' ').trim());
+  const mo = m ? SHORT_MONTHS.indexOf(m[1].toLowerCase()) : -1;
+  return mo < 0 ? null : parseLongDate(`${MONTHS[mo]} ${Number(m[2])}, ${m[3]}`);
+}
+
+/** Rows of the Status of Bills PDF: number, section and the text under each column heading. */
+function mbRows(pdf, src) {
+  const rows = [];
+  const problems = [];
+  const updated = new Set();
+  let section = null;
+  pdf.pages.forEach((items, p) => {
+    const where = `page ${p + 1}`;
+    const lines = [];
+    for (const i of [...items].sort((a, b) => b.y - a.y || a.x - b.x)) {
+      const line = lines.find((l) => Math.abs(l.y - i.y) <= 2);
+      if (line) line.items.push(i); else lines.push({ y: i.y, items: [i] });
+    }
+    lines.forEach((l) => { l.text = l.items.sort((a, b) => a.x - b.x).map((i) => i.s).join(' '); });
+    const no = items.find((i) => i.s === 'No.');
+    if (!no) { problems.push(`${where} has no table heading`); return; }
+    if (p === 0 && !squash(lines.filter((l) => l.y > no.y + 15).map((l) => l.text).join('')).includes(src.pdf_heading)) { problems.push(`page 1 is not headed "${src.list_heading}"`); return; }
+    const near = items.filter((i) => i.y >= no.y - 2 && i.y <= no.y + 15 && i.x > no.x + 100);
+    const sponsor = items.find((i) => i.s === 'Sponsor' && i.y >= no.y - 2 && i.y <= no.y + 45);
+    const readings = near.filter((i) => i.s === 'Reading' && Math.abs(i.y - no.y) <= 2).sort((a, b) => a.x - b.x);
+    const others = MB_HEADINGS.slice(2).map((h) => near.filter((i) => i.s === h));
+    if (!sponsor || readings.length !== 2 || others.some((o) => o.length !== 1)) { problems.push(`${where}: the column headings changed`); return; }
+    const starts = [...readings, ...others.map((o) => o[0])].map((i) => i.x);
+    if (starts.some((x, k) => k && x <= starts[k - 1]) || sponsor.x >= starts[0]) { problems.push(`${where}: the column headings are out of order`); return; }
+    const footer = lines.find((l) => /Last updated:/.test(l.text));
+    if (!footer) { problems.push(`${where} has no "Last updated" footer`); return; }
+    const up = /Last updated:\s*([A-Z][a-z]+ \d{1,2}, \d{4})/.exec(footer.text);
+    if (!up || !parseLongDate(up[1])) { problems.push(`${where}: the "Last updated" date is unreadable`); return; }
+    updated.add(parseLongDate(up[1]));
+    // Section headings and the key at the end close the bill above them.
+    const marks = lines.map((l) => ({ y: l.y, sec: MB_SECTIONS[squash(l.text)], key: /^KEY:/.test(l.text) })).filter((m) => m.sec || m.key);
+    const nums = items.filter((i) => /^\d{1,4}$/.test(i.s) && Math.abs(i.x - no.x) < 10 && i.y < no.y - 5 && i.y > footer.y + 5).sort((a, b) => b.y - a.y);
+    const stops = [...nums.map((n) => n.y), ...marks.map((m) => m.y), footer.y].sort((a, b) => b - a);
+    for (const m of marks.filter((mk) => mk.sec && mk.y > (nums[0] ? nums[0].y : -1))) section = m.sec;
+    nums.forEach((n) => {
+      for (const m of marks.filter((mk) => mk.sec && mk.y > n.y)) section = m.sec;
+      const low = stops.find((y) => y < n.y - 1);
+      const band = items.filter((i) => i.y <= n.y + 3 && i.y > low && i.x >= starts[0] - 3).sort((a, b) => b.y - a.y || a.x - b.x);
+      const cells = Object.fromEntries(MB_COLUMNS.map((c) => [c, []]));
+      for (const i of band) {
+        let col = 0;
+        starts.forEach((x, k) => { if (i.x + 3 >= x) col = k; });
+        cells[MB_COLUMNS[col]].push(i.s);
+      }
+      rows.push({ number: Number(n.s), section, cells: Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, v.join(' ').replace(/\s+/g, ' ').trim()])) });
+    });
+  });
+  if (updated.size !== 1) problems.push(`the pages give ${updated.size ? 'different' : 'no'} "Last updated" dates`);
+  return { rows, problems, updated: [...updated][0] || null };
+}
+
+/** The two saved files (any order): the session's bills page (HTML) and the Status of Bills PDF. */
+async function parseMbFiles(files, src) {
+  if (!Array.isArray(files) || files.length !== 2) throw new Error('Manitoba needs two saved files: the session\'s bills page and the Status of Bills PDF');
+  if (files.some((f) => f.buffer.length > MB_MAX_FILE_BYTES)) throw new Error('a saved file is larger than expected');
+  const pdfFile = files.find((f) => f.buffer.slice(0, 5).toString('latin1') === '%PDF-');
+  const htmlFile = files.find((f) => f !== pdfFile && /<html/i.test(f.buffer.slice(0, 4096).toString('utf8')));
+  if (!pdfFile || !htmlFile) throw new Error('expected one saved web page and one PDF');
+  return { list: parseMbList(htmlFile.buffer.toString('utf8'), src), pdf: await readSkPdf(pdfFile.buffer) };
+}
+
+function normalizeMb(jId, parsed) {
+  const src = SOURCES[jId];
+  const bills = {};
+  const warnings = [];
+  const { list } = parsed;
+  const rejected = [];
+  if (!list.heading || !list.current) rejected.push(`the saved bills page is not the ${src.list_heading} (${src.list_session}) page`);
+  const { rows, problems, updated } = mbRows(parsed.pdf, src);
+  rejected.push(...problems);
+  if (rejected.length) return { bills, rejected, warnings };
+  if (updated) warnings.push(`Status of Bills last updated ${updated}`);
+  // The formal first bill (not printed, no stages) is not imported.
+  const formal = new Set(list.rows.filter((r) => /FORMAL BILL/.test(r.title)).map((r) => r.number));
+  const listed = new Map(list.rows.filter((r) => !formal.has(r.number)).map((r) => [r.number, r]));
+  const inPdf = rows.filter((r) => !formal.has(r.number));
+  if (list.rows.length !== new Set(list.rows.map((r) => r.number)).size) rejected.push('the saved bills page lists a bill twice');
+  for (const r of inPdf) if (!listed.has(r.number)) rejected.push(`bill-${r.number} is in the PDF but not on the saved bills page`);
+  for (const n of listed.keys()) if (!inPdf.some((r) => r.number === n)) rejected.push(`bill-${n} is on the saved bills page but not in the PDF`);
+  const STAGES = ['first_reading', 'second_reading', 'committee', 'report_stage', 'third_reading', 'royal_assent'];
+  for (const r of inPdf) {
+    const id = `bill-${r.number}`;
+    const l = listed.get(r.number);
+    if (!l) continue;
+    if (r.section === 'private') { rejected.push(`${id}: private bills need a reviewed decision before they are imported`); continue; }
+    if (!r.section) { rejected.push(`${id}: no section heading above it`); continue; }
+    if (bills[id]) { rejected.push(`${id}: listed twice`); continue; }
+    const title = l.title;
+    if (!title || title.length > 400 || /[<>]|&[a-z]+;/i.test(title) || !/^The /.test(title)) { rejected.push(`${id}: title "${title}"`); continue; }
+    const page = `b${String(r.number).padStart(3, '0')}e.php`;
+    if (!l.links.includes(page)) { rejected.push(`${id}: no link to ${page} on the saved bills page`); continue; }
+    const c = r.cells;
+    const dates = {};
+    let bad = false;
+    for (const k of ['first_reading', 'second_reading', 'report_stage', 'third_reading', 'royal_assent']) {
+      if (!c[k]) continue;
+      const d = parseMbDate(c[k]);
+      if (!d) { rejected.push(`${id}: ${k} entry "${c[k]}" is not a date`); bad = true; } else dates[k] = d;
+    }
+    // Committee column: the committee's name, then the date it reported.
+    let committeeNamed = false;
+    if (c.committee) {
+      const m = /^(.*?)\s*([A-Z][a-z]{2,3}\.? \d{1,2}, \d{4})?$/.exec(c.committee);
+      committeeNamed = !!(m && m[1]);
+      if (!committeeNamed || /\d/.test(m[1])) { rejected.push(`${id}: committee entry "${c.committee}"`); bad = true; } else if (m[2]) {
+        const d = parseMbDate(m[2]);
+        if (!d) { rejected.push(`${id}: committee date "${m[2]}"`); bad = true; } else dates.committee = d;
+      }
+    }
+    if (c.amended && !/^(Yes|No)$/.test(c.amended)) { rejected.push(`${id}: amended entry "${c.amended}"`); bad = true; }
+    if (bad) continue;
+    if (!dates.first_reading) { rejected.push(`${id}: no First Reading date`); continue; }
+    const done = STAGES.filter((st) => dates[st]);
+    if (done.some((st, k) => k > 0 && dates[st] < dates[done[k - 1]])) { rejected.push(`${id}: stage dates out of order`); continue; }
+    if ((dates.royal_assent && !dates.third_reading) || (dates.third_reading && !dates.second_reading) || ((committeeNamed || dates.report_stage) && !dates.second_reading)) { rejected.push(`${id}: a stage is dated without the stage before it`); continue; }
+    let status = 'first_reading';
+    if (dates.royal_assent) status = 'royal_assent';
+    else if (dates.third_reading) status = 'third_reading';
+    else if (dates.report_stage || dates.committee) status = 'report_stage';
+    else if (committeeNamed) status = 'committee';
+    else if (dates.second_reading) status = 'second_reading';
+    bills[id] = {
+      bill_number: `Bill ${r.number}`,
+      title,
+      status,
+      last_action_date: Object.values(dates).sort().pop(),
+      introduced_date: dates.first_reading,
+      jurisdiction: jId,
+      legislature: src.legislature,
+      session: src.session,
+      source_url: `${src.bill_page_base}${page}`,
+    };
+  }
+  return { bills, rejected: [...new Set(rejected)], warnings };
+}
+
 // Ontario ------------------------------------------------------------------------------------------------------
 const ON_STAGES = Object.freeze(['First Reading', 'Second Reading', 'Third Reading', 'Royal Assent']);
 const ON_STATUS = Object.freeze({ 'First Reading': 'first_reading', 'Second Reading': 'second_reading', 'Third Reading': 'third_reading', 'Royal Assent': 'royal_assent' });
@@ -1309,10 +1501,11 @@ function normalizeOn(jId, parsed) {
   return { bills, rejected, warnings };
 }
 
-/** Reads a saved official page for a jurisdiction whose source is never downloaded. */
+/** Reads a saved official page (Manitoba: the two saved files, as [{ name, buffer }]) for a source that is never downloaded. */
 function parseFile(jId, text) {
   const src = SOURCES[jId];
   if (!src || !src.manual_file) throw new Error(`${jId} is read from its official source, not from a file`);
+  if (jId === 'CA-MB') return parseMbFiles(text, src);
   if (Buffer.byteLength(String(text), 'utf8') > ON_MAX_FILE_BYTES) throw new Error('the saved page is larger than expected');
   return parseOnPage(text);
 }
@@ -1396,6 +1589,7 @@ function normalize(jId, parsed) {
   if (jId === 'CA-AB') return normalizeAb(jId, parsed);
   if (jId === 'CA-QC') return normalizeQc(jId, parsed);
   if (jId === 'CA-SK') return normalizeSk(jId, parsed);
+  if (jId === 'CA-MB') return normalizeMb(jId, parsed);
   const src = SOURCES[jId];
   const bills = {};
   const rejected = [];
@@ -1515,5 +1709,5 @@ const planHash = (plan) => sha(JSON.stringify(canonical({ jurisdiction: plan.jur
 
 module.exports = {
   COLLECTION, SOURCE_DOC_ID, KIND, NS_STATUS, NT_STATUS, NT_STEPS, NU_STEPS, NL_STEPS, BC_STEPS, ON_STAGES, SOURCES, MANAGED_FIELDS,
-  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseAbSessions, parseAbDashboard, parseQcList, parseQcReport, parseFrDate, parseSkBillsPage, readSkPdf, parseSkDate, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
+  parseLongDate, parseOnPage, parseFile, parseNbList, parseNbTimeline, parseAbSessions, parseAbDashboard, parseQcList, parseQcReport, parseFrDate, parseSkBillsPage, readSkPdf, parseSkDate, parseMbList, parseMbDate, parseMbFiles, parseNsIndex, parseNtPage, parseNuIndex, parseNlIndex, parseNlSession, parseBcSessions, parseBcFeed, fetchParsed, fieldsFor, normalize, validate, diff, docHash, contentHash, sourceDoc, planHash, managedView,
 };

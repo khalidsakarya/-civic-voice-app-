@@ -7,7 +7,9 @@
  * for the session check and titles, then the French progress report for stage dates); Saskatchewan with --jurisdiction=CA-SK, two
  * requests 10 seconds apart (the Bills page, then the Progress of Bills PDF); New Brunswick with --jurisdiction=CA-NB, the session's
  * list pages and each bill's page, 10 seconds apart (about 23 requests); Ontario with --jurisdiction=CA-ON, never downloaded:
- * ola.org refuses automated requests, so it reads the official "Current bills" page saved from a browser, --from-file). Workflow:
+ * ola.org refuses automated requests, so it reads the official "Current bills" page saved from a browser, --from-file); Manitoba
+ * with --jurisdiction=CA-MB, never downloaded either: --from-file twice, the session's bills page and the Status of Bills
+ * PDF, both saved from a browser. Workflow:
  * .github/workflows/ca-provincial-bills-update.yml (scheduled runs do nothing until
  * CA_PROVINCIAL_BILLS_AUTO_UPDATE_ENABLED is 'true').
  *
@@ -19,6 +21,7 @@
  *       FIRST IMPORT ONLY (no _source document yet): applies exactly the reviewed plan; nothing is downloaded. The
  *       plan must have that hash, be at most 72 hours old, and every bill it updates must be unchanged since.
  *   node engine/ca-provincial-bills-update.cjs --jurisdiction=CA-ON --from-file=<saved page.html> [--write]
+ *   node engine/ca-provincial-bills-update.cjs --jurisdiction=CA-MB --from-file=<saved bills page.html> --from-file=<billstatus.pdf> [--write]
  *       Ontario only, in check or later-refresh mode: the saved official page replaces the download (no request is made).
  *   node engine/ca-provincial-bills-update.cjs --write
  *       Later refreshes (the _source document exists and is managed by this script): download, validate, write only
@@ -49,13 +52,13 @@ function parseArgs(argv) {
   const seen = new Set();
   for (const a of argv) {
     const key = a.split('=')[0];
-    if (seen.has(key)) throw new Error(`argument given twice: ${key}`);
+    if (seen.has(key) && key !== '--from-file') throw new Error(`argument given twice: ${key}`);
     seen.add(key);
     const val = a.includes('=') ? a.slice(a.indexOf('=') + 1) : '';
     if (a === '--write') out.write = true;
     else if (key === '--report-dir' && val) out.reportDir = path.resolve(val);
     else if (key === '--plan' && val) out.plan = path.resolve(val);
-    else if (key === '--from-file' && val) out.fromFile = path.resolve(val);
+    else if (key === '--from-file' && val) out.fromFile = out.fromFile ? [].concat(out.fromFile, path.resolve(val)) : path.resolve(val);
     else if (key === '--approved-sha256' && /^[0-9a-f]{64}$/.test(val)) out.approvedSha256 = val;
     else if (key === '--jurisdiction' && JURISDICTIONS.includes(val)) out.jurisdiction = val;
     else throw new Error(`unsupported argument "${a}" (allowed: --write, --plan=<file>, --approved-sha256=<64 hex>, --report-dir=<dir>, --from-file=<saved page>, --jurisdiction=${JURISDICTIONS.join('|')})`);
@@ -64,6 +67,9 @@ function parseArgs(argv) {
   if (!!out.approvedSha256 !== !!out.plan) throw new Error('the first import needs both --plan and --approved-sha256');
   if (out.fromFile && out.plan) throw new Error('--from-file is not used with --plan (the plan already holds the reviewed changes)');
   if (!!out.fromFile !== !!B.SOURCES[out.jurisdiction].manual_file && !out.plan) throw new Error(B.SOURCES[out.jurisdiction].manual_file ? `${out.jurisdiction} is never downloaded; give --from-file=<official page saved from a browser>` : `--from-file is only for sources that are never downloaded (${out.jurisdiction} is read from its official source)`);
+  const files = [].concat(out.fromFile || []).length;
+  const need = B.SOURCES[out.jurisdiction].manual_file_count || 1;
+  if (files && files !== need) throw new Error(`${out.jurisdiction} needs --from-file ${need === 1 ? 'once' : `${need} times`} (got ${files})`);
   return out;
 }
 
@@ -146,7 +152,12 @@ async function runUpdate({
       }
     } else {
       let parsed;
-      if (fromFile) {
+      if (fromFile && Array.isArray(fromFile)) {
+        // Several saved files (Manitoba): each one's SHA-256 is recorded.
+        const files = fromFile.map((p) => ({ name: path.basename(p), buffer: fs.readFileSync(p) }));
+        r.input_files = files.map((x) => ({ name: x.name, sha256: require('crypto').createHash('sha256').update(x.buffer).digest('hex') }));
+        parsed = await B.parseFile(jId, files);
+      } else if (fromFile) {
         const text = fs.readFileSync(fromFile, 'utf8');
         r.input_file_sha256 = require('crypto').createHash('sha256').update(text).digest('hex');
         parsed = B.parseFile(jId, text);
@@ -162,6 +173,7 @@ async function runUpdate({
       if (!storedSource) {
         proposed = { kind: 'ca_provincial_bills_plan', jurisdiction: jId, retrieved_at: startedAt, content_sha256: source.content_sha256, ops, source };
         if (r.input_file_sha256) proposed.input_file_sha256 = r.input_file_sha256;
+        if (r.input_files) proposed.input_files = r.input_files;
         proposed.plan_sha256 = B.planHash(proposed);
         r.plan_sha256 = proposed.plan_sha256;
       }
@@ -230,6 +242,7 @@ function renderSummary(r) {
     `- New bills: ${r.creates ?? 'n/a'} · changed bills: ${r.updates ?? 'n/a'}`,
     `- Plan SHA-256 (first import only): \`${r.plan_sha256 || 'n/a'}\``,
     ...(r.input_file_sha256 ? [`- Saved page SHA-256: \`${r.input_file_sha256}\``] : []),
+    ...(r.input_files || []).map((x) => `- Saved file ${x.name} SHA-256: \`${x.sha256}\``),
     ...r.warnings.map((w) => `- Warning: ${esc(w)}`),
     ...(r.error ? ['', `**${esc(r.error)}**`] : []),
   ].join('\n')}\n`;
