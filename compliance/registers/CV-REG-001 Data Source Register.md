@@ -758,7 +758,7 @@ to display factual data.
 | **Last Verified Date** | Not yet verified |
 | **Verification Status** | Needs Review — commercial-use permission open (CV-ISS-030); first import awaits plan approval |
 | **Manual Review Flag Needed?** | Yes for a new session, a report showing another session, a bill missing from either page, an unknown or undated stage, stages out of date order, a carried-over bill, a bill disappearing or losing Royal Assent, or a changed introduced date — each stops the update with nothing written |
-| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the Assemblée nationale du Québec (assnat.qc.ca). Factual information only; not an official version." with a link to the Assembly's terms. Government information on the Quebec page (Premier, Lieutenant Governor, cabinet) is written in Civic Voice's own words from official facts: quebec.ca prohibits reproduction without authorization, so no quebec.ca text or agenda entries are copied (CV-ISS-030). |
+| **Notes** | Attribution shown in the app: "Bill numbers, titles, stages and dates from the National Assembly of Québec (assnat.qc.ca). Factual information only; not an official version." with a link to the Assembly's terms. Government information on the Quebec page (Premier, Lieutenant Governor, cabinet) is written in Civic Voice's own words from official facts: quebec.ca prohibits reproduction without authorization, so no quebec.ca text or agenda entries are copied; the Premier's page links to the official public agenda instead (CV-ISS-030). The legislature is named "National Assembly of Québec" in the app. |
 ---
 
 ## Attribution Statements

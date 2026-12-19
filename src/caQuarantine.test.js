@@ -168,3 +168,18 @@ describe('Canadian premier transparency', () => {
     expect(screen.getAllByText(/Recent official activity/i).length).toBeGreaterThan(0);
   });
 });
+
+describe('Premier official agenda link (Quebec)', () => {
+  const AGENDA = 'https://www.quebec.ca/gouvernement/gouvernement-ouvert/transparence-performance/agenda-membres-conseil-ministres/paul-st-pierre-plamondon';
+  test('with no activity entries stored, only a link to the official agenda is shown; nothing is shown for other provinces or when entries exist', () => {
+    const { unmount } = render(<CaOnLeaderTransparencySections transparencyRow={{ official_agenda_url: AGENDA, sections_available: [] }} loading={false} />);
+    expect(screen.getByText(/View the Premier’s official agenda/).getAttribute('href')).toBe(AGENDA);
+    expect(screen.getByText(/not reproduced here/)).toBeTruthy();
+    unmount();
+    const view = render(<CaOnLeaderTransparencySections transparencyRow={{ sections_available: [] }} loading={false} />);
+    expect(screen.queryByText(/official agenda/)).toBeNull();
+    view.unmount();
+    render(<CaOnLeaderTransparencySections transparencyRow={{ official_agenda_url: 'http://example.com/agenda', sections_available: [] }} loading={false} />);
+    expect(screen.queryByText(/official agenda/)).toBeNull();
+  });
+});

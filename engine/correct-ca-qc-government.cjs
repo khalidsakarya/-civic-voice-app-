@@ -4,11 +4,12 @@
  *   subnational_jurisdictions/CA-QC       Premier (Paul St-Pierre Plamondon, Parti québécois, since 2026-10-21) and his
  *                                         biography, Lieutenant Governor's swearing-in date and biography, cabinet,
  *                                         population, verified National Assembly standings (seat chart fields and seat
- *                                         summary), review flags.
+ *                                         summary), the legislature's official name (National Assembly of Québec),
+ *                                         review flags.
  *   subnational_leader_transparency/CA-QC Premier's office contacts (Montréal number added; the unsupported email address
  *                                         removed in favour of the official contact page). The former Premier's agenda
  *                                         entries copied from quebec.ca are removed; the current Premier's public agenda
- *                                         is recorded as the activity source link instead (nothing is copied from it).
+ *                                         is linked instead (official_agenda_url; the app shows the link, nothing is copied).
  *
  *   node engine/correct-ca-qc-government.cjs                       dry run: prints every change and the plan SHA-256
  *   node engine/correct-ca-qc-government.cjs --write --expect-plan-sha256=<hash> [--backup-dir=<dir>]
@@ -137,6 +138,7 @@ const JUR_FIELDS = {
   legislature_source_url: STANDINGS_URL,
   legislature_last_updated: VERIFIED_ON,
   legislature_seats: SEATS,
+  legislatureName: 'National Assembly of Québec',
   government_info_verified_at: VERIFIED_ON,
 };
 /** Review flags cleared: the population is verified above. */
@@ -182,8 +184,7 @@ function buildPlan(docs) {
   set(TRANSPARENCY, t, 'contact_info', CONTACT_INFO);
   for (const field of REMOVED_TRANSPARENCY) set(TRANSPARENCY, t, field, null);
   if (Array.isArray(t.sections_available)) set(TRANSPARENCY, t, 'sections_available', t.sections_available.filter((k) => !REMOVED_TRANSPARENCY.includes(k)));
-  const sources = t.field_sources && typeof t.field_sources === 'object' ? t.field_sources : {};
-  set(TRANSPARENCY, t, 'field_sources', { ...sources, recent_official_activity: AGENDA_URL });
+  set(TRANSPARENCY, t, 'official_agenda_url', AGENDA_URL);
   return { ops, problems };
 }
 

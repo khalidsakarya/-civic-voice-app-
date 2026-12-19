@@ -222,7 +222,7 @@ const SOURCES = Object.freeze({
   }),
   'CA-QC': Object.freeze({
     id: 'SRC-QC-001',
-    legislature_name: 'Assemblée nationale du Québec',
+    legislature_name: 'National Assembly of Québec',
     index_url: 'https://www.assnat.qc.ca/en/travaux-parlementaires/projets-loi/projets-loi-44-1.html',
     report_url: 'https://www.assnat.qc.ca/fr/travaux-parlementaires/projets-loi/rapport/projets-loi-44-1.html',
     session_option: 'Current session - 44th Legislature, 1st Session (December 1, 2026 - )',
@@ -233,7 +233,7 @@ const SOURCES = Object.freeze({
     request_gap_ms: 10000,
     fetch_hosts: ['www.assnat.qc.ca'],
     terms_url: 'https://www.assnat.qc.ca/en/propos-site/droits-propriete-intellectuelle.html',
-    attribution: 'Bill numbers, titles, stages and dates from the Assemblée nationale du Québec (assnat.qc.ca). Factual information only; not an official version.',
+    attribution: 'Bill numbers, titles, stages and dates from the National Assembly of Québec (assnat.qc.ca). Factual information only; not an official version.',
     session_label: '44th Legislature, 1st Session (opened December 1, 2026)',
     legislature: 44,
     session: 1,
